@@ -10,6 +10,7 @@ use crate::api::error::ApiError;
 use crate::api::pair::{self, Started};
 use crate::api::signup;
 use crate::config::paths::Paths;
+use crate::conversation::error::ErrorInfo;
 use crate::io::{self, fs::Access};
 use crate::text::shorten;
 
@@ -146,6 +147,15 @@ pub async fn adopt(
         .await
         .map_err(unknown_key)
         .context("checking that key with crowbot")?;
+    // A newer account number signs in to the chat and nothing else: storing it would leave a
+    // CLI that every request refuses.
+    if me.key.as_ref().is_some_and(|key| !key.can("api")) {
+        return Err(ApiError::from(ErrorInfo::local(
+            "key_cannot",
+            "that account number is not an API key; pair this machine with `crowbot login`",
+        ))
+        .into());
+    }
     save(paths, &secret, kind)?;
     let hint = hint(&secret);
     api.set_key(Some(secret));
@@ -176,13 +186,18 @@ pub struct SignedUp {
     pub formatted: String,
 }
 
-/// Creates an account, stores its number and switches this process to it.
+/// Creates an account, stores this machine's key to it (its number, from a crowbot that hands
+/// over no key) and switches this process to it. The number itself is only shown.
 pub async fn sign_up(api: &Api, paths: &Paths) -> anyhow::Result<SignedUp> {
     let account = signup::register(api).await?;
+    let (secret, kind) = match &account.api_key {
+        Some(key) => (key, KeyKind::Device),
+        None => (&account.account_number, KeyKind::Account),
+    };
     // Nothing awaits between creating and saving, so dropping this future can never lose the
-    // only copy of the number.
-    save(paths, &account.account_number, KeyKind::Account)?;
-    api.set_key(Some(normalize(&account.account_number)));
+    // only copy of the key.
+    save(paths, secret, kind)?;
+    api.set_key(Some(normalize(secret)));
     Ok(SignedUp {
         number: account.account_number,
         formatted: account.formatted,

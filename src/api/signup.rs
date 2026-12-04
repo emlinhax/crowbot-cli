@@ -8,7 +8,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::api::error::ApiError;
-use crate::api::{Api, Call};
+use crate::api::{Api, Call, pair};
 use crate::config::limits;
 use crate::conversation::error::ErrorInfo;
 
@@ -23,6 +23,9 @@ struct Challenge {
 pub struct Account {
     pub account_number: String,
     pub formatted: String,
+    /// This machine's own key. `None` from a crowbot that still takes the number as the key.
+    #[serde(default)]
+    pub api_key: Option<String>,
 }
 
 /// Solves a challenge and creates the account, fetching a fresh challenge when the one solved
@@ -85,10 +88,13 @@ async fn challenge(api: &Api) -> Result<Challenge, ApiError> {
 
 async fn create(api: &Api, challenge: &str, nonce: &str) -> Result<Account, ApiError> {
     let proof = format!("{challenge}.{nonce}");
+    // Naming the machine is what asks for its key: the number is for the person, not for us.
+    let body = pair::machine();
     api.call_json(
         "signup",
         Call {
             headers: &[("X-Pow", &proof)],
+            body: Some(&body),
             ..Call::default()
         },
     )

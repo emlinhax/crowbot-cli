@@ -13,6 +13,9 @@ async fn signup_solves_the_challenge_and_saves_the_account() {
     assert!(out.contains("no recovery"), "{out}");
     // The first proof was refused as stale, so a fresh challenge was fetched.
     assert_eq!(fake.hits("/api/pow"), 2);
+    // The number is shown to the person; what this machine keeps is its own key.
+    let kept = std::fs::read_to_string(sandbox.home().join("auth.json")).unwrap();
+    assert!(kept.contains(r#""kind": "device""#), "{kept}");
 
     fake.script([Reply::sse("hello.sse")]);
     let chat = sandbox.run(&fake.url, &["-p", "hi"], None).await;

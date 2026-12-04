@@ -506,7 +506,7 @@ async fn pow() -> impl IntoResponse {
     axum::Json(json!({"challenge": "fakechallenge", "bits": POW_BITS, "ttl": 60}))
 }
 
-async fn signup(State(inner): State<Shared>, headers: HeaderMap) -> Response {
+async fn signup(State(inner): State<Shared>, headers: HeaderMap, body: String) -> Response {
     use sha2::{Digest, Sha256};
     let proof = headers
         .get("x-pow")
@@ -529,10 +529,15 @@ async fn signup(State(inner): State<Shared>, headers: HeaderMap) -> Response {
         inner.stale_proofs = inner.stale_proofs.saturating_sub(1);
         return error(428, "pow_required", None);
     }
-    axum::Json(json!({
+    let mut made = json!({
         "account_number": ACCOUNT_NUMBER,
         "formatted": "1234 5678 9012 3456",
         "api_base": "https://api.crowbot.sh/v1"
-    }))
-    .into_response()
+    });
+    // As crowbot does: a signup that names its machine is handed that machine's own key.
+    let machine = serde_json::from_str::<Value>(&body).unwrap_or_default();
+    if machine.get("client").is_some() {
+        made["api_key"] = json!(DEVICE_KEY);
+    }
+    axum::Json(made).into_response()
 }

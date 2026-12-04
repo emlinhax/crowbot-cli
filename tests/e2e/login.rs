@@ -68,6 +68,23 @@ async fn an_account_number_is_checked_before_it_is_saved() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_number_that_is_not_an_api_key_is_not_saved_as_one() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    // A newer account number: it signs in to the chat and reads the account, nothing more.
+    fake.set_me(
+        serde_json::json!({"balance_microdollars": 0, "can_spend": false,
+                                   "key": {"role": "login", "can": ["web", "read", "manage"]}}),
+    );
+    let run = sandbox
+        .run(&fake.url, &["login", "--key", "1234 5678 9012 3456"], None)
+        .await;
+    assert_eq!(run.code(), Some(1));
+    run.stderr_has("pair this machine");
+    assert!(!sandbox.home().join("auth.json").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn logout_removes_the_key() {
     let fake = Fake::start().await;
     let sandbox = Sandbox::default();

@@ -350,6 +350,7 @@ mod tests {
             hint: hint.into(),
             created_at: "2026-10-01T09:00:00+00:00".into(),
             current,
+            can: Vec::new(),
         }
     }
 
