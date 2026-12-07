@@ -139,7 +139,7 @@ title = "commands"
 [login]
 title = "Log in to crowbot"
 pair = "Pair this device (approve in your browser)"
-number = "Enter my account number"
+number = "Enter a key"
 starting = "Asking crowbot for a pairing code…"
 open = "Open {url}"
 code = "and enter the code  "

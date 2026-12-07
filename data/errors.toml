@@ -46,7 +46,7 @@ session = "login"
 # Our own: a key refused while login checks it, so it was never in use here.
 [key_unknown]
 title = "crowbot does not know that key"
-hint = "Check the account number, or pair this device instead."
+hint = "Check the key, or pair this device instead."
 
 # crowbot's when a live key may not do what was asked, and ours when login is given a number
 # that is not an API key.

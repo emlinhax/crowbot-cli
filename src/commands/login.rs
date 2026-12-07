@@ -55,7 +55,7 @@ impl Command for Login {
             let text = match number {
                 None => pair_here(cx.app).await?,
                 Some(number) => logged_in(
-                    &auth::adopt(&cx.app.api, &cx.app.paths, &number, KeyKind::Account).await?,
+                    &auth::adopt(&cx.app.api, &cx.app.paths, &number, KeyKind::of(&number)).await?,
                 ),
             };
             Ok(text.into())

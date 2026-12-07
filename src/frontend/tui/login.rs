@@ -1,4 +1,4 @@
-//! `/login` inside a session: pair this device or type an account number, in a card in place of
+//! `/login` inside a session: pair this device or type a key, in a card in place of
 //! the editor, after asking before it would replace a stored account number. The network work is
 //! a `Job` the session loop runs beside input, so the screen stays live and closing the card
 //! drops it.
@@ -68,7 +68,7 @@ pub fn run(app: &App, job: Job) -> BoxFuture<'_, Done> {
             }
             Job::Wait(started) => auth::pair(&app.api, &app.paths, &started).await,
             Job::Check(number) => {
-                auth::adopt(&app.api, &app.paths, &number, KeyKind::Account).await
+                auth::adopt(&app.api, &app.paths, &number, KeyKind::of(&number)).await
             }
         };
         match done {
@@ -286,7 +286,7 @@ mod tests {
             Next::Error(error) => assert!(error.contains("invalid_api_key"), "{error}"),
             _ => panic!("expected the error"),
         }
-        assert!(text(&login).contains("2 Enter my account number"));
+        assert!(text(&login).contains("2 Enter a key"));
     }
 
     #[test]

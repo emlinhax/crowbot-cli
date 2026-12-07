@@ -33,7 +33,7 @@ development builds never update.
 crowbot                          # interactive session
 crowbot "fix the failing test"   # the same, with the prompt typed in for you to review
 crowbot --continue               # go on with this project's latest session (with -p too)
-crowbot login                    # pair this machine (or: login --key <account number>)
+crowbot login                    # pair this machine (or: login --key <key>)
 crowbot logout                   # forget this machine's key
 crowbot signup                   # create an account: no email, no password, no recovery
 crowbot -p "explain this repo"   # headless: one prompt, reply on stdout (pipe input works too)
@@ -155,7 +155,7 @@ Inside the session, `/help` lists the commands:
 | `/account` | balance and plan, the last `account.usage_days` of spend by model, balance fallback on or off, the account's keys (revoke any but this session's own) |
 | `/copy` | the last reply to the clipboard, as markdown |
 | `/init` | crowbot studies the project and writes its `AGENTS.md` |
-| `/login`, `/logout` | pair this device or take an account number (shown masked), or forget the key |
+| `/login`, `/logout` | pair this device or take a key (shown masked), or forget the key |
 | `/signup` | create an account in a card; its number shows once and its last digits are typed back |
 | `/forums` | the forums the agent can browse: log in, log out, remove, add |
 | `/quit` (or `/exit`) | leave |

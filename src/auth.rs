@@ -23,6 +23,22 @@ pub enum KeyKind {
     Device,
 }
 
+/// How crowbot's machine and script keys begin (its accounts/keys.py PREFIX).
+pub const KEY_PREFIX: &str = "crow_";
+
+impl KeyKind {
+    /// What a typed key is: one starting `crow_` is a machine's or a script's, anything else an
+    /// account number.
+    pub fn of(secret: &str) -> Self {
+        let head = secret.trim_start().get(..KEY_PREFIX.len()).unwrap_or("");
+        if head.eq_ignore_ascii_case(KEY_PREFIX) {
+            Self::Device
+        } else {
+            Self::Account
+        }
+    }
+}
+
 /// No `Debug`: it holds the secret.
 pub struct Key {
     pub secret: String,
@@ -236,6 +252,18 @@ fn normalize(secret: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_key_is_a_device_key_by_its_prefix_alone() {
+        assert_eq!(
+            KeyKind::of("crow_abcdefghijkmnpqrstuvwxyz23456789"),
+            KeyKind::Device
+        );
+        assert_eq!(KeyKind::of(" CROW_abc"), KeyKind::Device);
+        assert_eq!(KeyKind::of("4192 0837 5561 2094"), KeyKind::Account);
+        assert_eq!(KeyKind::of("crow"), KeyKind::Account);
+        assert_eq!(KeyKind::of(""), KeyKind::Account);
+    }
 
     #[test]
     fn save_load_forget_round_trip() {
