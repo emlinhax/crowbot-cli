@@ -1025,3 +1025,21 @@ plan in their own editor.
   pty test whose "editor" reads a typed line proves both.
 - Open: "keep planning" counts as a hand-over, so a model that then ends on a question in text is
   not sent back; the next message's `reminder_again` is what brings it back to the plan.
+
+## M22 — The CLI matches crowbot's machine keys (planned 2026-12-09)
+crowbot `main` (KEYS-01..05) gives every key a role. A machine's `crow_` key, from pairing or from a
+signup that names its machine, may spend through `/v1` and read the account, but not change it:
+no revoking, no balance fallback, no top-up. Only the account number can, in the chat; after
+crowbot's K4, machines paired before lose that too. aac4589 and d9d4eaf took the key in; three
+things still assume the old powers. Signup says the number is saved in `auth.json`, which now
+holds the machine's key. `/account` offers revoke and fallback to a key crowbot refuses them to,
+and `key_cannot`'s hint then says to pair again. The fake lets any key do both, so a pty test
+passes on what crowbot refuses. Chosen with the user: the number stays shown once and kept
+nowhere here, and the words say so; on `/signup` the first Esc warns, the second closes.
+- [ ] 22.1 the fake knows what each key may do: `can` per key on `/api/me` and `/api/me/keys`,
+      403 `key_cannot` on revoke and fallback without `manage`, `DEVICE_KEY` shaped `crow_`
+- [ ] 22.2 `/account` offers only what the key may do (`Me::may`, absent `key` = everything);
+      `key_cannot`'s hint covers spending and changing the account
+- [ ] 22.3 signup says what this machine keeps (`SignedUp::kept`, words by kind); the `/signup`
+      card warns once on Esc when the number is kept nowhere here
+- [ ] 22.4 README, the key pile-up `CEILING:`, and what M22 learned
