@@ -1,7 +1,7 @@
 //! `/login` and `/signup` in a session, what the account's state shows, and a command typed
 //! while a turn runs.
 
-use super::harness::{ENTER, ESC, in_session};
+use super::harness::{ENTER, ESC, WAIT, in_session};
 use crate::Sandbox;
 use crate::fake_crowbot::{ACCOUNT_NUMBER, DEVICE_KEY, ENV_KEY, Fake, Reply};
 
@@ -317,10 +317,20 @@ async fn slash_account_with_a_machines_key_shows_the_keys_and_changes_nothing() 
         );
         s.send("1");
         s.wait_for("laptop  •••• 9999  since 2026-10-01  · this session");
-        s.wait_for("can spend and read the account but not change it");
+        let said = "can spend and read the account but not change it";
+        s.wait_for(said);
+        // The card says it once; picking a key says it again, above the card, instead of asking.
         s.send("3");
-        s.wait_for("signed in with the account number");
+        s.poll(
+            WAIT,
+            "picking a key never said where keys are revoked",
+            |s| (s.contents().matches(said).count() == 2).then_some(()),
+        );
+        assert!(!s.contents().contains("Revoke ci"), "{}", s.contents());
         s.send(ESC);
+        s.wait_for("2 Close");
+        s.send(ESC);
+        s.wait_gone("Keys (3)");
     })
     .await;
     assert_eq!(fake.hits("/api/me/keys/000000000003/revoke"), 0);
