@@ -35,6 +35,13 @@ impl Powers {
     }
 }
 
+impl Me {
+    /// Whether the key that asked may `what`; a crowbot that does not say let every key do all.
+    pub fn may(&self, what: &str) -> bool {
+        self.key.as_ref().is_none_or(|key| key.can(what))
+    }
+}
+
 /// The plan the account holds, as its holder may see it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Pass {
@@ -187,8 +194,10 @@ mod tests {
         assert!(key("account", &[]).is_account() && !key("laptop", &[]).is_account());
         let me: Me =
             serde_json::from_str(r#"{"key": {"role": "device", "can": ["api", "read"]}}"#).unwrap();
+        assert!(me.may("api") && !me.may("manage"));
         let powers = me.key.unwrap();
         assert!(powers.can("api") && !powers.can("web"));
+        assert!(Me::default().may("manage"));
     }
 
     #[tokio::test]

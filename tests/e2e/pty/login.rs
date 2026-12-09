@@ -3,7 +3,7 @@
 
 use super::harness::{ENTER, ESC, in_session};
 use crate::Sandbox;
-use crate::fake_crowbot::{ACCOUNT_NUMBER, ENV_KEY, Fake, Reply};
+use crate::fake_crowbot::{ACCOUNT_NUMBER, DEVICE_KEY, ENV_KEY, Fake, Reply};
 
 /// Whether `digits` appears in `text` as a number of its own: a session's timestamps hold any four
 /// digits by chance (`17:24:33.7901278Z` once failed a release on `9012`).
@@ -296,6 +296,35 @@ async fn slash_account_lists_the_keys_and_revokes_another_but_never_its_own() {
     })
     .await;
     assert_eq!(fake.hits("/api/me/keys/000000000003/revoke"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn slash_account_with_a_machines_key_shows_the_keys_and_changes_nothing() {
+    let fake = Fake::start().await;
+    fake.set_me(
+        serde_json::json!({"balance_microdollars": 12_300_000, "can_spend": true,
+        "spend_balance_when_dry": true,
+        "pass": {"label": "Pro", "allowance_bp": 5000, "refills": "2 hours"}}),
+    );
+    in_session(&fake, Sandbox::default(), Some(DEVICE_KEY), |s| {
+        s.submit("/account");
+        s.wait_for("Plan Pro: 50% of its allowance left");
+        s.wait_for("2 Close");
+        assert!(
+            !s.contents().contains("Balance fallback is on"),
+            "{}",
+            s.contents()
+        );
+        s.send("1");
+        s.wait_for("laptop  •••• 9999  since 2026-10-01  · this session");
+        s.wait_for("can spend and read the account but not change it");
+        s.send("3");
+        s.wait_for("signed in with the account number");
+        s.send(ESC);
+    })
+    .await;
+    assert_eq!(fake.hits("/api/me/keys/000000000003/revoke"), 0);
+    assert_eq!(fake.hits("/api/me/balance-fallback"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

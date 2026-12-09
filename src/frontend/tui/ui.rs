@@ -122,6 +122,7 @@ pub struct AccountText {
     pub key: String,
     pub current: String,
     pub current_kept: String,
+    pub manage_on_web: String,
     pub confirm: String,
     pub device_warning: String,
     pub account_warning: String,

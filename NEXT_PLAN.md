@@ -1038,7 +1038,7 @@ passes on what crowbot refuses. Chosen with the user: the number stays shown onc
 nowhere here, and the words say so; on `/signup` the first Esc warns, the second closes.
 - [x] 22.1 the fake knows what each key may do: `can` per key on `/api/me` and `/api/me/keys`,
       403 `key_cannot` on revoke and fallback without `manage`, `DEVICE_KEY` shaped `crow_`
-- [ ] 22.2 `/account` offers only what the key may do (`Me::may`, absent `key` = everything);
+- [x] 22.2 `/account` offers only what the key may do (`Me::may`, absent `key` = everything);
       `key_cannot`'s hint covers spending and changing the account
 - [ ] 22.3 signup says what this machine keeps (`SignedUp::kept`, words by kind); the `/signup`
       card warns once on Esc when the number is kept nowhere here
