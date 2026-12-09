@@ -163,12 +163,22 @@ keep = "Keep it"
 [signup]
 title = "Create a crowbot account"
 number = "Your account number:  "
-done = "Account {hint} created and saved in {path}. "
-closed = "Account {hint} is saved in {path}."
 failed = "Signup failed: {error}"
 retry = "Try again"
 close = "Close"
 hint = "esc close"
+# Esc while a number kept nowhere here is shown: said once, and a second Esc closes.
+unsaved = "The number is not kept on this machine and will not be shown again. Esc again to close anyway."
+
+# Its last digits typed back (`done`) or the card closed first (`closed`), by what this machine
+# kept: the number, from a crowbot that hands over no key, else only its own key.
+[signup.done]
+account = "Account {hint} created and saved in {path}. "
+device = "Account {hint} created; this machine's own key is saved in {path}. "
+
+[signup.closed]
+account = "Account {hint} is saved in {path}."
+device = "Account {hint} created. Its number is not kept here; this machine's own key is, in {path}."
 
 # `/account` in a session: where the account stands, and its keys. {name} is a key's device (or
 # "account" for the account number), {hint} its last digits, {date} the day it was made.

@@ -233,7 +233,7 @@ async fn slash_signup_creates_an_account_in_a_card_and_the_session_uses_it() {
         s.fill_in("0000");
         s.wait_for("does not match");
         s.fill_in("3456");
-        s.wait_for("Account …3456 created");
+        s.wait_for("Account …3456 created; this machine's own key is saved");
         s.wait_bar("$12.30 left");
         s.submit("hi");
         s.wait_for("Hello there!");

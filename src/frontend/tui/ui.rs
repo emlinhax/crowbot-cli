@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
+use crate::auth::ByKind;
 use crate::data;
 use crate::text::units::Plural;
 
@@ -102,12 +103,13 @@ pub struct ReplaceText {
 pub struct SignupText {
     pub title: String,
     pub number: String,
-    pub done: String,
-    pub closed: String,
     pub failed: String,
     pub retry: String,
     pub close: String,
     pub hint: String,
+    pub unsaved: String,
+    pub done: ByKind,
+    pub closed: ByKind,
 }
 
 #[derive(Debug, Deserialize)]

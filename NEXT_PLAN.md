@@ -1040,6 +1040,6 @@ nowhere here, and the words say so; on `/signup` the first Esc warns, the second
       403 `key_cannot` on revoke and fallback without `manage`, `DEVICE_KEY` shaped `crow_`
 - [x] 22.2 `/account` offers only what the key may do (`Me::may`, absent `key` = everything);
       `key_cannot`'s hint covers spending and changing the account
-- [ ] 22.3 signup says what this machine keeps (`SignedUp::kept`, words by kind); the `/signup`
+- [x] 22.3 signup says what this machine keeps (`SignedUp::kept`, words by kind); the `/signup`
       card warns once on Esc when the number is kept nowhere here
 - [ ] 22.4 README, the key pile-up `CEILING:`, and what M22 learned

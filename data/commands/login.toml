@@ -16,5 +16,8 @@ status = "Logged in with {what} {hint}."
 from_env = "Using CROWBOT_API_KEY from the environment."
 env_note = " CROWBOT_API_KEY is set in this environment and overrides any stored key."
 logged_out = "Not logged in. Run `{login}`."
+
+# What the key this machine keeps is called.
+[text.what]
 account = "account number"
 device = "device key"

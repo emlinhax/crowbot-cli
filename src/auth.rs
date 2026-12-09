@@ -39,6 +39,23 @@ impl KeyKind {
     }
 }
 
+/// Words that differ by the kind of key this machine keeps: a data file's table of both.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ByKind {
+    account: String,
+    device: String,
+}
+
+impl ByKind {
+    pub fn get(&self, kind: KeyKind) -> &str {
+        match kind {
+            KeyKind::Account => &self.account,
+            KeyKind::Device => &self.device,
+        }
+    }
+}
+
 /// No `Debug`: it holds the secret.
 pub struct Key {
     pub secret: String,
@@ -200,6 +217,8 @@ pub struct SignedUp {
     pub number: String,
     /// The number grouped for reading.
     pub formatted: String,
+    /// What this machine stored: its own key, or the number from a crowbot that hands over none.
+    pub kept: KeyKind,
 }
 
 /// Creates an account, stores this machine's key to it (its number, from a crowbot that hands
@@ -217,6 +236,7 @@ pub async fn sign_up(api: &Api, paths: &Paths) -> anyhow::Result<SignedUp> {
     Ok(SignedUp {
         number: account.account_number,
         formatted: account.formatted,
+        kept: kind,
     })
 }
 

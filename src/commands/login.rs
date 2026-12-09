@@ -6,7 +6,7 @@ use serde::Deserialize;
 use super::{Command, Ctx, Effect, Outcome, Scope, Spec, account};
 use crate::api::pair;
 use crate::app::App;
-use crate::auth::{self, KeyKind, LoggedIn, Origin};
+use crate::auth::{self, ByKind, KeyKind, LoggedIn, Origin};
 use crate::data;
 use crate::io::term;
 use crate::text::template::fill;
@@ -23,8 +23,7 @@ struct Text {
     from_env: String,
     env_note: String,
     logged_out: String,
-    account: String,
-    device: String,
+    what: ByKind,
 }
 
 pub struct Login;
@@ -100,10 +99,7 @@ pub fn env_note() -> &'static str {
 }
 
 fn what(kind: KeyKind) -> &'static str {
-    match kind {
-        KeyKind::Account => &TEXT.account,
-        KeyKind::Device => &TEXT.device,
-    }
+    TEXT.what.get(kind)
 }
 
 /// Which key this machine uses, or how to get one.
