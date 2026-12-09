@@ -1042,4 +1042,21 @@ nowhere here, and the words say so; on `/signup` the first Esc warns, the second
       `key_cannot`'s hint covers spending and changing the account
 - [x] 22.3 signup says what this machine keeps (`SignedUp::kept`, words by kind); the `/signup`
       card warns once on Esc when the number is kept nowhere here
-- [ ] 22.4 README, the key pile-up `CEILING:`, and what M22 learned
+- [x] 22.4 README, the key pile-up `CEILING:`, and what M22 learned
+- e2e (auth flows): one local batch after 22.3, 73 of 74 passed. The one failure was the new
+  machine-key `/account` test's own waits, not the code; that test was fixed and run alone.
+
+**Learned**
+- crowbot already says what each key may do (`/api/me`'s `key.can`, `/api/me/keys`'s `can`), but
+  the CLI read it only at login. Offering an action means asking `Me::may`, not guessing from a
+  key's name or shape.
+- The fake accepted every key on every route, so a pty test revoked with a machine's key and
+  passed on what crowbot refuses. A fake has to refuse what the server refuses, by the same rule.
+- Words that say where something is stored are behaviour. "A copy is in {path}" became false when
+  aac4589 changed what signup stores, and no test noticed. Words like that are now picked by what
+  was actually stored (`SignedUp::kept`).
+- In a pty, a notice that repeats the card's own words has to be counted, not just found; and at
+  100 columns the last words of a long line wrap.
+- Open: re-pairing one machine fills its account's live keys (`CEILING:` at `auth::pair`).
+  `[replace].device` says "can be paired again", which assumes the number is at hand. The release
+  to `prod` waits for the user's go, before crowbot's deploy 2.

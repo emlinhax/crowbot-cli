@@ -152,16 +152,18 @@ Inside the session, `/help` lists the commands:
 | `/undo`, `/retry` | take back the last prompt and what followed it, files too; `/retry` then sends it again |
 | `/compact [focus]` | summarise earlier turns now, keeping `focus` in mind |
 | `/status` | account and balance, model, mode, context use, what `/undo` restores, MCP servers, cost so far, session file |
-| `/account` | balance and plan, the last `account.usage_days` of spend by model, balance fallback on or off, the account's keys (revoke any but this session's own) |
+| `/account` | balance and plan, the last `account.usage_days` of spend by model, balance fallback on or off, the account's keys (revoke any but this session's own). A machine's own key sees all of it but changes none: only the account number may, in the chat |
 | `/copy` | the last reply to the clipboard, as markdown |
 | `/init` | crowbot studies the project and writes its `AGENTS.md` |
 | `/login`, `/logout` | pair this device or take a key (shown masked), or forget the key |
-| `/signup` | create an account in a card; its number shows once and its last digits are typed back |
+| `/signup` | create an account in a card; its number shows once and its last digits are typed back. This machine keeps its own key, not the number (unless crowbot hands over no key), so Esc warns once before the number goes |
 | `/forums` | the forums the agent can browse: log in, log out, remove, add |
 | `/quit` (or `/exit`) | leave |
 
 `/login` and `/signup` take effect without a restart, and ask first before they would replace a
-stored account number (signup asks about any stored key). A refused key in a session opens
+stored account number (signup asks about any stored key). The account number signs in to the
+chat, where the account is topped up and changed; a machine's key, from pairing or signup, spends
+and reads the account here. A refused key in a session opens
 `/login`; running out of funds or allowance says where the account stands. The project's `AGENTS.md` (else `CLAUDE.md`) joins the
 system prompt at conversation start, up to `agent.instructions_bytes`. On Windows a paste arrives
 as keystrokes; a key burst counts as a paste, so its Enters add lines.
