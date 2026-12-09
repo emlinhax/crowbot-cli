@@ -15,13 +15,47 @@ const USAGE: &str = include_str!("../fixtures/api/usage.json");
 
 /// Keys the fake accepts, and what each stands for.
 pub const ENV_KEY: &str = "test-key";
-pub const DEVICE_KEY: &str = "device-key-9999";
+/// Shaped as crowbot mints a machine's key: `crow_` and 32 characters.
+pub const DEVICE_KEY: &str = "crow_fakefakefakefakefakefakefake9999";
 pub const ACCOUNT_NUMBER: &str = "1234567890123456";
-/// Each accepted key as `/api/me/keys` lists it: the key, its reference, name and hint.
-const KEYS: [(&str, &str, &str, &str); 3] = [
-    (ACCOUNT_NUMBER, "000000000001", "account", "•••• 3456"),
-    (DEVICE_KEY, "000000000002", "laptop", "•••• 9999"),
-    (ENV_KEY, "000000000003", "ci", "•••• -key"),
+
+/// One accepted key as `/api/me/keys` lists it, and what its role may do (crowbot's keys.yaml).
+struct Held {
+    secret: &'static str,
+    reference: &'static str,
+    name: &'static str,
+    hint: &'static str,
+    role: &'static str,
+    can: &'static [&'static str],
+}
+
+/// A number from before roles may do everything; a machine's key spends and reads.
+const OLD_NUMBER: &[&str] = &["web", "manage", "read", "api"];
+const KEYS: [Held; 3] = [
+    Held {
+        secret: ACCOUNT_NUMBER,
+        reference: "000000000001",
+        name: "account",
+        hint: "•••• 3456",
+        role: "login_api",
+        can: OLD_NUMBER,
+    },
+    Held {
+        secret: DEVICE_KEY,
+        reference: "000000000002",
+        name: "laptop",
+        hint: "•••• 9999",
+        role: "device",
+        can: &["api", "read"],
+    },
+    Held {
+        secret: ENV_KEY,
+        reference: "000000000003",
+        name: "ci",
+        hint: "•••• -key",
+        role: "login_api",
+        can: OLD_NUMBER,
+    },
 ];
 /// The one password the fake forum's Tapatalk plugin accepts, and the session it hands back.
 pub const FORUM_PASSWORD: &str = "hunter2";
@@ -221,15 +255,25 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .and_then(|v| v.strip_prefix("Bearer "))
 }
 
+/// The accepted key a request signed in with, revoked or not.
+fn held(headers: &HeaderMap) -> Option<&'static Held> {
+    let bearer = bearer(headers)?;
+    KEYS.iter().find(|k| k.secret == bearer)
+}
+
 fn authorized(inner: &Shared, headers: &HeaderMap) -> bool {
-    let bearer = bearer(headers);
-    let revoked = inner
-        .lock()
-        .unwrap()
-        .revoked
-        .iter()
-        .any(|k| Some(*k) == bearer);
-    matches!(bearer, Some(ENV_KEY | DEVICE_KEY | ACCOUNT_NUMBER)) && !revoked
+    let revoked = &inner.lock().unwrap().revoked;
+    held(headers).is_some_and(|k| !revoked.contains(&k.secret))
+}
+
+/// Whether the request's key may `cap`, as crowbot's require_tenant decides.
+fn may(headers: &HeaderMap, cap: &str) -> bool {
+    held(headers).is_some_and(|k| k.can.contains(&cap))
+}
+
+/// What `/api/me` answers when no test scripted it: a funded account with no plan.
+fn funded() -> Value {
+    json!({"balance_microdollars": 12_300_000, "can_spend": true})
 }
 
 fn error(status: u16, kind: &str, retry_after: Option<u64>) -> Response {
@@ -403,13 +447,18 @@ async fn chat(State(inner): State<Shared>, headers: HeaderMap, body: String) -> 
     }
 }
 
+/// What `/api/me` answers, and what the asking key may do unless a test scripted that too.
 async fn me(State(inner): State<Shared>, headers: HeaderMap) -> Response {
     if !authorized(&inner, &headers) {
         return error(401, "invalid_api_key", None);
     }
-    let me = inner.lock().unwrap().me.clone();
-    axum::Json(me.unwrap_or_else(|| json!({"balance_microdollars": 12_300_000, "can_spend": true})))
-        .into_response()
+    let mut me = inner.lock().unwrap().me.clone().unwrap_or_else(funded);
+    if me.get("key").is_none()
+        && let Some(key) = held(&headers)
+    {
+        me["key"] = json!({"role": key.role, "can": key.can});
+    }
+    axum::Json(me).into_response()
 }
 
 async fn me_usage(State(inner): State<Shared>, headers: HeaderMap) -> Response {
@@ -424,6 +473,9 @@ async fn me_fallback(State(inner): State<Shared>, headers: HeaderMap, body: Stri
     if !authorized(&inner, &headers) {
         return error(401, "invalid_api_key", None);
     }
+    if !may(&headers, "manage") {
+        return error(403, "key_cannot", None);
+    }
     let Some(on) = serde_json::from_str::<Value>(&body)
         .ok()
         .and_then(|b| b["on"].as_bool())
@@ -431,9 +483,7 @@ async fn me_fallback(State(inner): State<Shared>, headers: HeaderMap, body: Stri
         return error(400, "bad_request", None);
     };
     let mut inner = inner.lock().unwrap();
-    let me = inner
-        .me
-        .get_or_insert_with(|| json!({"balance_microdollars": 12_300_000, "can_spend": true}));
+    let me = inner.me.get_or_insert_with(funded);
     me["spend_balance_when_dry"] = json!(on);
     axum::Json(json!({"ok": true, "spend_balance_when_dry": on})).into_response()
 }
@@ -445,10 +495,11 @@ async fn me_keys(State(inner): State<Shared>, headers: HeaderMap) -> Response {
     let revoked = inner.lock().unwrap().revoked.clone();
     let keys: Vec<Value> = KEYS
         .iter()
-        .filter(|(key, ..)| !revoked.contains(key))
-        .map(|(key, reference, name, hint)| {
-            json!({"ref": reference, "name": name, "hint": hint,
-                "created_at": "2026-10-01T09:00:00+00:00", "current": bearer(&headers) == Some(key)})
+        .filter(|k| !revoked.contains(&k.secret))
+        .map(|k| {
+            json!({"ref": k.reference, "name": k.name, "hint": k.hint, "role": k.role,
+                "can": k.can, "created_at": "2026-10-01T09:00:00+00:00",
+                "current": bearer(&headers) == Some(k.secret)})
         })
         .collect();
     axum::Json(json!({ "keys": keys })).into_response()
@@ -462,17 +513,20 @@ async fn me_key_revoke(
     if !authorized(&inner, &headers) {
         return error(401, "invalid_api_key", None);
     }
+    if !may(&headers, "manage") {
+        return error(403, "key_cannot", None);
+    }
     let mut inner = inner.lock().unwrap();
-    let Some((key, ..)) = KEYS
+    let Some(key) = KEYS
         .iter()
-        .find(|(key, r, ..)| *r == reference && !inner.revoked.contains(key))
+        .find(|k| k.reference == reference && !inner.revoked.contains(&k.secret))
     else {
         return error(404, "not_found", None);
     };
-    if bearer(&headers) == Some(key) {
+    if bearer(&headers) == Some(key.secret) {
         return error(409, "cannot_revoke_current", None);
     }
-    inner.revoked.push(key);
+    inner.revoked.push(key.secret);
     axum::Json(json!({"ok": true})).into_response()
 }
 

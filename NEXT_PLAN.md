@@ -1036,7 +1036,7 @@ holds the machine's key. `/account` offers revoke and fallback to a key crowbot 
 and `key_cannot`'s hint then says to pair again. The fake lets any key do both, so a pty test
 passes on what crowbot refuses. Chosen with the user: the number stays shown once and kept
 nowhere here, and the words say so; on `/signup` the first Esc warns, the second closes.
-- [ ] 22.1 the fake knows what each key may do: `can` per key on `/api/me` and `/api/me/keys`,
+- [x] 22.1 the fake knows what each key may do: `can` per key on `/api/me` and `/api/me/keys`,
       403 `key_cannot` on revoke and fallback without `manage`, `DEVICE_KEY` shaped `crow_`
 - [ ] 22.2 `/account` offers only what the key may do (`Me::may`, absent `key` = everything);
       `key_cannot`'s hint covers spending and changing the account

@@ -3,7 +3,7 @@
 
 use super::harness::{ENTER, ESC, in_session};
 use crate::Sandbox;
-use crate::fake_crowbot::{ACCOUNT_NUMBER, DEVICE_KEY, ENV_KEY, Fake, Reply};
+use crate::fake_crowbot::{ACCOUNT_NUMBER, ENV_KEY, Fake, Reply};
 
 /// Whether `digits` appears in `text` as a number of its own: a session's timestamps hold any four
 /// digits by chance (`17:24:33.7901278Z` once failed a release on `9012`).
@@ -274,13 +274,14 @@ async fn slash_signup_asks_before_replacing_a_stored_key() {
 async fn slash_account_lists_the_keys_and_revokes_another_but_never_its_own() {
     let fake = Fake::start().await;
     fake.script([Reply::sse("hello.sse")]);
-    in_session(&fake, Sandbox::default(), Some(DEVICE_KEY), |s| {
+    // Only a key that may change the account revokes; a machine's key may not.
+    in_session(&fake, Sandbox::default(), Some(ACCOUNT_NUMBER), |s| {
         s.submit("/account");
         s.wait_for("Balance $12.30.");
         s.wait_for("Keys (3)");
         s.send("1");
-        s.wait_for("laptop  •••• 9999  since 2026-10-01  · this session");
-        s.send("2");
+        s.wait_for("account  •••• 3456  since 2026-10-01  · this session");
+        s.send("1");
         s.wait_for("That is the key this session uses");
         s.send("3");
         s.wait_for("Revoke ci •••• -key?");
