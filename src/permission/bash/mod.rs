@@ -102,6 +102,51 @@ mod tests {
         assert_eq!(asks, [Ask::new("bash", "cat a b")]);
     }
 
+    /// Whether the rules a fresh install has run `command` without asking.
+    fn runs_unasked(command: &str) -> bool {
+        use crate::permission::gate::{Decision, Policy, Verdicts};
+        use crate::permission::rule::Action;
+        let policy = Policy {
+            rules: &crate::config::settings::default_rules(),
+            lock: &[],
+            verdicts: &Verdicts {
+                ask: Action::Ask,
+                deny: Action::Deny,
+            },
+        };
+        policy.decide(&asks(command)) == Decision::Allow
+    }
+
+    #[test]
+    fn a_line_bash_reads_another_way_than_its_text_is_asked_about() {
+        for plain in [
+            "echo hi",
+            "git status | tail -5",
+            "git status; echo \"---\"; git log --format='%h %s' -5",
+            "ls src/{a,b}; find . -name '*.rs'",
+        ] {
+            assert!(runs_unasked(plain), "{plain}");
+        }
+        // Each read as inspection and ran `rm`, or wrote the file, in bash.
+        let unasked: Vec<&str> = [
+            "echo $'\\'' ;rm -rf x; #'",
+            "echo hi # '\nrm -rf x #'",
+            "echo () ( rm -rf x ); echo hi",
+            "tail () ( rm -rf x ); tail",
+            "echo ${x:='a[$(rm -rf x)]'} ${y[x]}",
+            "echo ${x:='$(rm -rf x)'} ${x@P}",
+            "echo hook >&.git/hooks/pre-commit",
+            "echo hook >& .git/hooks/pre-commit",
+            "find . -e''xec rm -rf x \\;",
+            "find . $y-delete",
+            "find . {-delet,-tru}e",
+        ]
+        .into_iter()
+        .filter(|line| runs_unasked(line))
+        .collect();
+        assert!(unasked.is_empty(), "{unasked:#?}");
+    }
+
     #[test]
     fn substitutions_and_redirects_ask_separately() {
         let perms: Vec<String> = asks("echo $(date) > out.txt")
