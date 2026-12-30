@@ -25,6 +25,8 @@ static TEXT: LazyLock<Text> = data::load!("update.toml", "text");
 struct Text {
     updated: String,
     up_to_date: String,
+    available: String,
+    available_dev: String,
     development: String,
     listing: String,
     no_platform: String,
@@ -85,6 +87,20 @@ fn load(paths: &Paths) -> State {
 fn save(paths: &Paths, state: &State) {
     // Losing the state costs one early check or one missed notice, nothing more.
     let _ = io::fs::write_json(&paths.update_state(), state, Access::Shared);
+}
+
+/// What `/doctor` reports about the updater, without changing the state.
+pub struct Health {
+    pub checked_at: Option<Timestamp>,
+    pub last_error: Option<String>,
+}
+
+pub fn health(paths: &Paths) -> Health {
+    let state = load(paths);
+    Health {
+        checked_at: state.checked_at,
+        last_error: state.last_error,
+    }
 }
 
 /// The update an earlier run installed, once: reading it clears it.
@@ -167,6 +183,21 @@ struct Latest {
     assets: Vec<Remote>,
 }
 
+/// The newest release, without installing anything (`crowbot update --check`).
+pub async fn check(http: &Http) -> anyhow::Result<String> {
+    let latest = endpoints::url(endpoints::get("latest_release"), &[]);
+    let newest = latest_release(http, &latest).await?;
+    Ok(report(release::tag(), release::shown(), &newest.tag_name))
+}
+
+fn report(current: Option<&str>, shown: &str, latest: &str) -> String {
+    match current {
+        Some(tag) if tag == latest => fill(&TEXT.up_to_date, &[("tag", latest)]),
+        Some(_) => fill(&TEXT.available, &[("tag", latest), ("current", shown)]),
+        None => fill(&TEXT.available_dev, &[("tag", latest), ("current", shown)]),
+    }
+}
+
 #[derive(Deserialize)]
 struct Remote {
     name: String,
@@ -175,6 +206,13 @@ struct Remote {
 
 /// Replaces `exe` (release `current`) with the release at `latest_url` once its checksums carry a
 /// signature by a key `signing` names and the download matches them.
+async fn latest_release(http: &Http, latest_url: &str) -> anyhow::Result<Latest> {
+    let listing = get(http, latest_url, limits::get().http.request_timeout_ms.ms()).await;
+    listing
+        .and_then(|body| Ok(serde_json::from_slice(&body)?))
+        .map_err(|e| anyhow!(fill(&TEXT.listing, &[("error", &format!("{e:#}"))])))
+}
+
 async fn run(
     http: &Http,
     latest_url: &str,
@@ -182,10 +220,7 @@ async fn run(
     exe: &Path,
     signing: &Signing,
 ) -> anyhow::Result<Outcome> {
-    let listing = get(http, latest_url, limits::get().http.request_timeout_ms.ms()).await;
-    let latest: Latest = listing
-        .and_then(|body| Ok(serde_json::from_slice(&body)?))
-        .map_err(|e| anyhow!(fill(&TEXT.listing, &[("error", &format!("{e:#}"))])))?;
+    let latest = latest_release(http, latest_url).await?;
     if latest.tag_name == current {
         return Ok(Outcome::UpToDate(current.to_owned()));
     }
@@ -281,6 +316,24 @@ mod tests {
 
     fn sums_for(bytes: &[u8], name: &str) -> String {
         format!("{}  {name}\n", digest::sha256_hex(bytes))
+    }
+
+    #[test]
+    fn check_reports_up_to_date_available_and_development() {
+        assert_eq!(
+            report(Some("v0.2.0-2"), "0.2.0-2", "v0.2.0-2"),
+            "Already the newest release, v0.2.0-2."
+        );
+        let available = report(Some("v0.2.0-2"), "0.2.0-2", "v0.2.0-3");
+        assert!(
+            available.contains("Update available: v0.2.0-3") && available.contains("0.2.0-2"),
+            "{available}"
+        );
+        let dev = report(None, "0.2.0", "v0.2.0-3");
+        assert!(
+            dev.contains("newest release is v0.2.0-3") && dev.contains("development build"),
+            "{dev}"
+        );
     }
 
     #[test]

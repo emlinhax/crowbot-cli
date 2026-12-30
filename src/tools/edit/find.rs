@@ -110,6 +110,8 @@ struct Doc<'a> {
     text: &'a str,
     /// (start byte, line without its newline) for every line.
     lines: Vec<(usize, &'a str)>,
+    /// Edit-distance cells the edge-finding strategies may still spend on this edit.
+    budget: std::cell::Cell<usize>,
 }
 
 impl<'a> Doc<'a> {
@@ -120,7 +122,23 @@ impl<'a> Doc<'a> {
             lines.push((start, line));
             start += line.len() + 1;
         }
-        Self { text, lines }
+        Self {
+            text,
+            lines,
+            budget: std::cell::Cell::new(limits::get().edit.match_max_cells.value),
+        }
+    }
+
+    /// How alike `a` and `b` are, or `None` once this edit has spent its matching budget.
+    fn similarity(&self, a: &str, b: &str) -> Option<f64> {
+        let cells = a.len().saturating_mul(b.len());
+        let left = self.budget.get();
+        if cells > left {
+            self.budget.set(0);
+            return None;
+        }
+        self.budget.set(left - cells);
+        Some(similarity(a, b))
     }
 
     /// The span of lines `first..first + count`, plus the trailing newline when `newline`.
@@ -338,8 +356,6 @@ fn without_line_numbers(needle: &str) -> Option<String> {
 }
 
 /// First and last lines match exactly (trimmed); the middle only has to be similar.
-/// CEILING: no total budget; a file with many anchor pairs costs anchors × windows × middle².
-/// Upgrade: spend from a shared cell budget like `closest` does.
 fn block_anchor(doc: &Doc<'_>, needle: &str) -> Vec<Span> {
     let limits = &limits::get().edit;
     let (lines, newline) = needle_lines(needle);
@@ -367,7 +383,10 @@ fn block_anchor(doc: &Doc<'_>, needle: &str) -> Vec<Span> {
                 continue;
             }
             let window: Vec<&str> = doc.lines[i + 1..j].iter().map(|(_, l)| *l).collect();
-            if similarity(&window.join("\n"), &middle) >= threshold {
+            let Some(score) = doc.similarity(&window.join("\n"), &middle) else {
+                return found;
+            };
+            if score >= threshold {
                 here.push((len, doc.span(i, len, newline)));
             }
         }
@@ -398,7 +417,9 @@ fn closest(doc: &Doc<'_>, needle: &str) -> Option<Closest> {
         .lines
         .iter()
         .enumerate()
-        .map(|(i, (_, l))| (i, similarity(l.trim(), first)))
+        .map(|(i, (_, l))| doc.similarity(l.trim(), first).map(|score| (i, score)))
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
         .max_by(|a, b| a.1.total_cmp(&b.1))?;
     (score * 100.0 >= limits.hint_similarity_pct.value as f64).then(|| Closest {
         line: index + 1,

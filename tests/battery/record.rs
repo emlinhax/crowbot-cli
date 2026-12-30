@@ -6,7 +6,7 @@ use std::path::Path;
 
 use anyhow::ensure;
 
-pub use crate::shape::Record;
+pub use crowbot::battery::record::Record;
 
 pub fn save(dir: &Path, name: &str, text: &str, key: &str) -> anyhow::Result<()> {
     ensure!(!key.is_empty(), "no key to scrub");

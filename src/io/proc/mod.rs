@@ -3,15 +3,40 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod background;
 pub mod child;
 mod editor;
 mod exec;
-mod group;
+pub(super) mod group;
+pub(crate) mod isolation;
 mod tree;
 
+pub use background::{Background, start};
 pub use editor::edit;
-pub use exec::{Captured, Program, exec};
+pub use exec::{Captured, Program, capture, exec};
 pub use tree::{Ended, ShellCommand, run};
+
+fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    for name in crate::auth::hidden_env() {
+        command.env_remove(name);
+    }
+    command
+}
+
+/// Filter inherited credentials first, then apply values supplied for this child alone.
+pub(super) fn async_command(
+    program: &Path,
+    unset: &[String],
+    env: &[(String, String)],
+) -> tokio::process::Command {
+    let mut command = command(program);
+    for name in unset {
+        command.env_remove(name);
+    }
+    command.envs(env.iter().map(|(k, v)| (k, v)));
+    command.into()
+}
 
 /// Opens `url` in the default browser, unless `CROWBOT_NO_BROWSER` is set (tests, headless
 /// machines). Best effort: callers always print the URL as well.
@@ -55,7 +80,7 @@ fn launch(url: &str) -> io::Result<()> {
         } else {
             "xdg-open"
         };
-        std::process::Command::new(opener)
+        command(opener)
             .arg(url)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -71,7 +96,7 @@ fn launch(url: &str) -> io::Result<()> {
 pub fn after_exit(command: &str) -> io::Result<()> {
     use std::os::windows::process::CommandExt;
     use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
-    std::process::Command::new("cmd")
+    self::command("cmd")
         .raw_arg(format!("/c ping 127.0.0.1 -n 3 > nul & {command}"))
         .creation_flags(DETACHED_PROCESS)
         .stdin(std::process::Stdio::null())
@@ -79,6 +104,32 @@ pub fn after_exit(command: &str) -> io::Result<()> {
         .stderr(std::process::Stdio::null())
         .spawn()
         .map(drop)
+}
+
+/// The last of what the program printed on standard input, for a helper that reads it (`wl-copy`).
+/// Runs to its end and fails when it does not exit cleanly.
+#[cfg(unix)]
+pub fn write_stdin(program: &Path, args: &[String], input: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = command(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(input)?;
+    }
+    let status = child.wait()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "{} exited with {status}",
+            program.display()
+        )))
+    }
 }
 
 /// The first of `candidates` found, each a name on PATH or a path, with `{NAME}` filled from the
@@ -161,6 +212,21 @@ fn os_hostname() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commands_filter_inherited_secrets_even_without_an_unset_list() {
+        // Inspect the process builder instead of mutating this multithreaded test's environment.
+        let child = async_command(Path::new("helper"), &[], &[]);
+        for name in crate::auth::hidden_env() {
+            assert!(
+                child
+                    .as_std()
+                    .get_envs()
+                    .any(|(key, value)| key == name.as_str() && value.is_none()),
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn the_machine_has_a_name() {

@@ -2,7 +2,8 @@
   "type": "object",
   "properties": {
     "command": { "type": "string", "description": "The command line to run" },
-    "timeout": { "type": "integer", "description": "Seconds to wait before stopping it" }
+    "timeout": { "type": "integer", "description": "Seconds to wait before stopping it" },
+    "background": { "type": "boolean", "description": "Start it and return at once with a job id instead of waiting" }
   },
   "required": ["command"]
 }

@@ -47,7 +47,7 @@ impl Command for Models {
             if cx.scope == Scope::Session {
                 return Ok(Effect::PickModel { refresh }.into());
             }
-            let catalog = models::load(&cx.app.api, &cx.app.paths, refresh).await;
+            let catalog = models::load_now(&cx.app.api, &cx.app.paths, refresh).await;
             let presets = preset::load(&cx.app.paths);
             let shown = render(
                 &catalog,

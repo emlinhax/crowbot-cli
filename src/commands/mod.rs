@@ -2,27 +2,40 @@
 //! command, one line in `COMMANDS`; where each works is data (`scope` in its spec).
 
 pub mod account;
+mod archive;
 mod battery;
+mod benchmark;
+mod budget;
+mod checkpoint;
 mod compact;
+mod doctor;
 mod effort;
 mod fixed;
 pub mod forums;
 mod help;
+mod insights;
 mod install;
+mod jobs;
 mod keytest;
 pub mod login;
 mod logout;
+pub(crate) mod memory;
 mod mode;
 pub mod models;
 mod presets;
 pub mod signup;
 mod spec;
+mod stats;
 mod status;
+pub(crate) mod tasks;
+mod trust;
 mod uninstall;
 mod update;
+mod verify;
 
 use futures_util::future::BoxFuture;
 
+pub use checkpoint::CheckpointAction;
 pub(crate) use spec::spec;
 pub use spec::{Scope, Spec, elsewhere};
 
@@ -36,6 +49,9 @@ pub struct Ctx<'a> {
 }
 
 pub struct Session {
+    pub budget: crate::live::budget::Counts,
+    pub jobs: std::sync::Arc<crate::live::jobs::Jobs>,
+    pub agents: std::sync::Arc<crate::live::agents::Agents>,
     pub model: String,
     /// The preset's file, when the session runs on one.
     pub preset: Option<std::path::PathBuf>,
@@ -54,6 +70,17 @@ pub struct Session {
 }
 
 impl Ctx<'_> {
+    /// A fresh TUI conversation must not fall back to another session's history.
+    fn saved_session(&self) -> anyhow::Result<Option<crate::session::transcript::Transcript>> {
+        let file = match &self.session {
+            Some(session) => Some(std::path::PathBuf::from(&session.file)),
+            None => crate::session::list::latest(&self.app.paths),
+        };
+        file.filter(|p| crate::io::fs::exists(p))
+            .map(|file| crate::session::transcript::Transcript::open(&file).map(|(t, _)| t))
+            .transpose()
+    }
+
     /// The error for arguments `spec` does not take, with its usage as it is typed here.
     pub fn usage(&self, spec: &Spec) -> anyhow::Error {
         anyhow::anyhow!("usage: {}", self.scope.invoke(&spec.usage))
@@ -82,6 +109,9 @@ pub enum Effect {
     },
     /// Start a fresh conversation with a new session file.
     NewConversation,
+    ReloadPrompt,
+    Checkpoint(CheckpointAction),
+    ContinueTasks,
     /// Open the session's picker of this project's earlier sessions.
     Resume,
     /// Take back the last prompt and what followed it.
@@ -166,6 +196,28 @@ pub static COMMANDS: &[&dyn Command] = &[
     &logout::Logout,
     &signup::Signup,
     &status::Status,
+    &stats::Stats,
+    &benchmark::Benchmark,
+    &budget::Budget,
+    &memory::Memory,
+    &jobs::Jobs,
+    &archive::Archive,
+    &verify::Verify,
+    &insights::DASHBOARD,
+    &insights::CONTEXT,
+    &insights::CACHE,
+    &insights::REVIEW,
+    &insights::DIFF,
+    &insights::HISTORY,
+    &insights::EXPORT,
+    &insights::AGENTS,
+    &insights::MCP,
+    &insights::PERMISSIONS,
+    &insights::SETTINGS,
+    &tasks::Tasks,
+    &trust::Trust,
+    &checkpoint::Checkpoint,
+    &doctor::Doctor,
     &account::Account,
     &update::Update,
     &install::Install,
@@ -221,6 +273,12 @@ pub fn split(line: &str) -> Option<(String, Vec<String>)> {
 /// A typed command line, `name args…`, with its secret values replaced by hints.
 pub fn redact_line(line: &str) -> String {
     match split(line) {
+        Some((name, args)) if name == "permissions" && !args.is_empty() => {
+            format!("{name} {}", crate::config::trust::mask())
+        }
+        Some((name, args)) if name == "memory" && args.first().is_some_and(|a| a == "add") => {
+            format!("{name} add {}", crate::config::trust::mask())
+        }
         Some((name, args)) if !args.is_empty() => match find(&name) {
             Some(command) => format!("{name} {}", command.spec().redact(&args)),
             None => line.trim().to_owned(),
@@ -301,6 +359,7 @@ mod tests {
             "login --key …3456"
         );
         assert_eq!(redact_line("models --refresh"), "models --refresh");
+        assert!(!redact_line("permissions bash echo private-marker").contains("private-marker"));
     }
 
     #[test]

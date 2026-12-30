@@ -1,17 +1,17 @@
 use std::path::{Path, PathBuf};
 
 use crate::config::paths::Paths;
-use crate::conversation::message::Message;
+use crate::conversation::message::{Message, Usage};
 use crate::io;
 use crate::release;
-use crate::session::entry::{self, Entry, FORMAT_VERSION, Parent, Snap, State, Summary};
+use crate::session::entry::{self, Entry, FORMAT_VERSION, Parent, Profile, Snap, State, Summary};
 
-/// Append-only JSONL session file and its only writer. Nothing is written before the first message.
+/// Append-only JSONL session file and its only writer.
 pub struct Store {
     /// `{stamp}_{id}`: the file's name without its extension, unique per session.
     name: String,
     path: PathBuf,
-    /// Written with the first message; `None` once it is in the file.
+    /// Written with the first entry; `None` once it is in the file.
     header: Option<Entry>,
     /// The entry the next message follows.
     head: Option<String>,
@@ -43,6 +43,30 @@ impl Store {
         }
     }
 
+    /// Write a detached conversation with a fresh identity. Never carry the original session's
+    /// file-undo records or permissions into a fork; its workspace may be quite different.
+    pub(crate) fn fork(paths: &Paths, saved: &str) -> anyhow::Result<PathBuf> {
+        let store = Self::create(paths, None);
+        let mut bytes = serde_json::to_vec(&store.header)?;
+        bytes.push(b'\n');
+        for line in saved.lines() {
+            let mut entry: Entry = serde_json::from_str(line)?;
+            match &mut entry {
+                Entry::Message { state, .. } => {
+                    if let Some(state) = state {
+                        state.mode = None;
+                    }
+                }
+                Entry::Compaction { .. } | Entry::FailedSummary { .. } | Entry::Rewind { .. } => {}
+                Entry::Snapshot { .. } | Entry::Session { .. } => continue,
+            }
+            serde_json::to_writer(&mut bytes, &entry)?;
+            bytes.push(b'\n');
+        }
+        io::fs::write_atomic(&store.path, &bytes, io::fs::Access::Private)?;
+        Ok(store.path)
+    }
+
     /// An existing file, to go on from `head`, the last entry of its current branch.
     pub fn open(path: PathBuf, head: Option<String>) -> Self {
         let name = path
@@ -57,7 +81,7 @@ impl Store {
         }
     }
 
-    /// Whether the file exists yet: the header goes out with the first message.
+    /// Whether the file exists yet: the header goes out with the first entry.
     pub fn written(&self) -> bool {
         self.header.is_none()
     }
@@ -77,11 +101,9 @@ impl Store {
         id: &str,
         message: &Message,
         state: Option<State>,
+        profile: Option<Profile>,
     ) -> anyhow::Result<()> {
-        if let Some(header) = &self.header {
-            self.write(header)?;
-            self.header = None;
-        }
+        self.ensure_header()?;
         let parent = self.head.replace(id.to_owned());
         self.write(&Entry::Message {
             id: id.to_owned(),
@@ -89,6 +111,7 @@ impl Store {
             ts: io::clock::now(),
             message: message.clone(),
             state,
+            profile,
         })
     }
 
@@ -99,6 +122,14 @@ impl Store {
             head: head.to_owned(),
             kept: kept.to_owned(),
             summary: summary.clone(),
+        })
+    }
+
+    pub(super) fn failed_summary(&mut self, usage: Usage) -> anyhow::Result<()> {
+        self.ensure_header()?;
+        self.write(&Entry::FailedSummary {
+            ts: io::clock::now(),
+            usage,
         })
     }
 
@@ -125,6 +156,14 @@ impl Store {
         })
     }
 
+    fn ensure_header(&mut self) -> anyhow::Result<()> {
+        if let Some(header) = &self.header {
+            self.write(header)?;
+            self.header = None;
+        }
+        Ok(())
+    }
+
     fn write(&self, entry: &Entry) -> anyhow::Result<()> {
         io::fs::append_line(&self.path, &serde_json::to_string(entry)?)?;
         Ok(())
@@ -144,8 +183,12 @@ mod tests {
             !io::fs::exists(store.path()),
             "a session that has said nothing has no file"
         );
-        store.append("a", &Message::user_text("one"), None).unwrap();
-        store.append("b", &Message::user_text("two"), None).unwrap();
+        store
+            .append("a", &Message::user_text("one"), None, None)
+            .unwrap();
+        store
+            .append("b", &Message::user_text("two"), None, None)
+            .unwrap();
         let text = io::fs::read_string(store.path()).unwrap().unwrap();
         let entries = entry::parse(&text);
         assert!(matches!(entries[0], Entry::Session { .. }));

@@ -113,6 +113,15 @@ mod tests {
     }
 
     #[test]
+    fn the_install_scripts_carry_the_pinned_release_key() {
+        let key = &signing().keys[0];
+        let sh = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/install/install.sh"));
+        let ps1 = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/install/install.ps1"));
+        assert!(sh.contains(key), "install.sh is missing the release key");
+        assert!(ps1.contains(key), "install.ps1 is missing the release key");
+    }
+
+    #[test]
     fn every_asset_is_a_target_the_release_builds() {
         let ci = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),

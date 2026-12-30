@@ -1,7 +1,7 @@
 //! What a key, a click or a paste does in the session: cards first, then the command popup,
 //! then the editor and its actions.
 
-use super::{Step, Switch, Tui};
+use super::{Step, Switch, Tui, Waiting};
 use crate::commands::{self, Scope};
 use crate::config::limits;
 use crate::conversation::message::Part;
@@ -93,6 +93,19 @@ impl<'a> Tui<'a> {
             };
             self.view.scroll(rows);
             return Step::Continue;
+        }
+        if self.restore.is_some() {
+            // Stop before the palette expands a command or submission consumes the draft.
+            if action == Some(Action::Submit) {
+                if self.panel.is_none() && self.cards.is_empty() && wants_quit(&self.editor.text())
+                {
+                    return Step::Quit;
+                }
+                return Step::Continue;
+            }
+            if action == Some(Action::CycleMode) {
+                return Step::Continue;
+            }
         }
         if self.panel.is_some() || !self.cards.is_empty() {
             return self.card_key(action, key, running, busy);
@@ -335,8 +348,19 @@ impl<'a> Tui<'a> {
             .starts_with(Scope::Session.prefix())
     }
 
-    /// Runs the command `line`; `shown` is how it is echoed, secrets hidden.
+    /// Runs the command `line`; `shown` is how it is echoed, secrets hidden. While MCP servers
+    /// start, it is held so the command reads the session after they are ready.
     pub(super) fn command(&mut self, line: &str, shown: &str) -> Step<'a> {
+        if self.mcp_pending {
+            return Step::Hold(Waiting::Command {
+                line: line.to_owned(),
+                shown: shown.to_owned(),
+            });
+        }
+        self.launch_command(line, shown)
+    }
+
+    pub(super) fn launch_command(&mut self, line: &str, shown: &str) -> Step<'a> {
         match command::start(self.app, line, self.session()) {
             Ok(run) => {
                 self.feed.user(shown);
@@ -348,6 +372,37 @@ impl<'a> Tui<'a> {
                 }
                 Step::Continue
             }
+        }
+    }
+}
+
+/// While command work is paused, still honour an explicit quit and its aliases.
+fn wants_quit(text: &str) -> bool {
+    let Some(line) = text.trim().strip_prefix(Scope::Session.prefix()) else {
+        return false;
+    };
+    commands::find("quit")
+        .is_some_and(|command| command.spec().names().any(|name| name == line.trim()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_explicit_quit_commands_request_exit_during_restore() {
+        for command in ["/quit", " /exit "] {
+            assert!(wants_quit(command));
+        }
+        for draft in [
+            "quit",
+            "//quit",
+            "/quit later",
+            "/new",
+            "/retry",
+            "/checkpoint",
+        ] {
+            assert!(!wants_quit(draft));
         }
     }
 }

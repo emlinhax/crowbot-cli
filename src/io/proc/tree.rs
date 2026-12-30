@@ -26,7 +26,7 @@ pub struct ShellCommand<'a> {
     pub drain: Duration,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
     Exited(Option<i32>),
     TimedOut,
@@ -40,24 +40,31 @@ pub async fn run(
     cancel: &CancellationToken,
     on_output: &mut (dyn FnMut(&[u8]) + Send),
 ) -> io::Result<Ended> {
-    let mut command = tokio::process::Command::new(cmd.program);
+    let mut command = super::async_command(cmd.program, cmd.unset, cmd.env);
+    command.args(cmd.args).arg(cmd.command).current_dir(cmd.cwd);
+    stream(command, cmd.timeout, cmd.drain, cancel, on_output).await
+}
+
+pub(super) async fn stream(
+    mut command: tokio::process::Command,
+    timeout: Duration,
+    drain: Duration,
+    cancel: &CancellationToken,
+    on_output: &mut (dyn FnMut(&[u8]) + Send),
+) -> io::Result<Ended> {
+    if cancel.is_cancelled() {
+        return Ok(Ended::Cancelled);
+    }
     command
-        .args(cmd.args)
-        .arg(cmd.command)
-        .current_dir(cmd.cwd)
-        .envs(cmd.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    for name in cmd.unset {
-        command.env_remove(name);
-    }
     group::contain(&mut command);
 
     let mut child = command.spawn()?;
     let tree = Tree::adopt(&child)?;
-    let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    let (tx, mut rx) = mpsc::channel(1);
     if let Some(out) = child.stdout.take() {
         tokio::spawn(pump(out, tx.clone()));
     }
@@ -65,7 +72,7 @@ pub async fn run(
         tokio::spawn(pump(err, tx));
     }
 
-    let deadline = tokio::time::sleep(cmd.timeout);
+    let deadline = tokio::time::sleep(timeout);
     tokio::pin!(deadline);
     let ended = loop {
         tokio::select! {
@@ -78,10 +85,8 @@ pub async fn run(
     // What the command left running ends with it, so the pipes close once their last writer is
     // gone and what is still in them is read to the end, however slow the reader (a loaded
     // Windows); `drain` bounds only a process that escaped the tree.
-    // CEILING: background processes (dev servers) die with the command; running one detached
-    // would need its own lifecycle and output channel.
     tree.kill();
-    let drain = tokio::time::sleep(cmd.drain);
+    let drain = tokio::time::sleep(drain);
     tokio::pin!(drain);
     loop {
         tokio::select! {
@@ -95,10 +100,10 @@ pub async fn run(
     Ok(ended)
 }
 
-async fn pump(mut from: impl tokio::io::AsyncRead + Unpin, to: mpsc::UnboundedSender<Vec<u8>>) {
+pub(super) async fn pump(mut from: impl tokio::io::AsyncRead + Unpin, to: mpsc::Sender<Vec<u8>>) {
     let mut buf = vec![0u8; 8192];
     while let Ok(n) = from.read(&mut buf).await {
-        if n == 0 || to.send(buf[..n].to_vec()).is_err() {
+        if n == 0 || to.send(buf[..n].to_vec()).await.is_err() {
             break;
         }
     }

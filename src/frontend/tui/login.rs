@@ -61,6 +61,9 @@ pub fn run(app: &App, job: Job) -> BoxFuture<'_, Done> {
     Box::pin(async move {
         let done = match job {
             Job::Start => {
+                if let Some(done) = auth::reusable(&app.api, &app.paths).await {
+                    return Done::LoggedIn(logged_in(&done));
+                }
                 return match pair::start(&app.api).await {
                     Ok(started) => Done::Started(started),
                     Err(e) => Done::Failed(said(&e.into())),

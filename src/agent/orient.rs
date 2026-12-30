@@ -22,10 +22,14 @@ const MAX_COMMITS: usize = 5;
 
 /// A short environment snapshot for the first prompt: the working dir, its top-level entries, and
 /// the git state when it is a work tree.
-pub async fn snapshot(paths: &Paths) -> String {
+pub async fn snapshot(paths: &Paths, include_git: bool) -> String {
     let dir = &paths.project;
     let files = listing(dir);
-    let git = git_snapshot(dir).await.unwrap_or_default();
+    let git = if include_git {
+        git_snapshot(dir).await.unwrap_or_default()
+    } else {
+        String::new()
+    };
     fill(
         FRAME,
         &[
@@ -127,7 +131,7 @@ mod tests {
         )
         .unwrap();
         let paths = Paths::at(root.path().join("home"), root.path().to_path_buf());
-        let snap = snapshot(&paths).await;
+        let snap = snapshot(&paths, true).await;
         assert!(snap.contains("<workspace>"), "{snap}");
         assert!(snap.contains("hello.txt"), "{snap}");
         assert!(snap.contains(&root.path().display().to_string()), "{snap}");

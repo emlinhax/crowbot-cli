@@ -137,13 +137,13 @@ async fn dispatch(cli: Cli) -> anyhow::Result<ExitCode> {
     if session {
         install::offer(&app.paths)?;
     }
-    if let Some(untrusted) = app.settings.untrusted.take()
-        && trust::settle(&app.paths, &untrusted, session)?
+    if let Some(untrusted) = &app.settings.untrusted
+        && trust::settle(&app.paths, untrusted, session)?
     {
         app.settings = settings::load(&app.paths, &flags)?;
     }
     // Only a run starts servers, so only a run looks for those other apps list.
-    if command.is_none() {
+    if command.is_none() && app.settings.isolation.is_none() {
         crate::mcp::discover::choose::settle(&app.paths, &mut app.settings, session)?;
     }
     if let Some(command) = command {

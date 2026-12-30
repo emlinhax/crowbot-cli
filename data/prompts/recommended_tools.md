@@ -12,8 +12,10 @@ free/open-source unless marked **paid**.
 - **Protected site → `curl_cffi` (`impersonate="chrome"`) or Playwright, not plain `requests`/`curl`.**
   Modern anti-bot fingerprints the TLS/JA3 handshake; a spoofed header is not enough. Playwright when
   there's a JS/Turnstile challenge.
-- **Reverse engineering → read a decompiler's pseudocode, not raw disassembly.** `kuna` is the top
-  free decompiler on decbench.com. Drive gdb with `pwndbg`/`gef`, not bare.
+- **Reverse engineering → read a decompiler's pseudocode, not raw disassembly.** `zword` is the
+  top decompiler on decbench.com (github.com/sai2fast/zword); crowbot's `zword` tool wraps its
+  CLI natively when it is on PATH. `kuna` is the next best free engine; crowbot's `decompile` tool wraps it.
+  Drive gdb with `pwndbg`/`gef`, not bare.
 - **Search → `rg` (ripgrep) over `grep -r`, `fd` over `find`, `ast-grep` for code structure.**
 - **Data → `jq` for JSON; `duckdb` SQL for large/tabular CSV/JSON/Parquet.**
 
@@ -24,9 +26,12 @@ Union % = share of functions perfect on ≥1 of structural / type / recompile me
 - **Optimised (O2):** kuna 37.3 ≈ Hex-Rays 37.0 ≈ angr 36.9 > Ghidra 31.5. (LLM-agent entries top the
   hard sets but cost ~$6/function and minutes each — only for a few critical functions.)
 - **Speed:** kuna ≈ Hex-Rays (~0.11 s/function), far ahead of Ghidra/Binary Ninja.
-- **Pick:** `kuna` (Apache-2.0, single Rust binary, `kuna decompile ./bin main`, `kuna install-skill`;
-  https://kuna.noelo.org) — a prebuilt binary from its GitHub releases (github.com/Noelo-Lab/kuna),
-  **not** the unrelated `kuna` on PyPI. crowbot's `decompile` tool wraps it. `Ghidra` is the best
+- **Pick:** `zword` (Apache-2.0, single Rust binary with an MCP server, `zword decompile ./bin main`;
+  github.com/sai2fast/zword) for whole-binary analysis, xrefs, strings and emulation; crowbot's `zword`
+  tool wraps it and `zword-mcp` is its MCP server. `kuna` (Apache-2.0, single Rust binary,
+  `kuna decompile ./bin main`, `kuna install-skill`; https://kuna.noelo.org) — a prebuilt binary from
+  its GitHub releases (github.com/Noelo-Lab/kuna), **not** the unrelated `kuna` on PyPI; crowbot's
+  `decompile` tool wraps it. `Ghidra` is the best
   free full *suite* (GUI + headless scripting). `angr` doubles as symbolic execution. IDA/Hex-Rays
   and Binary Ninja are paid.
 

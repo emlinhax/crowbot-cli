@@ -114,6 +114,44 @@ async fn continue_reopens_the_last_conversation_with_its_mode() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_checkpoint_forks_the_saved_tasks_and_only_continues_on_request() {
+    let fake = Fake::start().await;
+    fake.script([
+        Reply::call(
+            "todowrite",
+            r#"{"todos":[{"content":"Check parser","status":"in_progress"}]}"#,
+        ),
+        Reply::text("Ready to checkpoint."),
+        Reply::text("Only on original branch."),
+        Reply::text("Continued from saved tasks."),
+    ]);
+    let first = in_session(&fake, Sandbox::default(), Some(ENV_KEY), |s| {
+        s.submit("track parser work");
+        s.wait_done("Ready to checkpoint.");
+        s.submit("/checkpoint save parser");
+        s.wait_for("Saved conversation checkpoint parser");
+        s.submit("another message");
+        s.wait_done("Only on original branch.");
+    })
+    .await;
+    let ended = in_session(&fake, first.sandbox, Some(ENV_KEY), |s| {
+        s.submit("/checkpoint resume parser");
+        s.wait_for("Resumed checkpoint parser");
+        s.submit("/stats");
+        s.wait_for("Profiled replies: 2");
+        s.submit("/tasks continue");
+        s.wait_done("Continued from saved tasks.");
+    })
+    .await;
+    assert_eq!(ended.sandbox.sessions().len(), 2);
+    let requests = fake.chat_bodies();
+    assert_eq!(requests.len(), 4);
+    let last = requests[3]["messages"].to_string();
+    assert!(last.contains("Check parser") && last.contains("Continue the unfinished tasks"));
+    assert!(!last.contains("Only on original branch"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn undo_takes_back_the_last_prompt_for_good() {
     let fake = Fake::start().await;
     fake.script([

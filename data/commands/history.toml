@@ -1,0 +1,8 @@
+name = "history"
+summary = "Find recent project sessions by first prompt or session ID"
+usage = "history [search text]"
+
+[text]
+empty = "No matching recent sessions in this project."
+row = "- {when} · `{id}` · {count} prompts · {prompt}"
+time = "%Y-%m-%d %H:%M"

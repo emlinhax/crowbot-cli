@@ -1,0 +1,41 @@
+name = "benchmark"
+summary = "Measure offline workloads on synthetic inputs and bundled data (one JSON line per benchmark)"
+usage = "benchmark [{suites}]"
+scope = ["cli", "session"]
+
+[workload]
+suites = ["context", "search", "startup", "mcp", "symbols", "session", "render", "serialize", "output"]
+# One untimed warm-up, then an odd number of samples for a single middle observation.
+iterations = 9
+# A long transcript ending in a second read of the same file.
+turns = 128
+read_lines = 256
+# Keep file creation outside the timed region. Each block has exactly one matching line.
+files = 32
+blocks = 512
+# Above the discovery threshold, so the initial wire list defers the whole catalog.
+schemas = 128
+# A single source file keeps the index and its invalidation local to the benchmark.
+declarations = 4096
+render_width = 80
+render_sections = 16
+markdown = '''
+## Results
+
+- **Passing**: `parse` handles UTF-8 (日本語) and empty input without returning a partial record.
+- Re-run the *focused* tests after changing the parser.
+
+```rust
+pub fn parse(input: &str) -> usize {
+    input.lines().count()
+}
+```
+
+'''
+# Large enough to exercise both output budgets without running a command.
+output_lines = 16384
+
+[text]
+invalid = "Unexpected offline benchmark result: {name}"
+unstable = "Benchmark counters changed between iterations: {name}"
+session = "```jsonl\n{report}\n```"

@@ -1,0 +1,3 @@
+name = "export"
+summary = "Print saved session counts and usage as JSON, without content or paths (CLI: latest session)"
+usage = "export"

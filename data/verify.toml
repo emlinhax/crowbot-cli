@@ -1,0 +1,37 @@
+# Match files at the project root. Auto uses the first matching profile and its first
+# matching override, if any. Never substitute project text or filenames into a command.
+[[profile]]
+name = "Rust"
+markers = ["Cargo.toml"]
+command = "cargo check --all-targets"
+overrides = [{ markers = ["Cargo.lock"], command = "cargo check --locked --all-targets" }]
+
+[[profile]]
+name = "JavaScript / TypeScript"
+markers = ["package.json"]
+command = "npm test"
+overrides = [
+    { markers = ["pnpm-lock.yaml"], command = "pnpm test" },
+    { markers = ["yarn.lock"], command = "yarn test" },
+    { markers = ["bun.lock", "bun.lockb"], command = "bun run test" },
+]
+
+[[profile]]
+name = "Python"
+markers = ["pyproject.toml", "pytest.ini", "setup.py", "setup.cfg", "requirements.txt", "tox.ini"]
+command = "python -m pytest"
+
+[[profile]]
+name = "Go"
+markers = ["go.mod"]
+command = "go test ./..."
+
+[[profile]]
+name = "CMake (configured build directory)"
+markers = ["CMakeLists.txt"]
+command = "cmake --build build"
+
+[[profile]]
+name = ".NET"
+markers = ["*.sln", "*.slnx", "*.csproj", "*.fsproj", "*.vbproj"]
+command = "dotnet test"

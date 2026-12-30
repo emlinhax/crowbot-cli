@@ -50,6 +50,10 @@ impl<'a> RunCtx<'a> {
     /// The next request's model and effort: the preset's pick from where the run stands now,
     /// else the session's.
     pub fn picked(&self, transcript: &Transcript, shared: &Shared) -> Self {
+        self.route(transcript, shared, false)
+    }
+
+    fn route(&self, transcript: &Transcript, shared: &Shared, compact: bool) -> Self {
         let Some(preset) = self.preset else {
             return *self;
         };
@@ -60,12 +64,42 @@ impl<'a> RunCtx<'a> {
             context: transcript.last_used().map(|(_, usage)| usage.input),
             account: account.as_ref(),
         };
-        let (model, effort) = preset.pick(&signals);
+        let (model, effort) = preset.pick_for(&signals, &transcript.messages, compact);
         Self {
             model,
             effort: effort.or(self.effort),
             ..*self
         }
+    }
+
+    /// Release the request slot before running tools: a task may need the same slot.
+    async fn request(
+        &self,
+        shared: &Shared,
+        turn: &crate::api::chat::Turn<'_>,
+        cancel: &CancellationToken,
+    ) -> Option<crate::conversation::message::Assistant> {
+        use crate::live::budget::Step;
+        let b = &self.app.settings.budget;
+        let meter = &shared.budget;
+        let _slot = if b.enabled {
+            Some(meter.request.lock().await)
+        } else {
+            None
+        };
+        if !meter.admit(b, Step::Request, self.emit) {
+            return None;
+        }
+        let reply = crate::api::chat::stream(&self.app.api, turn, cancel, &mut |event| {
+            if turn.tool_choice.is_none() {
+                (self.emit)(event.into());
+            }
+        })
+        .await;
+        if let Some(usage) = reply.usage {
+            meter.admit(b, Step::Charge(usage.cost_micros), self.emit);
+        }
+        Some(reply)
     }
 
     /// What the session chose, as a prompt records it to go on with: the preset, else the model.
@@ -75,7 +109,7 @@ impl<'a> RunCtx<'a> {
 }
 
 /// One run under way: the frontend's choices, the session it drives, and what the run derives.
-pub(crate) struct Run<'a> {
+pub struct Run<'a> {
     cx: &'a RunCtx<'a>,
     shared: &'a Shared,
     cancel: CancellationToken,
@@ -85,6 +119,8 @@ pub(crate) struct Run<'a> {
     /// The files before the prompt's first change, once a call that may change them is
     /// cleared; a subagent's change takes its parent's (`root`), so one prompt has one.
     before: tokio::sync::OnceCell<String>,
+    /// Successful changes anywhere under `root` count for verification, even without /undo.
+    changed: std::sync::atomic::AtomicBool,
     /// The session file the run writes, which a subagent's file is kept beside.
     session: std::path::PathBuf,
     /// The run whose `task` call started this one; `None` for the run a frontend started.

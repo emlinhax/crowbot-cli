@@ -23,7 +23,7 @@ macro_rules! permissions {
             pub const $name: Permission = Permission { name: $id, effect: Effect::$effect };
         )+
 
-        const ALL: &[Permission] = &[$($name),+];
+        pub(crate) const ALL: &[Permission] = &[$($name),+];
     };
 }
 
@@ -48,7 +48,9 @@ permissions! {
     BASH_WRITE = "bash_write", ChangesFiles;
     /// Asked beside read, search or edit when the path leaves the project.
     EXTERNAL_DIRECTORY = "external_directory", Other;
-    WEBFETCH = "webfetch", Other;
+    OBSCURA = "obscura", Other;
+    /// Searching GitHub; read-only and default-allowed, per host.
+    GITHUB = "github", Other;
     /// Reading a forum (sections, topics, threads, search); default-allowed, per host.
     FORUM = "forum", Other;
     /// Posting to a forum; the user confirms every post, whatever the rules allow.

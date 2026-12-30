@@ -2,7 +2,6 @@
 //! remembered in ~/.crowbot/mcp.json. A no is never asked again; a server whose program or
 //! address changed is asked about again. A repository's own files are asked about apart, for
 //! that project alone, defaulting to no.
-// CEILING: one answer for every server a question lists. Upgrade: a card that ticks servers.
 
 use std::collections::BTreeMap;
 
@@ -113,17 +112,18 @@ pub fn settle(paths: &Paths, settings: &mut Settings, can_ask: bool) -> anyhow::
             }
             continue;
         }
-        let Some(yes) = ask(&asked, scope)? else {
-            continue;
-        };
-        for found in &asked {
-            let choice = Choice::of(found, &project, yes);
+        let answers = ask(&asked, scope)?;
+        for (found, answer) in asked.into_iter().zip(answers) {
+            let Some(yes) = answer else {
+                continue;
+            };
+            let choice = Choice::of(&found, &project, yes);
             store.choices.retain(|c| !c.replaced_by(&choice));
             store.choices.push(choice);
-        }
-        chose = true;
-        if yes {
-            used.extend(asked);
+            chose = true;
+            if yes {
+                used.push(found);
+            }
         }
     }
     if chose {
@@ -142,8 +142,9 @@ pub fn settle(paths: &Paths, settings: &mut Settings, can_ask: bool) -> anyhow::
     Ok(())
 }
 
-/// Lists `asked` on the terminal and asks once for all of them; `None` when no answer came.
-fn ask(asked: &[Found], scope: Scope) -> anyhow::Result<Option<bool>> {
+/// Lists `asked` on the terminal and asks once for each; `None` for one left unanswered when
+/// input closed.
+fn ask(asked: &[Found], scope: Scope) -> anyhow::Result<Vec<Option<bool>>> {
     let (header, question, default) = match scope {
         Scope::User => (TEXT.found.clone(), &TEXT.question, true),
         Scope::Project => (
@@ -158,7 +159,16 @@ fn ask(asked: &[Found], scope: Scope) -> anyhow::Result<Option<bool>> {
         text.push('\n');
     }
     io::term::out(&text);
-    Ok(io::term::confirm(question, default)?)
+    let mut answers = Vec::with_capacity(asked.len());
+    for found in asked {
+        let prompt = fill(question, &[("name", &found.name)]);
+        let Some(answer) = io::term::confirm(&prompt, default)? else {
+            answers.extend(std::iter::repeat_n(None, asked.len() - answers.len()));
+            break;
+        };
+        answers.push(Some(answer));
+    }
+    Ok(answers)
 }
 
 /// One server as the question lists it: what it runs or reaches, its secrets by name only.

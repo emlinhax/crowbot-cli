@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "GitHub search query, with optional GitHub qualifiers such as repo:, language:, is:issue, is:pr, path: or org:"
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["repositories", "code", "issues", "commits", "users"],
+      "description": "What to search; default repositories. issues includes pull requests unless the query says is:issue or is:pr"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Number of results to return (1-100); default 10"
+    },
+    "page": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1-based page of results; default 1"
+    }
+  },
+  "required": ["query"],
+  "additionalProperties": false
+}

@@ -9,11 +9,13 @@ mod effects;
 mod input;
 mod turn;
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Instant;
 
 use futures_util::StreamExt;
@@ -53,7 +55,7 @@ use crate::text::theme;
 use crate::text::units;
 use crate::tools::Registry;
 use account::AccountView;
-use conversation::Switch;
+use conversation::{Restore, Switch};
 use turn::{Job, NextTurn};
 
 type Turn<'a> = Pin<Box<dyn Future<Output = (Transcript, Ended)> + 'a>>;
@@ -74,6 +76,8 @@ enum Step<'a> {
     Job(BoxFuture<'a, card::Done>),
     /// Put the conversation away and start another.
     Session(Switch),
+    Checkpoint(crate::commands::CheckpointAction),
+    ContinueTasks,
     /// Take back the last prompt, and send it `again` or put it in the editor.
     Undo {
         again: bool,
@@ -84,6 +88,18 @@ enum Step<'a> {
     Work(BoxFuture<'a, Work>),
     /// Hand the terminal to the user's editor for this file.
     Edit(PathBuf),
+    /// Hold this action until MCP servers finish starting.
+    Hold(Waiting),
+    /// MCP startup finished (or failed).
+    McpReady(Option<Servers>),
+}
+
+/// A prompt, command or undo waiting for the session's MCP servers.
+enum Waiting {
+    Prompt(String),
+    Compact(Option<String>),
+    Undo { again: bool },
+    Command { line: String, shown: String },
 }
 
 /// The session; going on with the one in `resume` when given, its mode included.
@@ -104,7 +120,9 @@ pub async fn run(
         gone,
         shadow,
         mcp,
-    } = Setup::load(app, from).await?;
+        mcp_starting,
+    } = Setup::load(app, from, true).await?;
+    let shadow = Arc::new(shadow);
     let session_file = transcript.file().display().to_string();
     let (tx, rx) = mpsc::unbounded_channel();
     let emit = move |event: AgentEvent| {
@@ -115,14 +133,17 @@ pub async fn run(
         emit: &emit,
     };
 
+    let mcp_notes = mcp.notes().to_vec();
+    let mcp_pending = mcp_starting.is_some();
     let mut raw = term::Raw::fullscreen()?;
     let mut tui = Tui::new(
         app,
         catalog,
         (choice, effort),
-        (&shared, &shadow, &mcp),
+        (&shared, &shadow, mcp),
         initial,
         session_file,
+        mcp_pending,
     );
     if let Some(resumed) = &resumed {
         tui.resumed(&transcript.messages, resumed, gone.as_deref());
@@ -130,14 +151,15 @@ pub async fn run(
     if let Some(change) = update::on_start(&app.http, &app.paths, app.settings.auto_update) {
         tui.feed.notice(&change.say(), "done");
     }
-    for (_, note) in mcp.notes() {
+    for (_, note) in &mcp_notes {
         tui.feed.notice(note, "warn");
     }
-    let (spent, transcript) = tui.run(&mut raw, turns, transcript, rx).await;
+    let (spent, transcript) = tui.run(&mut raw, turns, transcript, rx, mcp_starting).await;
     drop(raw);
-    // The session is done with its servers; `tui` lends them until here.
+    // The session is done with its servers; the TUI owns them once startup is deferred.
     let earlier = std::mem::take(&mut tui.earlier);
     let file = tui.session_file.clone();
+    let mcp = tui.mcp.replace(Servers::empty());
     drop(tui);
     mcp.stop().await;
 
@@ -170,8 +192,12 @@ struct Tui<'a> {
     next: NextTurn,
     shared: &'a Shared,
     /// Keeps the files as they were before each prompt changed them, for /undo.
-    shadow: &'a Shadow,
-    mcp: &'a Servers,
+    shadow: &'a Arc<Shadow>,
+    restore: Option<Restore>,
+    /// The MCP servers, replaced once background startup finishes.
+    mcp: RefCell<Servers>,
+    /// True while MCP servers are still starting; commands and prompts wait for them.
+    mcp_pending: bool,
     screen: Screen,
     feed: Feed,
     view: View,
@@ -212,10 +238,12 @@ impl<'a> Tui<'a> {
         app: &'a App,
         catalog: Catalog,
         (choice, effort): (Choice, Option<String>),
-        (shared, shadow, mcp): (&'a Shared, &'a Shadow, &'a Servers),
+        (shared, shadow, mcp): (&'a Shared, &'a Arc<Shadow>, Servers),
         initial: Option<String>,
         session_file: String,
+        mcp_pending: bool,
     ) -> Self {
+        let connected = mcp.connected();
         let limits = &limits::get().tui;
         let (width, height) = term::size();
         let mut editor = Editor::with_history(limits.history_max.value);
@@ -225,10 +253,12 @@ impl<'a> Tui<'a> {
         let mut tui = Self {
             app,
             catalog,
-            next: NextTurn::new(&app.paths, choice, effort, mcp.connected()),
+            next: NextTurn::new(&app.paths, choice, effort, connected),
             shared,
             shadow,
-            mcp,
+            restore: None,
+            mcp: RefCell::new(mcp),
+            mcp_pending,
             screen: Screen::new(width, height, theme::get(), term::color_depth()),
             feed: Feed::new(),
             view: View::default(),
@@ -294,6 +324,9 @@ impl<'a> Tui<'a> {
     /// What this session reports about itself to a command.
     fn session(&self) -> Session {
         Session {
+            jobs: self.shared.jobs.clone(),
+            agents: self.shared.agents.clone(),
+            budget: self.shared.budget.counts(),
             model: self.model_label(),
             preset: self.next.choice.preset().map(|p| p.path.clone()),
             effort: self.shown_effort().map(str::to_owned),
@@ -302,7 +335,7 @@ impl<'a> Tui<'a> {
             cost_micros: self.cost_micros,
             file: self.session_file.clone(),
             snapshots_off: self.shadow.off(),
-            mcp: self.mcp.report(),
+            mcp: self.mcp.borrow().report(),
         }
     }
 
@@ -328,24 +361,31 @@ impl<'a> Tui<'a> {
         turns: Turns<'a>,
         transcript: Transcript,
         mut events: mpsc::UnboundedReceiver<AgentEvent>,
+        mut mcp_starting: Option<tokio::task::JoinHandle<Servers>>,
     ) -> (u64, Option<Transcript>) {
         let mut transcript = Some(transcript);
+        let mut waiting: Option<Waiting> = None;
         let mut turn: Option<Turn<'a>> = None;
         let mut job: Option<BoxFuture<'a, card::Done>> = None;
         let mut work: FuturesUnordered<BoxFuture<'a, Work>> = FuturesUnordered::new();
         let mut inputs = Box::pin(term::inputs());
         let mut tick = clock::ticks(limits::get().tui.frame_ms.ms());
-        let _shared = self.shared;
+        let mut quitting = false;
         loop {
             if let Some(run) = self.account_work() {
                 work.push(run);
             }
             self.draw(turn.is_some());
+            // A restore starts only on an idle transcript. Pause command and card work too:
+            // even a command that never needs the transcript can write to the project.
+            let restoring = self.restore.is_some();
+            let animate = turn.is_some() || restoring || self.toast.is_some();
             let step = tokio::select! {
-                input = inputs.next() => {
-                    let Some(input) = input else { break };
-                    self.input(input, turn.is_some(), job.is_some())
-                }
+                input = inputs.next(), if !quitting => match input {
+                    Some(input) => self.input(input, turn.is_some(), job.is_some()),
+                    None => Step::Quit,
+                },
+                done = self.finish_restore(quitting), if restoring => done,
                 Some(event) = events.recv() => {
                     self.agent(event);
                     while let Ok(event) = events.try_recv() {
@@ -353,7 +393,10 @@ impl<'a> Tui<'a> {
                     }
                     Step::Continue
                 }
-                (owned, _) = async { turn.as_mut().expect("guarded by the branch condition").await }, if turn.is_some() => {
+                (owned, ended) = async { turn.as_mut().expect("guarded by the branch condition").await }, if turn.is_some() => {
+                    if ended.outcome == crate::live::event::Outcome::BudgetLimit {
+                        self.interrupt();
+                    }
                     turn = None;
                     transcript = Some(owned);
                     self.progress = None;
@@ -363,17 +406,23 @@ impl<'a> Tui<'a> {
                     }
                     Step::Continue
                 }
-                done = async { job.as_mut().expect("guarded by the branch condition").await }, if job.is_some() => {
+                done = async { job.as_mut().expect("guarded by the branch condition").await }, if job.is_some() && !restoring => {
                     job = None;
                     self.job_done(done)
                 }
-                Some(done) = work.next(), if !work.is_empty() => self.finish(done),
-                // Frames tick while something moves: a turn, or a toast that has to go away.
-                _ = tick.tick(), if turn.is_some() || self.toast.is_some() => Step::Continue,
+                Some(done) = work.next(), if !work.is_empty() && !restoring => self.finish(done),
+                ready = async { mcp_starting.as_mut().expect("guarded by the branch condition").await }, if mcp_starting.is_some() => {
+                    mcp_starting = None;
+                    Step::McpReady(ready.ok())
+                }
+                _ = tick.tick(), if animate => Step::Continue,
             };
             match step {
                 Step::Continue => {}
+                // Never detach a restore or send a retry after quit (including EOF).
+                Step::Quit if self.restore.is_some() => quitting = true,
                 Step::Quit => break,
+                _ if self.restore.is_some() => self.feed.notice(&ui::get().text.busy, "warn"),
                 Step::Job(run) => job = Some(run),
                 Step::Work(run) => work.push(run),
                 // crossterm reads stdin while its stream lives, so the stream goes before the
@@ -386,23 +435,72 @@ impl<'a> Tui<'a> {
                     self.plan_edited(&file, edited);
                 }
                 // Typed text queues while a turn runs; only a command's message gets here.
-                Step::Send(text) => match transcript.take() {
-                    Some(owned) => turn = Some(self.start(Job::Prompt(text), owned, &turns)),
+                Step::Send(text) => {
+                    let next = Waiting::Prompt(text);
+                    if mcp_starting.is_some() {
+                        Self::hold(&mut waiting, next, &mut self.feed);
+                    } else {
+                        self.resume_waiting(next, &mut transcript, &turns, &mut turn, &mut work);
+                    }
+                }
+                Step::Compact(focus) => {
+                    let next = Waiting::Compact(focus);
+                    if mcp_starting.is_some() {
+                        Self::hold(&mut waiting, next, &mut self.feed);
+                    } else {
+                        self.resume_waiting(next, &mut transcript, &turns, &mut turn, &mut work);
+                    }
+                }
+                Step::Undo { again } => {
+                    let next = Waiting::Undo { again };
+                    if mcp_starting.is_some() {
+                        Self::hold(&mut waiting, next, &mut self.feed);
+                    } else {
+                        self.resume_waiting(next, &mut transcript, &turns, &mut turn, &mut work);
+                    }
+                }
+                Step::Hold(next) => Self::hold(&mut waiting, next, &mut self.feed),
+                Step::McpReady(servers) => {
+                    match servers {
+                        Some(servers) => self.mcp_ready(servers, turns.tools),
+                        None => self.mcp_pending = false,
+                    }
+                    if let Some(next) = waiting.take() {
+                        self.resume_waiting(next, &mut transcript, &turns, &mut turn, &mut work);
+                    }
+                }
+                Step::ContinueTasks => match transcript.as_ref() {
                     None => self.feed.notice(&ui::get().text.busy, "warn"),
-                },
-                Step::Compact(focus) => match transcript.take() {
-                    Some(owned) => turn = Some(self.start(Job::Compact(focus), owned, &turns)),
-                    None => self.feed.notice(&ui::get().text.busy, "warn"),
-                },
-                // CEILING: the restore runs in the loop, so a huge one holds the screen up to
-                // `snapshot.timeout_secs`. Upgrade: run it as `Work` and hold sends meanwhile.
-                Step::Undo { again } => match transcript.take() {
-                    Some(mut owned) => match self.take_back(&mut owned, again).await {
-                        Some(prompt) => turn = Some(self.start(Job::Prompt(prompt), owned, &turns)),
-                        None => transcript = Some(owned),
+                    Some(t) => match crate::commands::tasks::continuation(t) {
+                        Ok(prompt) => self.resume_waiting(
+                            Waiting::Prompt(prompt),
+                            &mut transcript,
+                            &turns,
+                            &mut turn,
+                            &mut work,
+                        ),
+                        Err(why) => self.feed.notice(why, "muted"),
                     },
-                    None => self.feed.notice(&ui::get().text.busy, "warn"),
                 },
+                Step::Checkpoint(action) => {
+                    let Some(current) = transcript.as_ref() else {
+                        self.feed.notice(&ui::get().text.busy, "warn");
+                        continue;
+                    };
+                    match action.apply(&self.app.paths, current) {
+                        Err(e) => self.feed.notice(&format!("{e:#}"), "error"),
+                        Ok((notice, file)) => {
+                            if let Some(path) = file {
+                                let old = transcript.take().expect("idle session");
+                                transcript = Some(self.switch_to(old, Switch::Fork(path.clone())));
+                                if transcript.as_ref().is_none_or(|t| t.file() != path) {
+                                    continue;
+                                }
+                            }
+                            self.feed.notice(&notice, "done");
+                        }
+                    }
+                }
                 // A turn holds the transcript while it runs.
                 Step::Session(to) => match transcript.take() {
                     Some(old) => transcript = Some(self.switch_to(old, to)),
@@ -414,7 +512,70 @@ impl<'a> Tui<'a> {
                 job = None;
             }
         }
+        if let Some(task) = mcp_starting.take() {
+            task.abort();
+        }
         (self.cost_micros, transcript)
+    }
+
+    /// Keeps at most one action while MCP servers start; a second earns the busy notice.
+    fn hold(slot: &mut Option<Waiting>, next: Waiting, feed: &mut Feed) {
+        if slot.is_some() {
+            feed.notice(&ui::get().text.busy, "warn");
+        } else {
+            *slot = Some(next);
+        }
+    }
+
+    /// Runs an action that was waiting for MCP startup.
+    fn resume_waiting(
+        &mut self,
+        waiting: Waiting,
+        transcript: &mut Option<Transcript>,
+        turns: &Turns<'a>,
+        turn: &mut Option<Turn<'a>>,
+        work: &mut FuturesUnordered<BoxFuture<'a, Work>>,
+    ) {
+        match waiting {
+            Waiting::Prompt(text) => match transcript.take() {
+                Some(owned) => *turn = Some(self.start(Job::Prompt(text), owned, turns)),
+                None => self.feed.notice(&ui::get().text.busy, "warn"),
+            },
+            Waiting::Compact(focus) => match transcript.take() {
+                Some(owned) => *turn = Some(self.start(Job::Compact(focus), owned, turns)),
+                None => self.feed.notice(&ui::get().text.busy, "warn"),
+            },
+            Waiting::Undo { again } => match transcript.take() {
+                Some(mut owned) => match self.take_back(&mut owned, again) {
+                    Some(prompt) => *turn = Some(self.start(Job::Prompt(prompt), owned, turns)),
+                    None => *transcript = Some(owned),
+                },
+                None => self.feed.notice(&ui::get().text.busy, "warn"),
+            },
+            Waiting::Command { line, shown } => {
+                if let Step::Work(run) = self.launch_command(&line, &shown) {
+                    work.push(run);
+                }
+            }
+        }
+    }
+
+    /// Joins the MCP servers once they finish starting: adds their tools, updates the next
+    /// request's system prompt, and notes what failed.
+    fn mcp_ready(&mut self, mut servers: Servers, tools: &Registry) {
+        crate::tools::mcp::join(&mut servers, tools);
+        let connected = servers.connected();
+        let notes: Vec<String> = servers
+            .notes()
+            .iter()
+            .map(|(_, note)| note.clone())
+            .collect();
+        self.next.set_servers(&self.app.paths, connected);
+        for note in notes {
+            self.feed.notice(&note, "warn");
+        }
+        *self.mcp.borrow_mut() = servers;
+        self.mcp_pending = false;
     }
 
     /// The plan as the user left it in their editor goes in the transcript above its card;
@@ -474,14 +635,37 @@ impl<'a> Tui<'a> {
             }
             // A subagent asks through this session's prompts, what it spends is this session's,
             // and so are the servers it calls; the window it fills is its own.
-            AgentEvent::Prompt { .. } | AgentEvent::Child { .. } | AgentEvent::Mcp { .. } => {
+            AgentEvent::Prompt { .. }
+            | AgentEvent::Child { .. }
+            | AgentEvent::Budget { .. }
+            | AgentEvent::Mcp { .. } => {
                 match event.innermost() {
                     AgentEvent::Prompt { id, prompt, .. } => {
-                        // The whole plan goes in the transcript, which scrolls; a card would cut it.
-                        if let Prompt::PlanExit { plan, .. } = prompt {
-                            self.feed.markdown(plan);
-                            self.plan = Some(plan.clone());
-                        }
+                        // The transcript scrolls; the card would cut a plan or a confirmed diff.
+                        let brief;
+                        let prompt = match prompt {
+                            Prompt::PlanExit { plan, .. } => {
+                                self.feed.markdown(plan);
+                                self.plan = Some(plan.clone());
+                                prompt
+                            }
+                            Prompt::Permission {
+                                tool,
+                                asks,
+                                preview: Some(diff),
+                                confirm: true,
+                            } if tool == "lsp" => {
+                                self.feed.notice(diff, "strong");
+                                brief = Prompt::Permission {
+                                    tool: tool.clone(),
+                                    asks: asks.clone(),
+                                    preview: None,
+                                    confirm: true,
+                                };
+                                &brief
+                            }
+                            _ => prompt,
+                        };
                         let card = card::from_prompt(prompt, self.draw_width());
                         self.cards.push_back((*id, card));
                     }
@@ -491,7 +675,9 @@ impl<'a> Tui<'a> {
                     AgentEvent::CompactionEnd {
                         usage: Some(usage), ..
                     } => self.cost_micros += usage.cost_micros,
-                    AgentEvent::Mcp { note, .. } => self.feed.notice(note, "warn"),
+                    AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note, .. } => {
+                        self.feed.notice(note, "warn")
+                    }
                     _ => {}
                 }
             }

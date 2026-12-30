@@ -39,6 +39,10 @@ pub struct Args {
     #[serde(default)]
     ignore_case: bool,
     #[serde(default)]
+    literal: bool,
+    #[serde(default)]
+    multiline: bool,
+    #[serde(default)]
     context: usize,
     #[serde(default)]
     output: Shape,
@@ -108,6 +112,8 @@ impl Tool for Grep {
                 pattern: args.pattern,
                 glob: args.glob,
                 ignore_case: args.ignore_case,
+                literal: args.literal,
+                multiline: args.multiline,
                 report,
                 max,
             };
@@ -161,7 +167,7 @@ fn lines(files: &[FileHits], context: usize, shown: &dyn Fn(&Path) -> String) ->
             }
             last = Some(line.number);
             let mark = if line.matched { ':' } else { '-' };
-            let text = shorten::line(line.text.trim(), cut);
+            let text = shorten::line(&line.text.trim().replace('\n', "\\n"), cut);
             let _ = writeln!(out, "{name}{mark}{}{mark} {text}", line.number);
         }
     }
@@ -206,6 +212,26 @@ mod tests {
         assert_eq!(files, ["a.txt", "b.txt"]);
         let counts = grep(json!({"pattern": "hit", "glob": "b.txt", "output": "count"})).await;
         assert_eq!(counts, "b.txt: 2");
+    }
+
+    #[tokio::test]
+    async fn literal_and_multiline_change_how_the_pattern_matches() {
+        let project = Project::new();
+        project.write("a.txt", "a.b\naxb\nalpha\nbeta\n");
+        let hit = project
+            .run(
+                &Grep,
+                json!({"pattern": "a.b", "glob": "a.txt", "literal": true}),
+            )
+            .await;
+        assert_eq!(hit.content, "a.txt:1: a.b");
+        let multi = project
+            .run(
+                &Grep,
+                json!({"pattern": "alpha\nbeta", "glob": "a.txt", "multiline": true}),
+            )
+            .await;
+        assert_eq!(multi.content, "a.txt:3: alpha\\nbeta");
     }
 
     #[tokio::test]

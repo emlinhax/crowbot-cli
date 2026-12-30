@@ -28,6 +28,8 @@ pub struct ModelText {
     pub verify_failed: String,
     pub compact_focus: String,
     pub compacted: String,
+    pub tool_result_masked: String,
+    pub saved_tasks: String,
 }
 
 pub fn get() -> &'static ModelText {

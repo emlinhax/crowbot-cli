@@ -46,6 +46,7 @@ impl<'a> Tui<'a> {
             match effect {
                 Effect::Quit => return Step::Quit,
                 Effect::CycleMode => self.cycle_mode(),
+                Effect::ReloadPrompt => self.next.reload(&self.app.paths),
                 Effect::SetMode(id) => {
                     if let Some(mode) = mode::get(&id) {
                         self.shared.set_mode(mode);
@@ -77,6 +78,8 @@ impl<'a> Tui<'a> {
                     Err(e) => self.feed.notice(&format!("{e:#}"), "error"),
                 },
                 Effect::NewConversation => return Step::Session(Switch::New),
+                Effect::Checkpoint(action) => return Step::Checkpoint(action),
+                Effect::ContinueTasks => return Step::ContinueTasks,
                 Effect::Undo => return Step::Undo { again: false },
                 Effect::Retry => return Step::Undo { again: true },
                 Effect::Compact { focus } => return Step::Compact(focus),

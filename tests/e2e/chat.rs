@@ -41,6 +41,149 @@ async fn print_streams_the_reply_and_records_the_session() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_session_budget_survives_a_process_restart_and_reports_the_block_as_json() {
+    let fake = Fake::start().await;
+    fake.script([Reply::sse("hello.sse")]);
+    let sandbox = Sandbox::default();
+    sandbox.write_home(
+        "config.toml",
+        "[budget]\nenabled=true\nmax_cost_per_session_usd=0.000030\n",
+    );
+    sandbox
+        .run(&fake.url, &["-p", "first"], WITH_KEY)
+        .await
+        .success();
+    let status = sandbox.run(&fake.url, &["budget"], None).await;
+    assert!(status.success().stdout().contains("$0.00003 of $0.00003"));
+    let blocked = sandbox
+        .run(&fake.url, &["--json", "--continue", "next"], WITH_KEY)
+        .await;
+    assert_eq!(blocked.code(), Some(1));
+    let events: Vec<Value> = blocked
+        .stdout()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(
+        events
+            .iter()
+            .any(|e| e["type"] == "budget" && e["blocked"] == true)
+    );
+    assert_eq!(events.last().unwrap()["outcome"], "budget_limit");
+    assert_eq!(fake.chat_bodies().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn local_commands_do_not_grant_trust_or_share_unreviewed_changes() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    let command = |args| sandbox.run(&fake.url, args, None);
+    assert_eq!(command(&["trust", "allow"]).await.code(), Some(1));
+    assert!(!sandbox.home().join("trusted.json").exists());
+    command(&["memory", "add", "Use LF"]).await.success();
+    assert_eq!(command(&["memory", "on"]).await.code(), Some(1));
+    command(&["memory", "review"]).await.success();
+    command(&["memory", "on"]).await.success();
+    command(&["memory", "add", "Use Rust"]).await.success();
+    assert!(
+        command(&["memory"])
+            .await
+            .success()
+            .stdout()
+            .contains("memory is off")
+    );
+    assert!(fake.chat_bodies().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn archive_round_trip_changes_discovery_not_transcript_contents() {
+    let fake = Fake::start().await;
+    fake.script([Reply::text("answer")]);
+    let sandbox = Sandbox::default();
+    sandbox
+        .run(&fake.url, &["-p", "remember-me"], WITH_KEY)
+        .await
+        .success();
+    let path = &sandbox.sessions()[0];
+    let bytes = std::fs::read(path).unwrap();
+    let id = path.file_stem().unwrap().to_str().unwrap();
+    sandbox
+        .run(&fake.url, &["archive", "save", id], None)
+        .await
+        .success();
+    sandbox
+        .run(&fake.url, &["archive", "list"], None)
+        .await
+        .success()
+        .stdout_has(id);
+    assert!(
+        !sandbox
+            .run(&fake.url, &["history"], None)
+            .await
+            .success()
+            .stdout()
+            .contains(id)
+    );
+    sandbox
+        .run(&fake.url, &["-p", "--continue", "go"], WITH_KEY)
+        .await
+        .stderr_has("no earlier session");
+    sandbox
+        .run(&fake.url, &["archive", "restore", id], None)
+        .await
+        .success();
+    sandbox
+        .run(&fake.url, &["history"], None)
+        .await
+        .success()
+        .stdout_has(id);
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    assert_eq!(fake.chat_bodies().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn isolated_shell_only_passes_the_staged_copy_to_the_runtime() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    let docker = sandbox.user().join(if cfg!(windows) {
+        "docker.exe"
+    } else {
+        "docker"
+    });
+    std::fs::copy(env!("CARGO_BIN_EXE_crowbot-fake-mcp"), &docker).unwrap();
+    sandbox.write_home(
+        "config.toml",
+        &format!(
+            "[isolation]\ndocker = '{}'\nimage = 'offline:test'",
+            docker.display()
+        ),
+    );
+    sandbox.write_project("visible.txt", "fixture");
+    sandbox.write_project(".env", "private");
+    fake.script([
+        Reply::call("bash", r#"{"command":"echo wrong > host-file"}"#),
+        Reply::text("finished"),
+    ]);
+    let run = sandbox
+        .run(&fake.url, &["--mode", "auto", "--json", "check"], WITH_KEY)
+        .await;
+    let events = run.success().events();
+    assert!(
+        events
+            .iter()
+            .any(|e| e["type"] == "tool_end" && e["result"]["content"] == "staged-only"),
+        "{events:?}"
+    );
+    assert!(!sandbox.project().join("host-file").exists());
+    let requests = fake.chat_bodies();
+    let tools = requests[0]["tools"].as_array().unwrap();
+    assert!(tools.iter().all(|t| !matches!(
+        t["function"]["name"].as_str(),
+        Some("lsp" | "bash_job" | "obscura" | "ast_grep")
+    )));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn continue_goes_on_with_the_latest_session_in_its_own_file() {
     let fake = Fake::start().await;
     fake.script([Reply::sse("hello.sse"), Reply::sse("hello.sse")]);

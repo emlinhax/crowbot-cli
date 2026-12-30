@@ -1060,3 +1060,21 @@ nowhere here, and the words say so; on `/signup` the first Esc warns, the second
 - Open: re-pairing one machine fills its account's live keys (`CEILING:` at `auth::pair`).
   `[replace].device` says "can be paired again", which assumes the number is at hand. The release
   to `prod` waits for the user's go, before crowbot's deploy 2.
+
+## Workspace follow-up — 2026-12-30
+
+- [x] Reuse project language servers and apply eligible single-file renames after explicit review.
+- [x] Poll indexed sources for same-stamp edits, restore files asynchronously and archive sessions reversibly.
+- [x] Add live subagent state and cancellation, with OS-backed claims instead of stale lock detection.
+- [x] Stream capped web and forum bodies, separate cookie handling, and keep the vendored client unchanged.
+- [x] Route opt-in shell and verification work to a local Docker runtime, never a host fallback.
+- [ ] Verify containment with an installed Docker daemon and a user-approved offline image. Only the
+  CLI boundary, staging and failure behavior were exercised here. Native file tools remain host-side.
+- [ ] Exercise real language servers before expanding beyond confirmed single-file text renames.
+
+**Learned**
+
+- Keep live cancellation IDs distinct from saved task IDs. An archive is a discovery filter, not a
+  move: changing transcript locations would break child references and checkpoint provenance.
+- Windows verification: 694 library tests, 75 e2e tests and 4 fake battery tests passed, 2 ignored.
+  See [the workspace changelog](CHANGELOG-2026-12-30.md) for exact scope and offline measurements.

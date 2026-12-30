@@ -3,6 +3,8 @@ label = "MANUAL"
 color = "mode_manual"
 order = 0
 summary = "Asks before edits, fetches and commands that do more than look"
+# plan_exit only works in PLAN; kept out of the request's tool list elsewhere.
+hidden_tools = ["plan_exit"]
 
 # What the agent does when the model repeats the same call: ask the user, or tell the model.
 doom_loop = "ask"

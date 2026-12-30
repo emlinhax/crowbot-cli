@@ -53,6 +53,7 @@ impl<'a> Tui<'a> {
         if changes != view.changes {
             view.changes = changes;
             view.me = None;
+            self.shared.clear_account();
             view.rejected = false;
             view.due = true;
             self.feed.set_welcome(self.welcome());
@@ -98,6 +99,7 @@ impl<'a> Tui<'a> {
 
     /// The account as crowbot just described it, with this session's key.
     pub(super) fn account_seen(&mut self, me: Me) {
+        self.shared.set_account(me.clone());
         self.account.me = Some(me);
         self.account.rejected = false;
         self.feed.set_welcome(self.welcome());
@@ -129,6 +131,7 @@ impl<'a> Tui<'a> {
     fn reject(&mut self) {
         self.account.rejected = true;
         self.account.me = None;
+        self.shared.clear_account();
     }
 
     /// What the welcome warns of, if anything stands in the way of chatting.

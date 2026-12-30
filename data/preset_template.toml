@@ -3,9 +3,18 @@
 # The file's name is the preset's name. Models: `crowbot models`. Efforts: {efforts}.
 description = "What this preset is for"
 
+# Optional routing: {profiles}. Manual ignores task and tier rules (the default).
+# A summary, an explore child, or the first recognised word in the latest user prompt sets
+# the task. No match skips task and tier rules. Only the models you name below can be used.
+# A tier is a label, not a price guarantee. Each profile maps tasks to tiers as follows:
+# {assignments}
+routing = "manual"
+
 # What a `when` may ask; every condition it sets must hold:
 #   mode = ["plan"]              the permission mode: {modes}
 #   agent = ["subagent"]         main (the agent you talk to), subagent, or a kind: {kinds}
+#   task = ["review", "debug"]  the task: {tasks}
+#   tier = ["fast"]             the profile's tier: {tiers}
 #   context_over = 200000        the last request sent more tokens than this
 #   allowance_under_pct = 20     the plan's allowance left is under this percent
 #   balance_under_usd = 5        the balance is under this many dollars
@@ -13,7 +22,7 @@ description = "What this preset is for"
 # A rule without `effort` uses the session's (/effort).
 
 # [[rule]]
-# when = { agent = ["subagent"] }
+# when = { tier = ["fast"] }
 # model = "{model}"
 # effort = "low"
 

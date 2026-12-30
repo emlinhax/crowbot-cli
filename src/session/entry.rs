@@ -37,6 +37,9 @@ pub enum Entry {
         /// Kept beside the message, which is what the model sees.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         state: Option<State>,
+        /// Local measurements only; never part of the API request or event stream.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<Profile>,
     },
     /// The project's files before prompt `of` first changed them, and once its run ended, as
     /// shadow git trees (src/snapshot/). The last line for a prompt wins.
@@ -56,6 +59,8 @@ pub enum Entry {
         #[serde(flatten)]
         summary: Summary,
     },
+    /// A charged summary attempt at the current head, without a new summary or message.
+    FailedSummary { ts: Timestamp, usage: Usage },
     /// Moves the head back to `to` (`None`: before the first message); what came after stays in
     /// the file as a branch.
     Rewind {
@@ -64,6 +69,36 @@ pub enum Entry {
         /// The head it moved from.
         from: Option<String>,
     },
+}
+
+pub(super) fn message_usage(message: &Message) -> Option<Usage> {
+    match message {
+        Message::Assistant(reply) => reply.usage,
+        Message::Tool(result) => result.usage,
+        Message::User { .. } => None,
+    }
+}
+
+pub(super) fn charge(spent_micros: &mut u64, usage: Option<Usage>) {
+    if let Some(usage) = usage {
+        *spent_micros = spent_micros.saturating_add(usage.cost_micros);
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Profile {
+    pub elapsed_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<RequestSize>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct RequestSize {
+    pub system: usize,
+    pub schemas: usize,
+    pub messages: usize,
+    pub tool_results: usize,
+    pub saved: usize,
 }
 
 /// The session a subagent's file belongs to: its name, the `task` call, and the agent's kind.

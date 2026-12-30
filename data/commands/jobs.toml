@@ -1,0 +1,4 @@
+name = "jobs"
+summary = "List background shell jobs, show recent output, or stop a job"
+usage = "jobs [list|output <id>|kill <id>]"
+scope = ["session"]

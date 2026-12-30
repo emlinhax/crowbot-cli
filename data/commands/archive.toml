@@ -1,0 +1,11 @@
+name = "archive"
+summary = "Hide or restore project sessions without moving their logs; find session IDs in history"
+usage = "archive [list | save <session-id> | restore <session-id>]"
+
+[text]
+empty = "No archived sessions in this project. Find session IDs with `{history}`."
+row = "- `{id}`"
+active = "Cannot archive the active session. Switch sessions first."
+unavailable = "No unique, available session with that ID in this project. Check `{history}` for sessions to save or `{list}` for sessions to restore."
+saved = "Archived `{id}`. Restore it with `{restore}`."
+restored = "Restored `{id}` to this project's sessions."

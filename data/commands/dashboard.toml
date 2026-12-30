@@ -1,0 +1,9 @@
+name = "dashboard"
+summary = "Show session activity, spend and open work (CLI: latest saved branch)"
+usage = "dashboard"
+
+body = '''**Dashboard** · {model} · {mode}
+
+Saved branch: {messages} messages, {tools} tool results, {errors} errors or refusals. Open tasks: {tasks}.
+
+Tokens: {input} input ({cached} cached), {output} output. Estimated cost: {cost}.'''

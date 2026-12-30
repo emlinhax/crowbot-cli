@@ -23,6 +23,8 @@ pub struct Turn<'a> {
     pub system: &'a str,
     pub messages: &'a [Message],
     pub tools: &'a [serde_json::Value],
+    /// Sent when set, e.g. `"none"` for a request that must answer in text only.
+    pub tool_choice: Option<&'a str>,
 }
 
 impl Turn<'_> {
@@ -234,6 +236,7 @@ mod tests {
             system: "sys",
             messages: &[],
             tools: &[],
+            tool_choice: None,
         };
         let recorded = |turn: &Turn<'_>| reply(turn, Finish::Done).effort;
         let sent = |turn: &Turn<'_>| wire::Request::from(turn).reasoning_effort;

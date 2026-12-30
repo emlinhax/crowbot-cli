@@ -9,7 +9,7 @@ use crate::frontend::tui::card::{Card, Next};
 use crate::frontend::tui::keymap::Action;
 use crate::frontend::tui::rows;
 use crate::frontend::tui::ui;
-use crate::io::term::KeyEvent;
+use crate::io::term::{KeyCode, KeyEvent, KeyModifiers};
 use crate::models::Catalog;
 use crate::models::preset::Preset;
 use crate::models::preset_table as presets;
@@ -18,6 +18,7 @@ use crate::session::list::Summary;
 use crate::session::table as sessions;
 use crate::text::styled::{Line, Style};
 use crate::text::table::{self, Align, GAP};
+use crate::text::template::fill;
 
 pub struct Picker {
     /// What each row picks, in row order.
@@ -28,8 +29,11 @@ pub struct Picker {
     drop: Vec<usize>,
     selected: usize,
     note: Option<String>,
-    title: &'static str,
+    title: String,
     hint: &'static str,
+    /// The unfiltered session list, when this is `/resume`'s picker.
+    sessions: Vec<Summary>,
+    filter: String,
 }
 
 enum Pick {
@@ -108,10 +112,12 @@ impl Picker {
             selected,
             note: Some(note),
             title: match show {
-                Show::All => &words.title,
-                Show::Presets => &words.presets_title,
+                Show::All => words.title.clone(),
+                Show::Presets => words.presets_title.clone(),
             },
             hint: &words.hint,
+            sessions: Vec::new(),
+            filter: String::new(),
         }
     }
 
@@ -120,14 +126,41 @@ impl Picker {
         let words = &ui::get().resume;
         Self {
             rows: sessions::rows(&list),
-            picks: list.into_iter().map(|s| Pick::Session(s.path)).collect(),
+            picks: list.iter().map(|s| Pick::Session(s.path.clone())).collect(),
             aligns: sessions::aligns(),
             drop: sessions::drop_order(),
             selected: 0,
             note: None,
-            title: &words.title,
+            title: words.title.clone(),
             hint: &words.hint,
+            sessions: list,
+            filter: String::new(),
         }
+    }
+
+    /// Rebuilds the visible sessions from `filter`, keeping the list newest first.
+    fn rebuild_sessions(&mut self) {
+        let words = &ui::get().resume;
+        let needle = self.filter.to_lowercase();
+        let shown: Vec<Summary> = self
+            .sessions
+            .iter()
+            .filter(|s| needle.is_empty() || s.first_prompt.to_lowercase().contains(&needle))
+            .cloned()
+            .collect();
+        self.rows = sessions::rows(&shown);
+        self.picks = shown
+            .iter()
+            .map(|s| Pick::Session(s.path.clone()))
+            .collect();
+        self.selected = 0;
+        self.title = if self.filter.is_empty() {
+            words.title.clone()
+        } else {
+            fill(&words.filter_title, &[("filter", &self.filter)])
+        };
+        self.note = (!needle.is_empty() && shown.is_empty())
+            .then(|| fill(&words.empty, &[("filter", &self.filter)]));
     }
 }
 
@@ -156,7 +189,7 @@ impl Picker {
 }
 
 impl Card for Picker {
-    fn key(&mut self, action: Option<Action>, _key: &KeyEvent) -> Next {
+    fn key(&mut self, action: Option<Action>, key: &KeyEvent) -> Next {
         match action {
             Some(step @ (Action::Up | Action::Down)) => self.step(step),
             Some(Action::Right | Action::Submit) => {
@@ -165,13 +198,36 @@ impl Card for Picker {
                     Some(Pick::NewPreset) => Next::NewPreset,
                     Some(Pick::Session(path)) => Next::Resume(path.clone()),
                     Some(Pick::Label) => Next::Stay,
-                    None => Next::Close(None),
+                    None => Next::Stay,
                 };
             }
             Some(Action::Left | Action::Escape) => return Next::Close(None),
+            None if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                if let KeyCode::Char(c) = key.code {
+                    self.insert(&c.to_string());
+                }
+            }
+            Some(Action::Backspace) if !self.sessions.is_empty() && !self.filter.is_empty() => {
+                self.filter.pop();
+                self.rebuild_sessions();
+            }
             _ => {}
         }
         Next::Stay
+    }
+
+    fn insert(&mut self, text: &str) {
+        if self.sessions.is_empty() {
+            return;
+        }
+        let text = text.replace(['\n', '\r'], " ");
+        if !text.is_empty() {
+            self.filter.push_str(&text);
+            self.rebuild_sessions();
+        }
     }
 
     fn render(&self, width: usize) -> Vec<Line> {
@@ -194,7 +250,7 @@ impl Card for Picker {
             body.push(Line::default());
             body.push(Line::styled(note, Style::fg("muted")));
         }
-        let title = Line::styled(self.title, Style::default().bold());
+        let title = Line::styled(&self.title, Style::default().bold());
         // As wide as the list needs, not the whole terminal.
         let needed = boxed::outer(body.iter().map(Line::width).max().unwrap_or(0));
         let mut out = boxed(title, &body, needed.min(width));
@@ -207,7 +263,6 @@ impl Card for Picker {
 mod tests {
     use super::*;
     use crate::frontend::tui::keymap::press;
-    use crate::io::term::KeyCode;
     use crate::models::preset;
     use crate::models::{self as catalogs, Source};
 
@@ -260,6 +315,43 @@ mod tests {
     fn listed() -> Vec<Preset> {
         let text = "description = \"flash\"\n[[rule]]\nwhen = { agent = [\"subagent\"] }\nmodel = \"a\"\n[[rule]]\nmodel = \"b\"";
         vec![preset::parsed("cheap", text)]
+    }
+
+    fn summary(path: &str, prompt: &str) -> Summary {
+        Summary {
+            path: path.into(),
+            modified: None,
+            first_prompt: prompt.into(),
+            prompts: 1,
+        }
+    }
+
+    #[test]
+    fn sessions_are_filtered_by_typing_and_backspace() {
+        let list = vec![
+            summary("/s/1.jsonl", "fix the parser bug"),
+            summary("/s/2.jsonl", "write docs"),
+        ];
+        let mut picker = Picker::sessions(list);
+        picker.key(None, &press(KeyCode::Char('p')));
+        assert_eq!(picker.filter, "p");
+        picker.insert("arser");
+        let text: Vec<String> = picker.render(80).iter().map(Line::text).collect();
+        assert!(
+            text.iter().any(|l| l.contains("fix the parser bug")),
+            "{text:?}"
+        );
+        assert!(!text.iter().any(|l| l.contains("write docs")), "{text:?}");
+        assert!(
+            matches!(key(&mut picker, Action::Submit), Next::Resume(path) if path.as_path() == Path::new("/s/1.jsonl"))
+        );
+        for _ in 0.."parser".len() {
+            key(&mut picker, Action::Backspace);
+        }
+        key(&mut picker, Action::Down);
+        assert!(
+            matches!(key(&mut picker, Action::Submit), Next::Resume(path) if path.as_path() == Path::new("/s/2.jsonl"))
+        );
     }
 
     #[test]

@@ -1,0 +1,20 @@
+# What github_search tells the model when GitHub cannot answer; {placeholders} are filled in.
+failed = "GitHub search failed: {error}"
+http = "GitHub answered HTTP {status}: {message}"
+http_no_message = "GitHub answered HTTP {status}."
+bad_response = "GitHub's reply was not JSON: {error}"
+too_large = "GitHub's response exceeded {max} bytes; narrow the search or request a smaller `limit`."
+empty_query = "`query` cannot be empty."
+bad_limit = "`limit` must be between 1 and {max}."
+bad_page = "`page` must be 1 or more."
+no_token = "Set GITHUB_TOKEN (or GH_TOKEN) to search GitHub code or raise GitHub's rate limit."
+no_results = "No GitHub {kind} results for `{query}`."
+more = "[Showing {shown} of {total} GitHub {kind} results on page {page}.]"
+incomplete = "[GitHub marked these results incomplete.]"
+
+[lines]
+repository = "- {name} — {description} ({stars} stars{language}; updated {updated})\n  {url}"
+code = "- {repo}:{path}\n  {url}{fragment}"
+issue = "- {repo}#{number} [{state}{pull}] {title}\n  {url}"
+commit = "- {repo}@{sha} {title}{meta}\n  {url}"
+user = "- {login} ({kind})\n  {url}"

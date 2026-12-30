@@ -47,6 +47,11 @@ impl Paths {
         self.home.join("cache").join("decompile")
     }
 
+    /// zword's analysis store, shared by every call so re-analysis is skipped.
+    pub fn zword_store(&self) -> PathBuf {
+        self.home.join("cache").join("zword")
+    }
+
     /// Full tool output too long to show, kept for the model to read.
     pub fn tmp_dir(&self) -> PathBuf {
         self.home.join("tmp")
@@ -96,19 +101,42 @@ impl Paths {
         self.home.join("update.json")
     }
 
-    /// One folder per project.
     pub fn sessions_dir(&self) -> PathBuf {
+        self.home.join("sessions").join(project_dir(&self.project))
+    }
+
+    /// Old slugs can be shared. Only open files whose session header names this project.
+    pub(crate) fn legacy_sessions_dir(&self) -> PathBuf {
         self.home.join("sessions").join(slug(&self.project))
+    }
+
+    pub fn checkpoints_dir(&self) -> PathBuf {
+        self.home
+            .join("checkpoints")
+            .join(project_hash(&self.project))
+    }
+
+    pub fn memory(&self) -> PathBuf {
+        self.home
+            .join("memory")
+            .join(format!("{}.json", project_hash(&self.project)))
     }
 
     /// The shadow git that keeps work tree `work` as it was before each prompt changed it.
     pub fn snapshots_dir(&self, work: &Path) -> PathBuf {
-        self.home.join("snapshots").join(slug(work))
+        self.home.join("snapshots").join(project_dir(work))
     }
 }
 
-// CEILING: keeping the head lets long paths that share it land in one folder. Keeping the tail, or
-// adding a short hash, fixes that, and moves the folders of paths over the limit.
+fn project_hash(path: &Path) -> String {
+    crate::text::digest::sha256_hex(path.as_os_str().as_encoded_bytes())
+}
+
+// The underscore cannot occur in a legacy slug, even one that looks like a digest.
+fn project_dir(path: &Path) -> String {
+    format!("p_{}", project_hash(path))
+}
+
 fn slug(path: &Path) -> String {
     let text: String = path
         .display()
@@ -123,6 +151,41 @@ fn slug(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_keys_use_the_whole_path_and_cannot_be_legacy_slugs() {
+        let long = "a".repeat(limits::get().session.slug_chars.value);
+        for (left, right) in [
+            (format!("{long}/one"), format!("{long}/two")),
+            ("a/b".into(), "a-b".into()),
+            ("/".into(), "/日本語".into()),
+        ] {
+            let a = Paths::at("home".into(), left.into());
+            let b = Paths::at(a.home.clone(), right.into());
+            assert_eq!(a.legacy_sessions_dir(), b.legacy_sessions_dir());
+            assert_ne!(a.sessions_dir(), b.sessions_dir());
+            assert_ne!(a.snapshots_dir(&a.project), a.snapshots_dir(&b.project));
+            assert_ne!(a.memory(), b.memory());
+            let dir = a.sessions_dir();
+            let key = dir.file_name().unwrap().to_str().unwrap();
+            assert!(key.contains('_'));
+            assert!(key.len() <= limits::get().session.slug_chars.value);
+        }
+    }
+
+    #[test]
+    fn memory_and_checkpoints_share_the_original_full_digest() {
+        let paths = Paths::at("home".into(), "abc".into());
+        let key = crate::text::digest::sha256_hex(b"abc");
+        assert_eq!(
+            paths.checkpoints_dir(),
+            paths.home.join("checkpoints").join(&key)
+        );
+        assert_eq!(
+            paths.memory(),
+            paths.home.join("memory").join(format!("{key}.json"))
+        );
+    }
 
     #[test]
     fn slug_is_filesystem_safe() {

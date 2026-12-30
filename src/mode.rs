@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer};
 use crate::data;
 use crate::permission::gate::{Policy, Verdicts};
 use crate::permission::lists;
-use crate::permission::rule::{Action, Rule};
+use crate::permission::rule::{self, Action, Rule};
 use crate::text::choices;
 use crate::text::template;
 
@@ -45,6 +45,10 @@ pub struct Mode {
     /// Whether the plan_exit tool works here: the mode writes a plan and hands it over.
     #[serde(default)]
     pub plan_exit: bool,
+    /// Tool names left out of the request's tool list in this mode: tools the mode cannot use
+    /// (always refused, or answering `ask` every time).
+    #[serde(default)]
+    pub hidden_tools: Vec<String>,
     pub verdicts: Verdicts,
     /// What the agent does when the model repeats the same call.
     pub doom_loop: DoomLoop,
@@ -125,6 +129,11 @@ impl Mode {
                 ..r.clone()
             })
             .collect()
+    }
+
+    /// Whether the mode's own locks deny `permission` for `pattern`, whatever the rules say.
+    pub fn lock_denies(&self, permission: &str, pattern: &str) -> bool {
+        rule::last_match(&self.lock, permission, pattern) == Some(Action::Deny)
     }
 
     /// The gate's view of this mode over `rules`, with `locks` from [`Mode::locks`].
@@ -262,7 +271,7 @@ mod tests {
             (
                 "plan",
                 Ask::new("edit", "src/a.rs"),
-                Decision::Deny("edit src/a.rs".into()),
+                Decision::Deny("edit src/a.rs (denied by the mode lock)".into()),
             ),
             (
                 "plan",
@@ -273,10 +282,10 @@ mod tests {
             (
                 "plan",
                 Ask::new("bash", "cargo run"),
-                Decision::Deny("bash cargo run".into()),
+                Decision::Deny("bash cargo run (denied by the mode lock)".into()),
             ),
-            ("manual", Ask::new("webfetch", "docs.rs"), Decision::Ask),
-            ("plan", Ask::new("webfetch", "docs.rs"), Decision::Allow),
+            ("manual", Ask::new("obscura", "docs.rs"), Decision::Ask),
+            ("plan", Ask::new("obscura", "docs.rs"), Decision::Allow),
         ];
         for (mode, ask, expected) in cases {
             let got = decide(mode, &rules, std::slice::from_ref(&ask));

@@ -3,7 +3,7 @@ use crate::auth;
 use crate::config::limits;
 use crate::config::paths::Paths;
 use crate::config::settings::{self, Overrides, Settings};
-use crate::io::fetch::Fetch;
+use crate::io::fetch::{Fetch, Lazy};
 use crate::io::http::Http;
 
 /// What every command and the agent run against, built once at startup.
@@ -16,8 +16,9 @@ pub struct App {
     pub http: Http,
     /// crowbot's endpoints.
     pub api: Api,
-    /// Everything else on the web: webfetch and forums.
-    pub fetch: Fetch,
+    /// Everything else on the web: obscura and forums. Built on first use.
+    fetch: Lazy,
+    pub(crate) lsp: crate::io::lsp::Pool,
 }
 
 impl App {
@@ -47,10 +48,16 @@ impl App {
         Ok(Self {
             api: Api::new(http.clone(), key),
             http,
-            fetch: Fetch::new(limits.fetch_timeout_secs.secs())?,
+            fetch: Lazy::new(limits.fetch_timeout_secs.secs()),
+            lsp: Default::default(),
             paths,
             settings,
             flags: Overrides::default(),
         })
+    }
+
+    /// The web client for pages and forums, built the first time a call needs it.
+    pub fn fetch(&self) -> Result<&Fetch, String> {
+        self.fetch.get()
     }
 }

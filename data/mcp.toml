@@ -1,5 +1,5 @@
 # MCP: servers the user names in config.toml under [mcp.<name>], started with the session, whose
-# tools join crowbot's. The protocol versions crowbot asks for and accepts, how it introduces
+# tools, resources and prompts join crowbot's. The protocol versions crowbot asks for and accepts, how it introduces
 # itself, and what it says of a server.
 protocol = "2025-06-18"
 accepted = ["2024-11-05", "2025-03-26", "2025-06-18"]
@@ -9,7 +9,11 @@ client = "crowbot"
 # Said once when the session starts, of a server that did not; {why} is one of those below.
 not_running = "MCP server {server} is not running: {why}."
 # Said once, by the first call to find a server gone since it started.
-stopped = "MCP server {server} stopped, so its tools fail from here on: {why}."
+stopped = "MCP server {server} stopped: {why}."
+uncertain = "{why}. The tool may already have made changes. Crowbot did not retry it. Check the server's state before trying again"
+changed = "{tool} is no longer listed with the same readOnlyHint. The call was not sent. Review the updated tools and permissions before trying again"
+invalid_tool = "MCP server {server}'s tool {tool} is left out: invalid tool metadata or incompatible inputSchema."
+unnamed = "(unnamed)"
 # Why a server is not running, as /status shows it too.
 not_found = "{command} was not found"
 no_start = "it did not start: {error}"

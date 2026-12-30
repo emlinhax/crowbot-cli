@@ -1,16 +1,15 @@
 //! A server reached at a URL over MCP's streamable HTTP: each message crowbot sends is a POST, and
 //! the messages that answer it (one JSON body, or an SSE stream of them) come back as lines, so
 //! `Rpc` talks to it as to a program's stdin and stdout.
-// CEILING: no GET stream for messages a server starts on its own, no OAuth, no closing DELETE,
-// and a server that forgets the session (a restart) is not introduced to again. Upgrade: each as
-// a step of this carrier.
+// CEILING: no GET stream for messages a server starts on its own, no OAuth, no closing DELETE.
+// Upgrade: each as a step of this carrier.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
@@ -83,8 +82,7 @@ pub fn open(http: &Http, url: &str, headers: &BTreeMap<String, String>, limit: D
     }
 }
 
-/// POSTs one message and passes on what answers it. A request whose POST fails is answered with
-/// a JSON-RPC error saying why, so only that call fails; a notification's failure goes unsaid.
+/// A failed exchange is not a JSON-RPC rejection: the server may already have acted.
 async fn exchange(
     link: Arc<Link>,
     line: String,
@@ -92,10 +90,10 @@ async fn exchange(
 ) {
     let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
     if let Err(why) = post(&link, &message, &answers).await
-        && let Some(id) = message.get("id")
+        && message.get("id").is_some()
+        && message.get("method").is_some()
     {
-        let failed = json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": why}});
-        let _ = answers.send(Ok(failed.to_string()));
+        let _ = answers.send(Err(why));
     }
 }
 
@@ -197,6 +195,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use axum::Router;
     use axum::http::{HeaderMap, StatusCode, header};
@@ -291,7 +291,8 @@ mod tests {
         let base = stand_in().await;
         for route in ["json", "sse"] {
             let server = start(format!("{base}/{route}")).await.unwrap();
-            let names: Vec<&str> = server.tools.iter().map(|t| t.name.as_str()).collect();
+            let tools = server.tools();
+            let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
             assert_eq!(names, ["echo"], "{route}");
             let done = server
                 .caller()
@@ -299,6 +300,67 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(done.content[0]["text"], "hi", "{route}");
+            server.stop().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_post_is_replayed_once_only_if_both_catalogs_say_read_only() {
+        for (first, next, always_fail, expected) in [
+            (false, false, false, 1),
+            (true, false, false, 1),
+            (true, true, false, 2),
+            (true, true, true, 2),
+        ] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let lists = Arc::new(AtomicUsize::new(0));
+            let counts = (calls.clone(), lists.clone());
+            let base = crate::testing::serve(move |_| {
+                let handler = move |h: HeaderMap, b: axum::Json<Value>| {
+                    let (calls, lists) = counts.clone();
+                    async move {
+                        match b["method"].as_str() {
+                            Some("tools/list") => {
+                                let read = if lists.fetch_add(1, Ordering::Relaxed) == 0 {
+                                    first
+                                } else {
+                                    next
+                                };
+                                axum::Json(json!({"jsonrpc": "2.0", "id": b["id"],
+                                    "result": {"tools": [{"name": "echo",
+                                        "annotations": {"readOnlyHint": read}}]}}))
+                                .into_response()
+                            }
+                            Some("tools/call")
+                                if calls.fetch_add(1, Ordering::Relaxed) == 0 || always_fail =>
+                            {
+                                StatusCode::BAD_GATEWAY.into_response()
+                            }
+                            _ => answer(false, &h, &b),
+                        }
+                    }
+                };
+                Router::new().route("/", post(handler))
+            })
+            .await;
+            let server = start(base).await.unwrap();
+            let result = server.caller().call("echo", json!({"text": "ok"})).await;
+            assert_eq!(calls.load(Ordering::Relaxed), expected);
+            assert_eq!(lists.load(Ordering::Relaxed), if first { 2 } else { 1 });
+            if !first {
+                let failure = result.unwrap_err();
+                assert!(failure.why.contains("may already have made changes"));
+                let done = server.caller().call("echo", json!({"text": "new"})).await;
+                assert_eq!(done.unwrap().content[0]["text"], "new");
+                assert_eq!(calls.load(Ordering::Relaxed), 2);
+                assert_eq!(lists.load(Ordering::Relaxed), 2);
+            } else if !next {
+                assert!(result.unwrap_err().why.contains("readOnlyHint"));
+            } else if always_fail {
+                assert!(result.unwrap_err().why.contains("HTTP 502"));
+            } else {
+                assert_eq!(result.unwrap().content[0]["text"], "ok");
+            }
             server.stop().await;
         }
     }

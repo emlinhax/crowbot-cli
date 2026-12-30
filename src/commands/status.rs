@@ -149,6 +149,9 @@ mod tests {
 
     fn session() -> Session {
         Session {
+            jobs: Default::default(),
+            agents: Default::default(),
+            budget: Default::default(),
             model: "crow-2".into(),
             preset: None,
             effort: Some("high".into()),

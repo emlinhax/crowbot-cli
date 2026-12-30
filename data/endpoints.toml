@@ -12,6 +12,11 @@ env = "CROWBOT_CHAT_URL"
 url = "https://api.github.com"
 env = "CROWBOT_RELEASES_URL"
 
+# GitHub's search API, for the github_search tool.
+[origins.github]
+url = "https://api.github.com"
+env = "CROWBOT_GITHUB_URL"
+
 [endpoints.models]
 origin = "api"
 method = "GET"
@@ -87,3 +92,9 @@ path = "/api/signup"
 origin = "releases"
 method = "GET"
 path = "/repos/emlinhax/crowbot-cli/releases/latest"
+
+# Search repositories, code, issues/PRs, commits or users; {kind} is picked by the tool.
+[endpoints.github_search]
+origin = "github"
+method = "GET"
+path = "/search/{kind}"

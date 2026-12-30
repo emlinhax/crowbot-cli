@@ -1,13 +1,15 @@
 //! A subagent's run: a conversation of its own, kept beside its parent's, run under the run whose
 //! `task` call starts it. It answers with its last reply.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::agent::kinds::{self, Kind};
 use crate::agent::{Run, RunCtx, run};
+use crate::config::paths::Paths;
 use crate::conversation::message::{Assistant, Message, Part, Usage};
+use crate::io::{claim::Claim, fs, search::cache};
 use crate::live::event::{AgentEvent, Ended, Outcome};
-use crate::session::entry::Parent;
+use crate::session::entry::{Entry, Parent};
 use crate::session::transcript::Transcript;
 
 /// How a subagent's run went.
@@ -19,23 +21,115 @@ pub struct Done {
     pub error: Option<String>,
     pub session: PathBuf,
     pub calls: usize,
-    /// What all its requests cost.
+    /// What this invocation's requests cost, including compactions.
     pub usage: Usage,
+}
+
+#[derive(Debug)]
+pub enum StartError {
+    Invalid,
+    Unavailable,
+}
+
+/// The model sees the call ID, not the path kept in the result's display details. Resolve
+/// aliases on the active branch only, and never treat a recorded path as authority to open it.
+pub(super) fn task_id<'a>(history: &'a [Message], id: &'a str) -> &'a str {
+    history
+        .iter()
+        .rev()
+        .find_map(|message| {
+            let Message::Tool(result) = message else {
+                return None;
+            };
+            if result.name != crate::tools::TASK || result.call_id != id {
+                return None;
+            }
+            let path = result.details.as_ref()?.get("session")?.as_str()?;
+            Path::new(path).file_stem()?.to_str()
+        })
+        .unwrap_or(id)
+}
+
+/// Verify the identity in the file itself, not just the location where it was found.
+fn owner(paths: &Paths, path: &Path) -> Result<Option<Parent>, StartError> {
+    if !cache::regular(path) {
+        return Err(StartError::Invalid);
+    }
+    let line = fs::first_line(path)
+        .ok()
+        .flatten()
+        .ok_or(StartError::Invalid)?;
+    let Entry::Session {
+        parent,
+        cwd,
+        created,
+        id,
+        ..
+    } = serde_json::from_str(&line).map_err(|_| StartError::Invalid)?
+    else {
+        return Err(StartError::Invalid);
+    };
+    let name = format!("{}_{id}.jsonl", created.strftime("%Y%m%dT%H%M%S"));
+    if Path::new(&cwd) != paths.project || path.file_name() != Some(std::ffi::OsStr::new(&name)) {
+        return Err(StartError::Invalid);
+    }
+    Ok(parent)
+}
+
+fn resume(
+    paths: &Paths,
+    parent: &Path,
+    kind: &Kind,
+    id: &str,
+) -> Result<(Transcript, Claim), StartError> {
+    let session = parent
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or(StartError::Invalid)?;
+    let root = paths.sessions_dir();
+    let dir = root.join(session);
+    let current = [&root, &paths.legacy_sessions_dir()]
+        .into_iter()
+        .any(|base| parent.parent() == Some(base.as_path()));
+    if !current
+        || id.is_empty()
+        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        || owner(paths, parent)?.is_some()
+    {
+        return Err(StartError::Invalid);
+    }
+    let path = dir.join(format!("{id}.jsonl"));
+    let origin = owner(paths, &path)?.ok_or(StartError::Invalid)?;
+    if origin.session != session || origin.agent != kind.id {
+        return Err(StartError::Invalid);
+    }
+    let claim = Claim::take(&path).map_err(|_| StartError::Unavailable)?;
+    let (transcript, _) = Transcript::open(&path).map_err(|_| StartError::Invalid)?;
+    if transcript.messages.is_empty() {
+        return Err(StartError::Invalid);
+    }
+    Ok((transcript, claim))
 }
 
 /// Runs `prompt` as a subagent of `kind`, started by `parent`'s call `call_id`. What it says
 /// reaches the frontend wrapped in that call; it asks the user through `parent`'s prompts.
-// CEILING: every call starts a fresh subagent, which knows nothing of an earlier one. Upgrade: a
-// `task_id` argument that reopens its file with `Transcript::open`.
-pub async fn run_child(parent: &Run<'_>, call_id: &str, kind: &Kind, prompt: String) -> Done {
+pub async fn run_child(
+    parent: &Run<'_>,
+    call_id: &str,
+    kind: &Kind,
+    prompt: String,
+    task_id: Option<&str>,
+) -> Result<Done, StartError> {
     let cx = parent.cx;
+    let agent = parent.shared.agents.register(&kind.id, &parent.cancel);
     // It waits for one of its parent's places, or for the interrupt that ends the wait.
     let slot = tokio::select! {
+        biased;
+        () = agent.cancel.cancelled() => None,
         slot = parent.slots.acquire() => slot.ok(),
-        () = parent.cancel.cancelled() => None,
     };
     let Some(_slot) = slot else {
-        return Done {
+        return Ok(Done {
             ended: Ended {
                 outcome: Outcome::Aborted,
                 turns: 0,
@@ -45,29 +139,39 @@ pub async fn run_child(parent: &Run<'_>, call_id: &str, kind: &Kind, prompt: Str
             session: PathBuf::new(),
             calls: 0,
             usage: Usage::default(),
-        };
+        });
     };
     let tools = kinds::tools(kind, cx.tools, parent.depth() + 1);
-    let shared = parent.shared.child(parent.cancel.clone());
-    let session = parent
-        .session
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut transcript = Transcript::child(
-        &cx.app.paths,
-        Parent {
-            session,
-            call: call_id.to_owned(),
-            agent: kind.id.clone(),
-        },
-    );
+    let shared = parent.shared.child(agent.cancel.clone());
+    let (mut transcript, _claim) = if let Some(id) = task_id {
+        resume(&cx.app.paths, &parent.session, kind, id)?
+    } else {
+        let session = parent
+            .session
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let transcript = Transcript::child(
+            &cx.app.paths,
+            Parent {
+                session,
+                call: call_id.to_owned(),
+                agent: kind.id.clone(),
+            },
+        );
+        let claim = Claim::take(transcript.file()).map_err(|_| StartError::Unavailable)?;
+        (transcript, claim)
+    };
+    agent.running();
+    let start = transcript.messages.len();
+    let previous = transcript.usage();
     // The parent's prompt and the kind's words, the same for every subagent of this kind, so
     // the vendor can cache them.
     // CEILING: its tool list differs from the parent's, so the parent's cached prefix is not
     // reused. Upgrade: send the parent's tools and refuse the others at the gate.
     let system = format!("{}\n\n{}", cx.system, kind.prompt.trim());
     let emit = |event: AgentEvent| {
+        agent.observe(&event);
         (cx.emit)(AgentEvent::Child {
             call_id: call_id.to_owned(),
             event: Box::new(event),
@@ -87,24 +191,31 @@ pub async fn run_child(parent: &Run<'_>, call_id: &str, kind: &Kind, prompt: Str
     };
     let prompt = vec![Part::Text { text: prompt }];
     let ended = run::run_under(&child, &mut transcript, &shared, prompt, Some(parent)).await;
-    let last = transcript.messages.iter().rev().find_map(|m| match m {
+    let added = &transcript.messages[start..];
+    let total = transcript.usage();
+    let last = added.iter().rev().find_map(|m| match m {
         Message::Assistant(reply) => Some(reply),
         _ => None,
     });
-    Done {
+    Ok(Done {
         ended,
         answer: last.and_then(answer),
         error: last
             .and_then(|reply| reply.error.as_ref())
             .map(crate::api::error::headline),
         session: transcript.file().to_path_buf(),
-        calls: transcript
-            .messages
+        calls: added
             .iter()
             .filter(|m| matches!(m, Message::Tool(_)))
             .count(),
-        usage: transcript.usage(),
-    }
+        usage: Usage {
+            input: total.input - previous.input,
+            cached: total.cached - previous.cached,
+            output: total.output - previous.output,
+            reasoning: total.reasoning - previous.reasoning,
+            cost_micros: total.cost_micros - previous.cost_micros,
+        },
+    })
 }
 
 /// What a subagent's last reply says: its words, else the summary it ended with through
@@ -195,7 +306,18 @@ mod tests {
         assert_eq!(ended.outcome, Outcome::Done);
         let requests = h.requests();
         let child = &requests[1];
-        assert_eq!(tool_names(child), ["read", "glob", "grep", "webfetch"]);
+        assert_eq!(
+            tool_names(child),
+            [
+                "read",
+                "glob",
+                "grep",
+                "ast_grep",
+                "symbols",
+                "obscura",
+                "github_search"
+            ]
+        );
         let messages = child["messages"].as_array().unwrap();
         assert!(
             messages[0]["content"]
@@ -211,7 +333,11 @@ mod tests {
 
         let parent = transcript.path().unwrap();
         let folder = parent.with_extension("");
-        let files = crate::io::fs::list_dir(&folder).unwrap();
+        let files: Vec<_> = crate::io::fs::list_dir(&folder)
+            .unwrap()
+            .into_iter()
+            .filter(|file| file.name.ends_with(".jsonl"))
+            .collect();
         assert_eq!(files.len(), 1);
         let text = crate::io::fs::read_string(&folder.join(&files[0].name))
             .unwrap()
@@ -242,11 +368,135 @@ mod tests {
         })
     }
 
+    fn follow(id: &str, prompt: &str) -> Value {
+        json!({"description": "more", "prompt": prompt, "subagent_type": "explore", "task_id": id})
+    }
+
+    #[tokio::test]
+    async fn follow_ups_take_turns_on_one_branch_and_charge_only_new_requests() {
+        let calls = [
+            ("c2", "task", follow("c1", "second")),
+            ("c3", "task", follow("c1", "third")),
+        ];
+        let h = Harness::new(vec![
+            task("first"),
+            reply("", &[("r", "read", json!({"path": "a"}))], "tool_calls"),
+            text("one"),
+            reply("", &calls, "tool_calls"),
+            text("two"),
+            text("three"),
+            text("done"),
+        ])
+        .await;
+        h.write("a", "data");
+        let (_, parent, _) = h.run(&shared("auto"), |_, _| {}).await;
+        let tasks: Vec<_> = parent
+            .messages
+            .iter()
+            .filter_map(|m| match m {
+                Message::Tool(result) => Some(result),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tasks.len(), 3);
+        let file = &tasks[0].details.as_ref().unwrap()["session"];
+        for (i, answer) in ["one", "two", "three"].into_iter().enumerate() {
+            let details = tasks[i].details.as_ref().unwrap();
+            assert_eq!(&details["session"], file);
+            assert_eq!(details["calls"], usize::from(i == 0));
+            assert_eq!(tasks[i].content, answer);
+            assert_eq!(tasks[i].usage.unwrap().input, if i == 0 { 20 } else { 10 });
+        }
+        let requests = h.requests();
+        assert!(requests[5]["messages"].to_string().contains("two"));
+        assert_eq!(last_message(&requests[5])["content"], "third");
+        let (reopened, _) = Transcript::open(parent.path().unwrap()).unwrap();
+        assert_eq!(reopened.usage().input, 70);
+    }
+
+    #[tokio::test]
+    async fn only_the_current_parents_child_of_the_requested_kind_can_resume() {
+        let mut wrong = follow("c1", "wrong kind");
+        wrong["subagent_type"] = json!("general");
+        let calls = [
+            ("c2", "task", wrong),
+            ("c3", "task", follow("../other", "escape")),
+            ("c4", "task", follow("missing", "missing")),
+        ];
+        let h = Harness::new(vec![
+            task("first"),
+            text("one"),
+            reply("", &calls, "tool_calls"),
+            text("done"),
+        ])
+        .await;
+        let (_, parent, _) = h.run(&shared("auto"), |_, _| {}).await;
+        assert_eq!(h.requests().len(), 4);
+        let failures = parent
+            .messages
+            .iter()
+            .filter(|m| matches!(m, Message::Tool(r) if r.is_error && r.usage.is_none()))
+            .count();
+        assert_eq!(failures, 3);
+        let id = super::task_id(&parent.messages, "c1");
+        let path = parent.file().with_extension("").join(format!("{id}.jsonl"));
+        let paths = &h.app.paths;
+        let kind = super::kinds::get("explore").unwrap();
+        let claim = super::Claim::take(&path).unwrap();
+        assert!(matches!(
+            super::resume(paths, parent.file(), kind, id),
+            Err(super::StartError::Unavailable)
+        ));
+        drop(claim);
+        assert!(super::resume(paths, parent.file(), kind, id).is_ok());
+        let mut other = Transcript::create(paths);
+        other.push(Message::user_text("unrelated")).unwrap();
+        let copied = other
+            .file()
+            .with_extension("")
+            .join(path.file_name().unwrap());
+        super::fs::write_atomic(
+            &copied,
+            &super::fs::read_bytes(&path).unwrap(),
+            super::fs::Access::Private,
+        )
+        .unwrap();
+        assert!(super::resume(paths, other.file(), kind, id).is_err());
+    }
+
+    #[tokio::test]
+    async fn stopping_a_child_at_a_prompt_keeps_its_usage_and_lets_the_parent_continue() {
+        let fetch = reply(
+            "",
+            &[("c1", "obscura", json!({"url": "https://example.com"}))],
+            "tool_calls",
+        );
+        let h = Harness::new(vec![task("fetch it"), fetch, text("done")]).await;
+        let shared = shared("manual");
+        let (ended, transcript, _) = h
+            .run(&shared, |event, shared| {
+                if let AgentEvent::Prompt { id, .. } = event.innermost() {
+                    let rows = shared.agents.all();
+                    assert_eq!(rows.len(), 1);
+                    assert_eq!(rows[0].turns, 1);
+                    assert!(shared.agents.stop(rows[0].id));
+                    assert!(shared.prompts.waiting(*id));
+                }
+            })
+            .await;
+        assert_eq!(ended.outcome, Outcome::Done);
+        assert!(shared.agents.all().is_empty());
+        assert_eq!(result_usage(&transcript).unwrap().input, 10);
+        assert!(transcript.messages.iter().any(|message| matches!(message,
+            Message::Tool(r) if r.is_error && r.details.as_ref().unwrap()["outcome"] == "aborted"
+        )));
+    }
+
     #[tokio::test]
     async fn an_interrupt_at_a_subagents_prompt_stops_both_runs() {
         let fetch = reply(
             "",
-            &[("c1", "webfetch", json!({"url": "https://example.com"}))],
+            &[("c1", "obscura", json!({"url": "https://example.com"}))],
             "tool_calls",
         );
         let h = Harness::new(vec![task("fetch it"), fetch, text("never")]).await;
@@ -432,11 +682,11 @@ mod tests {
         assert!(!crate::io::fs::exists(&h.app.paths.project.join("a.txt")));
     }
 
-    /// A run whose explore subagent's webfetch asks, answered `answer`.
+    /// A run whose explore subagent's obscura asks, answered `answer`.
     async fn asked(answer: crate::live::prompt::Reply) -> (Harness, Outcome) {
         let fetch = reply(
             "",
-            &[("c1", "webfetch", json!({"url": "https://example.com"}))],
+            &[("c1", "obscura", json!({"url": "https://example.com"}))],
             "tool_calls",
         );
         let h = Harness::new(vec![

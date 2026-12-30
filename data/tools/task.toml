@@ -6,3 +6,5 @@ turn_limit = "The subagent stopped after {turns} requests, its limit, before it 
 failed = "The subagent's run failed: {error}"
 rejected = "The user turned down one of the subagent's calls, so it stopped."
 no_run = "A subagent can only be started by a run."
+invalid_task = "Cannot resume this task. Use an earlier task call ID or child session ID from this session with the same subagent type."
+unavailable = "Cannot claim the child session. It may already be running or its folder may not be writable."

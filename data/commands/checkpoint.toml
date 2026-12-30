@@ -1,0 +1,14 @@
+name = "checkpoint"
+summary = "Save, list, or resume project conversation checkpoints without changing working files"
+usage = "checkpoint [save <name> | list | resume <name>]"
+scope = ["session"]
+
+[text]
+invalid = "Use a checkpoint name containing only letters, numbers, - or _."
+empty = "No saved conversation to checkpoint."
+none = "No checkpoints for this project."
+missing = "No checkpoint named {name} in this project."
+exists = "Checkpoint {name} already exists. Choose another name."
+saved = "Saved conversation checkpoint {name}. Resume it with /checkpoint resume {name}."
+resumed = "Resumed checkpoint {name} as a new conversation. Working files were not restored."
+changed = "Could not resume this checkpoint: the original session is unavailable or has changed."

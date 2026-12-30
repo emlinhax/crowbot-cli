@@ -10,13 +10,14 @@ use crate::agent::overflow;
 use crate::agent::verify;
 use crate::agent::written;
 use crate::agent::{Run, RunCtx};
-use crate::api::chat::{self, Turn};
+use crate::api::chat::Turn;
 use crate::api::models::Model;
 use crate::config::limits;
 use crate::conversation::message::{Finish, Message, Part, ToolCall};
+use crate::live::budget::{self, Step};
 use crate::live::event::{AgentEvent, Ended, Outcome};
 use crate::live::state::{Reminder, Shared};
-use crate::session::entry::{Snap, State};
+use crate::session::entry::{Profile, RequestSize, Snap, State};
 use crate::session::transcript::{Transcript, Unsaved};
 use crate::text::template::fill;
 use crate::tools;
@@ -38,6 +39,10 @@ pub(crate) async fn run_under(
     prompt: Vec<Part>,
     parent: Option<&Run<'_>>,
 ) -> Ended {
+    let budget = &cx.app.settings.budget;
+    if parent.is_none() {
+        shared.budget.begin(transcript.spent_micros(), budget);
+    }
     let run = Run {
         cx,
         shared,
@@ -47,6 +52,7 @@ pub(crate) async fn run_under(
             None => tools::plan_file(&cx.app.paths, transcript.id()),
         },
         before: tokio::sync::OnceCell::new(),
+        changed: std::sync::atomic::AtomicBool::new(false),
         session: transcript.file().to_path_buf(),
         parent,
         slots: tokio::sync::Semaphore::new(limits::get().subagent.parallel.value),
@@ -57,7 +63,7 @@ pub(crate) async fn run_under(
     // top-level runs only; rides on the first prompt, never the cached system prompt.
     let prompt = match parent.is_none() && shared.orient_once() {
         true => {
-            let text = orient::snapshot(&cx.app.paths).await;
+            let text = orient::snapshot(&cx.app.paths, cx.app.settings.isolation.is_none()).await;
             let mut parts = prompt;
             if !text.is_empty() {
                 parts.insert(0, Part::Reminder { text });
@@ -69,8 +75,7 @@ pub(crate) async fn run_under(
     say(&run, transcript, prompt);
     let prompt_id = transcript.last_id().unwrap_or_default().to_owned();
     let mut snapped = false;
-    let tools = cx.tools.wire();
-    // Only a subagent is capped; the main run goes until it finishes or the user stops it.
+    // A child also has its own independent turn ceiling.
     let max_turns = parent.map(|_| limits::get().subagent.max_turns.value);
     let mut turns = 0;
     // How many times the configured check ran and failed this run; capped so a check the model
@@ -91,29 +96,52 @@ pub(crate) async fn run_under(
             if max_turns.is_some_and(|max| turns >= max) {
                 break 'run Outcome::TurnLimit;
             }
-            turns += 1;
-
             // A preset may pick another model for this request; its window decides a summary.
             let now = cx.picked(transcript, shared);
             if let Some(why) = window_full(transcript, now.model).filter(|_| !summary_failed) {
-                let summarised =
-                    compact::compact(&now, transcript, shared, cancel, None, why).await;
+                let summarised = compact::compact(cx, transcript, shared, cancel, None, why).await;
                 summary_failed = !matches!(summarised, Ok(true));
             }
-            let (summary, tail) = transcript.context();
-            let messages = context::build(summary, tail);
+            let mode = shared.mode();
+            let (tools, schemas) = cx.tools.request_tools(mode);
+            let ratio = shared
+                .bytes_per_token()
+                .unwrap_or(limits::get().compaction.bytes_per_token.value as f64);
+            let messages =
+                context::for_request(transcript, now.model, cx.system.len() + schemas, ratio);
+            let tool_results = tool_bytes(&messages);
+            let size = RequestSize {
+                system: cx.system.len(),
+                schemas,
+                messages: messages.iter().map(message_bytes).sum(),
+                tool_results,
+                saved: tool_bytes(transcript.context().1).saturating_sub(tool_results),
+            };
+            let prompt_bytes = size.system + size.messages + size.schemas;
             let turn = Turn {
                 model: now.model,
                 effort: now.effort,
                 system: cx.system,
                 messages: &messages,
-                tools: &tools,
+                tools: tools.as_slice(),
+                tool_choice: None,
             };
-            let reply = chat::stream(&cx.app.api, &turn, cancel, &mut |event| {
-                (cx.emit)(AgentEvent::from(event));
-            })
-            .await;
-            record(cx, transcript, Message::Assistant(reply.clone()));
+            let start = crate::io::clock::instant();
+            let Some(reply) = now.request(shared, &turn, cancel).await else {
+                break 'run Outcome::BudgetLimit;
+            };
+            turns += 1;
+            if let Some(usage) = reply.usage {
+                shared.calibrate(prompt_bytes, usage.input);
+            }
+            let profile = Profile {
+                elapsed_ms: start.elapsed().as_millis() as u64,
+                request: Some(size),
+            };
+            reported(
+                cx,
+                transcript.measured(Message::Assistant(reply.clone()), profile),
+            );
             let finish = reply.finish;
             let calls: Vec<ToolCall> = reply.tool_calls().cloned().collect();
             let written = calls.is_empty() && written::wrote_calls(&Part::text_of(&reply.parts));
@@ -125,12 +153,14 @@ pub(crate) async fn run_under(
                     auto: true,
                     overflow: true,
                 };
-                let summarised =
-                    compact::compact(&now, transcript, shared, cancel, None, why).await;
+                let summarised = compact::compact(cx, transcript, shared, cancel, None, why).await;
                 if matches!(summarised, Ok(true)) {
                     continue;
                 }
                 summary_failed = true;
+                if shared.budget.blocked() {
+                    break 'run Outcome::BudgetLimit;
+                }
             }
             match finish {
                 Finish::Aborted => break 'run Outcome::Aborted,
@@ -141,23 +171,29 @@ pub(crate) async fn run_under(
             // The model ends the run by calling `finish`, if the rest of its batch succeeded.
             let mut finishing = false;
             if !calls.is_empty() {
-                let batch = if finish == Finish::Length {
-                    // A reply cut off mid-call may carry truncated arguments; never run those.
-                    let why = &model_text::get().truncated_tool_call;
-                    batch::refuse_all(&run, &calls, "truncated_tool_call", why).await
-                } else {
-                    let history = &transcript.messages[..transcript.messages.len() - 1];
-                    batch::run(&run, history, &calls).await
-                };
+                let batch =
+                    if !shared
+                        .budget
+                        .admit(budget, Step::Batch(calls.len() as u64), cx.emit)
+                    {
+                        batch::refuse_all(&run, &calls, "budget", budget::refused()).await
+                    } else if finish == Finish::Length {
+                        // A reply cut off mid-call may carry truncated arguments; never run those.
+                        let why = &model_text::get().truncated_tool_call;
+                        batch::refuse_all(&run, &calls, "truncated_tool_call", why).await
+                    } else {
+                        let history = &transcript.messages[..transcript.messages.len() - 1];
+                        batch::run(&run, history, &calls).await
+                    };
                 let Batch { results, stop } = batch;
                 finishing = calls.iter().any(|c| c.name == tools::FINISH)
                     && results
                         .iter()
-                        .filter(|r| r.name != tools::FINISH)
-                        .all(|r| !r.is_error);
+                        .filter(|(r, _)| r.name != tools::FINISH)
+                        .all(|(r, _)| !r.is_error);
                 handed = results
                     .iter()
-                    .any(|r| r.name == tools::PLAN_EXIT && !r.is_error);
+                    .any(|(r, _)| r.name == tools::PLAN_EXIT && !r.is_error);
                 // The snapshot goes in the file before the changes it lets /undo take back; only
                 // the frontend's run writes one, its subagents' changes included.
                 if let Some(before) = run.before.get().filter(|_| !snapped && parent.is_none()) {
@@ -168,11 +204,18 @@ pub(crate) async fn run_under(
                     };
                     reported(cx, transcript.snapshot(&prompt_id, trees));
                 }
-                for result in results {
-                    record(cx, transcript, Message::Tool(result));
+                for (result, elapsed_ms) in results {
+                    let profile = Profile {
+                        elapsed_ms,
+                        request: None,
+                    };
+                    reported(cx, transcript.measured(Message::Tool(result), profile));
                 }
                 if cancel.is_cancelled() {
                     break 'run Outcome::Aborted;
+                }
+                if shared.budget.blocked() {
+                    break 'run Outcome::BudgetLimit;
                 }
                 if stop {
                     break 'run Outcome::Rejected;
@@ -212,7 +255,10 @@ pub(crate) async fn run_under(
             }
             // Before ending: if a check is configured and this run changed files, run it; a failure
             // is handed back so the model fixes it rather than ending broken (capped, so no loop).
-            let changed = run.before.get().is_some();
+            let changed = run
+                .root()
+                .changed
+                .load(std::sync::atomic::Ordering::Relaxed);
             if let Some(parts) = verify::failure(
                 &cx.app.settings,
                 &cx.app.paths,
@@ -243,6 +289,36 @@ pub(crate) async fn run_under(
     let ended = Ended { outcome, turns };
     (cx.emit)(AgentEvent::RunEnd(ended));
     ended
+}
+
+fn tool_bytes(messages: &[Message]) -> usize {
+    messages
+        .iter()
+        .map(|m| match m {
+            Message::Tool(r) => r.content.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Approximate bytes of one message as the chat request serializes it, without serializing it:
+/// near enough to calibrate the compaction ratio, and cheap on every turn.
+pub(super) fn message_bytes(message: &Message) -> usize {
+    let parts = |parts: &[Part]| -> usize { parts.iter().map(part_bytes).sum() };
+    match message {
+        Message::User { parts: p } => 32 + parts(p),
+        Message::Assistant(a) => 48 + parts(&a.parts) + a.model.len(),
+        Message::Tool(result) => {
+            64 + result.call_id.len() + result.name.len() + result.content.len()
+        }
+    }
+}
+
+fn part_bytes(part: &Part) -> usize {
+    match part {
+        Part::Text { text } | Part::Reasoning { text } | Part::Reminder { text } => 24 + text.len(),
+        Part::ToolCall(call) => 32 + call.id.len() + call.name.len() + call.arguments.len(),
+    }
 }
 
 /// Why the conversation should be summarised before the next request, if it should: the last
@@ -437,8 +513,6 @@ mod tests {
     async fn a_failing_check_continues_the_run_until_the_model_fixes_it() {
         // The model changes a file and stops; the configured check fails until an `ok.flag` exists,
         // so its failure is handed back; the model creates the flag, the check passes, the run ends.
-        // Needs git: the changed-files gate rides on the run's snapshot (shadow), which is off
-        // without a work tree.
         let scripted = vec![
             reply(
                 "",
@@ -453,9 +527,7 @@ mod tests {
             ),
             text("Fixed and done."),
         ];
-        let Some(mut h) = Harness::new(scripted).await.with_git().await else {
-            return; // no git on this machine
-        };
+        let mut h = Harness::new(scripted).await;
         h.app.settings.verify = Some("test -f ok.flag".into());
         let (ended, _, _) = h.run(&shared("auto"), |_, _| {}).await;
         assert_eq!(ended.outcome, Outcome::Done);
@@ -534,9 +606,7 @@ mod tests {
             ),
             text("done now"),
         ];
-        let Some(mut h) = Harness::new(scripted).await.with_git().await else {
-            return; // no git on this machine
-        };
+        let mut h = Harness::new(scripted).await;
         h.app.settings.verify = Some("test -f ok.flag".into());
         let (ended, _, _) = h.run(&shared("auto"), |_, _| {}).await;
         assert_eq!(ended.outcome, Outcome::Done);
@@ -997,6 +1067,151 @@ mod tests {
             transcript.push(Message::Assistant(reply)).unwrap();
         }
         transcript
+    }
+
+    #[tokio::test]
+    async fn budget_warns_and_pauses_then_resets_only_the_task() {
+        let mut h = Harness::new(vec![
+            reply("", &[("c", "read", json!({"path":"a"}))], "tool_calls"),
+            text("ok"),
+        ])
+        .await;
+        h.write("a", "hello");
+        h.app.settings.budget.enabled = true;
+        h.app.settings.budget.max_turns_per_task = 1;
+        let state = shared("auto");
+        let (end, transcript, events) = h.run(&state, |_, _| {}).await;
+        assert_eq!(end.outcome, Outcome::BudgetLimit);
+        assert_eq!(end.turns, 1);
+        assert_eq!(h.requests().len(), 1);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e["type"] == "budget")
+                .map(|e| e["blocked"].as_bool().unwrap())
+                .collect::<Vec<_>>(),
+            [false, true]
+        );
+        let first = transcript.spent_micros();
+        assert!(first > 0);
+        let (end, transcript, _) = h.run_in(transcript, &state, |_, _| {}).await;
+        assert_eq!(end.outcome, Outcome::Done);
+        let totals = state.budget.counts();
+        assert_eq!(totals.session, first + totals.task);
+        assert_eq!(totals.session, transcript.spent_micros());
+    }
+
+    #[tokio::test]
+    async fn budget_refuses_the_whole_batch_and_stop_survives_the_next_prompt() {
+        let calls = [
+            ("a", "write", json!({"path":"one","content":"x"})),
+            ("b", "write", json!({"path":"two","content":"y"})),
+        ];
+        let mut h = Harness::new(vec![reply("", &calls, "tool_calls")]).await;
+        let b = &mut h.app.settings.budget;
+        b.enabled = true;
+        b.max_tool_calls_per_task = 1;
+        b.on_limit = crate::config::settings::OnLimit::Stop;
+        let state = shared("auto");
+        let (end, transcript, _) = h.run(&state, |_, _| {}).await;
+        assert_eq!(end.outcome, Outcome::BudgetLimit);
+        assert_eq!(transcript.messages.iter().filter(|m| matches!(m, Message::Tool(r) if r.is_error && r.refused.as_deref()==Some("budget"))).count(), 2);
+        for name in ["one", "two"] {
+            assert!(!crate::io::fs::exists(&h.app.paths.project.join(name)));
+        }
+        let (end, _, _) = h.run_in(transcript, &state, |_, _| {}).await;
+        assert_eq!(end.outcome, Outcome::BudgetLimit);
+        assert_eq!(h.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn budget_rechecks_spending_before_tools_and_on_reopen_after_undo() {
+        let mut h = Harness::new(vec![reply(
+            "",
+            &[("a", "write", json!({"path":"one","content":"x"}))],
+            "tool_calls",
+        )])
+        .await;
+        h.app.settings.budget.enabled = true;
+        h.app.settings.budget.session_micros = 1;
+        let (end, mut transcript, _) = h.run(&shared("auto"), |_, _| {}).await;
+        assert_eq!(end.outcome, Outcome::BudgetLimit);
+        assert!(!crate::io::fs::exists(&h.app.paths.project.join("one")));
+        transcript.rewind(0).unwrap();
+        let (saved, _) = Transcript::open(transcript.file()).unwrap();
+        let (end, _, _) = h.run_in(saved, &shared("auto"), |_, _| {}).await;
+        assert_eq!(end.outcome, Outcome::BudgetLimit);
+        assert_eq!(h.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn budget_serializes_child_requests_and_counts_them_once() {
+        let task = json!({"description":"look","prompt":"find it","subagent_type":"explore"});
+        let mut h = Harness::answering(
+            vec![
+                reply(
+                    "",
+                    &[("a", "task", task.clone()), ("b", "task", task)],
+                    "tool_calls",
+                ),
+                text("one"),
+                text("two"),
+            ],
+            std::time::Duration::from_millis(10),
+        )
+        .await;
+        h.app.settings.budget.enabled = true;
+        h.app.settings.budget.max_turns_per_task = 3;
+        let state = shared("auto");
+        let (end, transcript, _) = h.run(&state, |_, _| {}).await;
+        assert_eq!(end.outcome, Outcome::BudgetLimit);
+        assert_eq!(h.requests().len(), 3);
+        assert_eq!(h.most_in_flight(), 1);
+        assert_eq!(state.budget.counts().session, transcript.spent_micros());
+        assert_eq!(state.budget.counts().tools, 2);
+    }
+
+    #[tokio::test]
+    async fn budget_counts_automatic_and_failed_manual_summaries() {
+        let mut h = Harness::new(vec![
+            refusal(413, "body_too_large"),
+            text("summary"),
+            text(""),
+        ])
+        .await;
+        h.app.settings.budget.enabled = true;
+        h.app.settings.budget.max_turns_per_task = 2;
+        let state = shared("auto");
+        let (end, transcript, _) = h.run_in(long(&h), &state, |_, _| {}).await;
+        assert_eq!(end.outcome, Outcome::BudgetLimit);
+        assert_eq!(state.budget.counts().turns, 2);
+        assert!(transcript.spent_micros() > 0);
+        assert_eq!(state.budget.counts().task, transcript.spent_micros());
+        let mut conversation = long(&h);
+        let cx = RunCtx {
+            app: &h.app,
+            model: &h.model,
+            effort: None,
+            preset: None,
+            agent: None,
+            system: "sys",
+            tools: &tools::Registry::builtin(None),
+            emit: &|_| {},
+            shadow: &h.shadow,
+        };
+        let state = shared("auto");
+        let end = compact::run(&cx, &mut conversation, &state, None).await;
+        assert_eq!(end.outcome, Outcome::Failed);
+        assert_eq!(end.turns, 1);
+        let spent = state.budget.counts().task;
+        assert!(spent > 0);
+        assert_eq!(
+            Transcript::open(conversation.file())
+                .unwrap()
+                .0
+                .spent_micros(),
+            spent
+        );
     }
 
     fn asked_to_summarise(request: &Value) -> bool {

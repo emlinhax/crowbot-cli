@@ -14,7 +14,8 @@ use crate::agent::kinds;
 use crate::api::account::Me;
 use crate::api::models::Model;
 use crate::config::paths::Paths;
-use crate::models::Catalog;
+use crate::conversation::message::Message;
+use crate::models::{Catalog, routing};
 use crate::text::choices;
 use crate::text::template::fill;
 use crate::{data, effort, io, mode};
@@ -49,6 +50,7 @@ pub struct Preset {
     pub id: String,
     pub path: PathBuf,
     pub description: String,
+    pub routing: String,
     pub rules: Vec<Rule>,
     /// Why the file cannot be used; such a preset is listed, but choosing it is refused.
     pub problem: Option<String>,
@@ -59,6 +61,8 @@ pub struct Preset {
 struct File {
     #[serde(default)]
     description: String,
+    #[serde(default = "routing::manual")]
+    routing: String,
     #[serde(default)]
     rule: Vec<Rule>,
 }
@@ -84,6 +88,11 @@ pub struct When {
     /// `main`, `subagent`, or a kind of subagent (data/agents/).
     #[serde(default)]
     pub agent: Vec<String>,
+    /// Task and profile tier are known only with routing enabled.
+    #[serde(default)]
+    pub task: Vec<String>,
+    #[serde(default)]
+    pub tier: Vec<String>,
     /// The last request sent more tokens than this.
     #[serde(default)]
     pub context_over: Option<u64>,
@@ -133,8 +142,26 @@ impl When {
         mode && agent && context && allowance && balance
     }
 
+    pub(super) fn needs_task(&self) -> bool {
+        !self.task.is_empty() || !self.tier.is_empty()
+    }
+
+    fn matches_task(&self, hint: Option<&routing::Hint>) -> bool {
+        let Some(hint) = hint else {
+            return !self.needs_task();
+        };
+        (self.task.is_empty() || self.task.iter().any(|t| t == hint.task))
+            && (self.tier.is_empty() || self.tier.iter().any(|t| t == hint.tier))
+    }
+
     /// Every id it names is one crowbot knows.
     fn check(&self) -> anyhow::Result<()> {
+        for id in &self.task {
+            routing::check("task", id, routing::tasks())?;
+        }
+        for id in &self.tier {
+            routing::check("tier", id, routing::tiers())?;
+        }
         for id in &self.mode {
             mode::find(id)?;
         }
@@ -184,14 +211,15 @@ fn read(id: String, path: PathBuf) -> Preset {
 /// A preset from what its file held, or why it could not be read.
 fn from_text(id: String, path: PathBuf, text: Result<String, String>) -> Preset {
     let parsed = text.and_then(|text| parse(&text).map_err(|e| format!("{e:#}")));
-    let (description, rules, problem) = match parsed {
-        Ok(file) => (file.description, file.rule, None),
-        Err(problem) => (String::new(), Vec::new(), Some(problem)),
+    let (description, routing, rules, problem) = match parsed {
+        Ok(file) => (file.description, file.routing, file.rule, None),
+        Err(problem) => (String::new(), routing::manual(), Vec::new(), Some(problem)),
     };
     Preset {
         id,
         path,
         description,
+        routing,
         rules,
         problem,
     }
@@ -205,9 +233,10 @@ pub fn parsed(id: &str, text: &str) -> Preset {
 }
 
 /// A preset file's text, checked: the last rule takes every request no other rule takes, and
-/// every mode, agent and effort it names exists.
+/// every id it names apart from the model exists.
 fn parse(text: &str) -> anyhow::Result<File> {
     let file: File = toml::from_str(text)?;
+    routing::check("routing profile", &file.routing, routing::profiles())?;
     let Some((last, before)) = file.rule.split_last() else {
         bail!("{}", TEXT.no_rules);
     };
@@ -232,6 +261,7 @@ fn parse(text: &str) -> anyhow::Result<File> {
 pub struct Routes {
     pub id: String,
     pub path: PathBuf,
+    routing: String,
     /// Never empty, and the last one always holds (`parse`).
     routes: Vec<Route>,
 }
@@ -281,6 +311,7 @@ impl Preset {
         Ok(Routes {
             id: self.id.clone(),
             path: self.path.clone(),
+            routing: self.routing.clone(),
             routes,
         })
     }
@@ -289,19 +320,31 @@ impl Preset {
 impl Routes {
     /// The model and effort of the first rule that holds; effort `None` keeps the session's.
     pub fn pick(&self, signals: &Signals<'_>) -> (&Model, Option<&str>) {
+        self.pick_for(signals, &[], false)
+    }
+
+    /// As `pick`, with the latest user text or a summary request available to task rules.
+    pub fn pick_for(
+        &self,
+        signals: &Signals<'_>,
+        messages: &[Message],
+        compact: bool,
+    ) -> (&Model, Option<&str>) {
+        let hint = routing::hint(&self.routing, messages, signals.agent, compact);
         let route = self
             .routes
             .iter()
-            .find(|r| r.when.holds(signals))
+            .find(|r| r.when.matches_task(hint.as_ref()) && r.when.holds(signals))
             .unwrap_or_else(|| self.last());
         (&route.model, route.effort.as_deref())
     }
 
     /// Whether a rule asks where the account stands, so a run must find out.
     pub fn reads_account(&self) -> bool {
-        self.routes
-            .iter()
-            .any(|r| r.when.allowance_under_pct.is_some() || r.when.balance_under_usd.is_some())
+        self.routes.iter().any(|r| {
+            (!r.when.needs_task() || routing::enabled(&self.routing))
+                && (r.when.allowance_under_pct.is_some() || r.when.balance_under_usd.is_some())
+        })
     }
 
     /// The model of the rule that takes what no other does.
@@ -370,6 +413,10 @@ fn template(id: &str, model: &str) -> String {
             ("modes", &mode::ids().join(", ")),
             ("kinds", &kinds.join(", ")),
             ("efforts", &effort::ids().join(", ")),
+            ("profiles", &routing::profiles().join(", ")),
+            ("tasks", &routing::tasks().join(", ")),
+            ("tiers", &routing::tiers().join(", ")),
+            ("assignments", &routing::assignments()),
         ],
     )
 }
@@ -440,6 +487,80 @@ mod tests {
     }
 
     #[test]
+    fn task_rules_are_opt_in_and_only_pick_explicit_targets() {
+        let (fast, standard, strong, fallback) = (model(0), model(1), model(2), model(3));
+        let rules = format!(
+            r#"
+            [[rule]]
+            when = {{ task = ["compact"], mode = ["auto"] }}
+            model = "{standard}"
+            effort = "low"
+            [[rule]]
+            when = {{ tier = ["fast"] }}
+            model = "{fast}"
+            [[rule]]
+            when = {{ tier = ["standard"] }}
+            model = "{standard}"
+            [[rule]]
+            when = {{ tier = ["strong"] }}
+            model = "{strong}"
+            [[rule]]
+            model = "{fallback}"
+            "#
+        );
+        let s = signals("auto", None);
+        let messages = [Message::user_text("implement a feature")];
+        let old = routes(&rules);
+        assert_eq!(old.pick_for(&s, &messages, false).0.id, fallback);
+        assert_eq!(old.pick_for(&s, &messages, true).0.id, fallback);
+        for (name, target) in [
+            ("manual", &fallback),
+            ("economy", &fast),
+            ("balanced", &standard),
+            ("performance", &strong),
+            ("quality", &strong),
+        ] {
+            let routes = routes(&format!("routing = \"{name}\"\n{rules}"));
+            assert!(!routes.reads_account());
+            assert_eq!(routes.pick(&s).0.id, fallback);
+            let (model, effort) = routes.pick_for(&s, &messages, false);
+            assert_eq!(&model.id, target, "{name}");
+            assert_eq!(effort, None);
+        }
+        let active = routes(&format!("routing = \"balanced\"\n{rules}"));
+        let (model, effort) = active.pick_for(&s, &messages, true);
+        assert_eq!(model.id, standard);
+        assert_eq!(effort, Some("low"));
+        let plan = signals("plan", None);
+        assert_eq!(active.pick_for(&plan, &messages, true).0.id, fast);
+    }
+
+    #[test]
+    fn missing_tier_never_chooses_another_and_disabled_rules_need_no_account() {
+        let (target, fallback) = (model(0), model(1));
+        let rules = format!(
+            r#"
+            [[rule]]
+            when = {{ tier = ["fast"], task = ["explore"], balance_under_usd = 5 }}
+            model = "{target}"
+            [[rule]]
+            model = "{fallback}"
+            "#
+        );
+        assert!(!routes(&rules).reads_account());
+        let s = Signals {
+            account: Some(&Me::default()),
+            ..signals("auto", None)
+        };
+        let messages = [Message::user_text("find the entry point")];
+        let quality = routes(&format!("routing = \"quality\"\n{rules}"));
+        assert_eq!(quality.pick_for(&s, &messages, false).0.id, fallback);
+        let balanced = routes(&format!("routing = \"balanced\"\n{rules}"));
+        assert!(balanced.reads_account());
+        assert_eq!(balanced.pick_for(&s, &messages, false).0.id, target);
+    }
+
+    #[test]
     fn a_kind_matches_only_its_own_subagents_and_main_only_the_session() {
         let when = |agent: &str| When {
             agent: vec![agent.into()],
@@ -498,6 +619,22 @@ mod tests {
         let m = model(0);
         let cases = [
             ("description = \"x\"".to_owned(), "no [[rule]]"),
+            (
+                format!("routing = \"smart\"\n[[rule]]\nmodel = \"{m}\""),
+                "unknown routing profile `smart`",
+            ),
+            (
+                format!(
+                    "[[rule]]\nwhen.task = [\"bogus\"]\nmodel = \"{m}\"\n[[rule]]\nmodel = \"{m}\""
+                ),
+                "rule 1: unknown task `bogus`",
+            ),
+            (
+                format!(
+                    "[[rule]]\nwhen.tier = [\"bogus\"]\nmodel = \"{m}\"\n[[rule]]\nmodel = \"{m}\""
+                ),
+                "rule 1: unknown tier `bogus`",
+            ),
             (
                 format!("[[rule]]\nwhen = {{ mode = [\"plan\"] }}\nmodel = \"{m}\""),
                 "last rule has a `when`",
@@ -563,6 +700,7 @@ mod tests {
         assert_eq!(ids, ["cheap", "new", "new-2"]);
         for p in &listed {
             assert!(p.problem.is_none(), "{:?}", p.problem);
+            assert_eq!(p.routing, "manual");
             assert_eq!(p.resolve(&catalog()).unwrap().fallback().id, m);
         }
         let text = io::fs::read_string(&first).unwrap().unwrap();

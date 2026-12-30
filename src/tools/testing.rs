@@ -13,6 +13,12 @@ pub struct Project {
     pub shared: Shared,
 }
 
+impl Default for Project {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Project {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();

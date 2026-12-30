@@ -1,5 +1,5 @@
-//! kuna's answers kept on disk. kuna loads and analyses the whole binary on every run, so the same
-//! question about the same files is put to it once.
+//! The decompilers' answers kept on disk: both load and analyse the binary on every run, so the
+//! same question about the same files is put to them once.
 
 use std::path::{Path, PathBuf};
 
@@ -7,15 +7,16 @@ use crate::config::paths::Paths;
 use crate::io::fs::{self, Access};
 use crate::text::digest;
 
-/// Where the answer to `argv` is kept. Named for kuna, the binary and a PDB beside it as they are
-/// now (path, size, modified time), so a rebuild of any of them, or a new kuna, asks again.
+/// Where the answer to `argv` is kept. Named for the chosen decompiler, the binary and a PDB beside
+/// it as they are now (path, size, modified time), so a rebuild of any of them, or a new tool, asks
+/// again.
 // CEILING: a PDB found elsewhere (the path the binary names, a symbol server) is not in the name,
 // so a change to it alone is not seen. Upgrade: read the binary's CodeView record for its PDB.
 // CEILING: nothing is ever removed; an answer is a few KB of text. Upgrade: drop old files on put.
-pub fn file(paths: &Paths, kuna: &Path, binary: &Path, argv: &[String]) -> PathBuf {
+pub fn file(paths: &Paths, program: &Path, binary: &Path, argv: &[String]) -> PathBuf {
     let pdb = binary.with_extension("pdb");
     let mut what = String::new();
-    for file in [kuna, binary, &pdb] {
+    for file in [program, binary, &pdb] {
         let (size, modified) = (fs::size(file), fs::modified(file));
         what += &format!("{}\0{size:?}\0{modified:?}\n", file.display());
     }
@@ -25,6 +26,10 @@ pub fn file(paths: &Paths, kuna: &Path, binary: &Path, argv: &[String]) -> PathB
 }
 
 pub fn get(file: &Path) -> Option<String> {
+    // Older versions cached unbounded answers.
+    if fs::size(file)? > crate::config::limits::get().tools.capture_bytes.value as u64 {
+        return None;
+    }
     fs::read_string(file).ok().flatten()
 }
 

@@ -196,9 +196,11 @@ pub struct UndoText {
 #[serde(deny_unknown_fields)]
 pub struct ResumeText {
     pub title: String,
+    pub filter_title: String,
     pub hint: String,
     pub none: String,
     pub saved: String,
+    pub empty: String,
 }
 
 #[derive(Debug, Deserialize)]

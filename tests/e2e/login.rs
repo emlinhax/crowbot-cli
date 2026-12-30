@@ -26,6 +26,17 @@ async fn pairing_saves_a_device_key_that_chat_then_uses() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn pairing_again_reuses_a_still_valid_device_key() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    sandbox.run(&fake.url, &["login"], None).await.success();
+    let again = sandbox.run(&fake.url, &["login"], None).await;
+    let out = again.success().stdout();
+    assert!(out.contains("Logged in with device key …9999"), "{out}");
+    assert_eq!(fake.hits("/api/pair/start"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn pairing_waits_out_a_passing_error_and_stops_at_a_final_one() {
     let fake = Fake::start().await;
     let blip = PairPoll::Error {
@@ -43,6 +54,8 @@ async fn pairing_waits_out_a_passing_error_and_stops_at_a_final_one() {
         status: 401,
         kind: "invalid_api_key",
     }]);
+    // A fresh machine, so the first sandbox's valid device key is not reused.
+    let sandbox = Sandbox::default();
     let run = sandbox.run(&fake.url, &["login"], None).await;
     assert_eq!(run.code(), Some(1));
     assert_eq!(fake.hits("/api/pair/dev1"), 1);

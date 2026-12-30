@@ -1,0 +1,14 @@
+name = "verify"
+summary = "Preview verification settings and suggested project checks without running anything"
+usage = "verify"
+
+[text]
+off = "Verification is off."
+explicit = "Verification uses your configured command: `{command}`."
+auto = "Automatic verification will use `{command}` after changes."
+blocked = "Automatic verification is blocked: this folder is not trusted."
+unmatched = "Automatic verification has no matching check for this folder."
+none = "No known project markers found at the project root."
+suggestions = "Suggested checks (auto selects the first):"
+profile = "- {name}: `{command}`"
+hint = 'Preview only; nothing ran. To opt in, set `verify = "auto"` at the top of `.crowbot/config.toml` and accept the folder trust prompt in a new interactive session. Review the project first: checks can run project code.'

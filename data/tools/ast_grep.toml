@@ -1,0 +1,9 @@
+# What ast_grep tells the model; {placeholders} are filled in.
+no_ast_grep = "ast-grep is not on PATH. Install it from https://ast-grep.github.io, then retry, or use grep in the meantime."
+empty_pattern = "`pattern` cannot be empty."
+failed = "ast-grep failed: {error}"
+bad_output = "ast-grep's output could not be read: {error}"
+none = "No ast-grep matches."
+stopped = "[Stopped at {max} matches; narrow the pattern.]"
+partial = "[Partial ast-grep output: captured {kept} of {total} bytes. Only complete records can be shown; narrow the pattern or path.]"
+item = "{file}:{line}:{column}: {text}"

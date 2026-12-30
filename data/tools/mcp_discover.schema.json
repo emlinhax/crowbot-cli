@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "properties": {
+    "query": { "type": "string", "description": "Space-separated words or an exact server__tool name" },
+    "offset": { "type": "integer", "minimum": 0, "description": "Skip this many matches; default 0" }
+  },
+  "additionalProperties": false
+}

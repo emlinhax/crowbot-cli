@@ -1,42 +1,61 @@
-# How code is written here
+# crowbot
 
-Read this before changing anything. Every codebase starts out hard-wired to its first case: two of something, a fixed pair of names, a check that demands exactly what existed on day one. Opening it up to the third case then costs a day of edits across every layer. Build so that the next case is an addition, not a rewrite.
+crowbot is a Rust terminal coding agent for [crowbot.sh](https://crowbot.sh). One binary serves
+interactive sessions and headless `-p` / `--json` runs, with subagents and MCP support.
 
-**Data, not code.** Numbers, shapes, catalogs, prompts and lookup tables live in data files (TOML, JSON, Markdown) and are read by generic code. A new system's configuration is a new data file with its values, not constants inside a function.
+## Build, run and test
 
-**Many solutions, one shape.** Where several implementations answer one need, they are same-shaped files in one folder behind one interface, swapped by name: providers that each expose the same entry point, backends with identical signatures, plugins registered in one index. Adding one is adding a file; nothing else learns its name.
+Rust 1.98.1 is pinned in `rust-toolchain.toml`. Building BoringSSL needs CMake and libclang
+(set `LIBCLANG_PATH` to LLVM's `bin` if needed), plus NASM on Windows. Run GNU make from Git
+Bash on Windows, or use the Cargo equivalents below from the project root.
 
-**Every file contains itself.** One concern per file, named for it. Nothing "and also this" tucked into an unrelated file; a thing goes where its concern lives. A file that starts collecting unrelated helpers gets split.
+| Task | Make | Cargo |
+|---|---|---|
+| Run locally | — | `cargo run --locked` (TUI) or `cargo run --locked -- doctor` (diagnostics) |
+| Release binary | `make build` | `cargo build --locked --release --bin crowbot` |
+| Lint | `make lint` | `cargo fmt -- --check` then `cargo clippy --locked --all-targets -- -D warnings` |
+| Library tests | `make test` | `cargo test --locked --lib` |
+| Integration tests | `make e2e` | `cargo test --locked --test e2e --test battery` |
+| Offline benchmarks | `make benchmark` | `cargo run --locked --offline --release --bin crowbot -- benchmark` |
 
-**Write it once.** Code needed twice is one shared implementation with a mode or a parameter, never a copy. Globals and settings live in one place and are read from there, never redeclared where they are used.
+- The TUI needs both stdin and stdout attached to a terminal. `cargo run --locked -- -p "explain this repo"`
+  sends a live prompt. With `-p` or `--json`, even a command name like `doctor` becomes prompt text.
+- Work on `main`, not feature branches. `prod` deploys; merge only with explicit approval.
+- Verify large changes in steps. Run `make lint test` before pushing. `make check` also runs e2e;
+  run e2e locally only once per batch for critical changes (auth, billing, APIs or user flows).
+- **`make smoke` and `make battery` spend real money** using `CROWBOT_SMOKE_KEY`. Get approval
+  first. `make battery-setup` clones and runs third-party code from the `bench/` corpus.
 
-**Wrap the outside world.** Network, files, processes, the terminal and the clock go through one module each, so a change of transport, a retry or a cache is one edit. No inline HTTP calls, file reads or shell-outs in feature code; a request made in two places is one function.
+## Where to change things
 
-**Shapes that extend.** Anything that can have more than one is a list, iterated by index or id, even while it has one or two today. A record names every party it concerns, never "the other one". A limit is data with a stated reason, checked in one place, not implied by a loop bound or a fixed-size table. A file format carries lists and optional fields, so a new field is an addition and old files still load.
+- `src/main.rs` calls `crowbot::cli::run()`; `src/lib.rs` exposes the modules. `src/frontend/`
+  splits `print.rs` and `tui/`. Both use `src/agent/` for the loop, tool batches and compaction.
+  `context.rs` masks older results only for requests. Route model calls through `RunCtx::request`
+  so `src/live/budget.rs` counts subagents and compaction once, including across undo.
+- `src/api/` handles streaming and retries. `src/mcp/` handles servers; `src/tools/mcp/` exposes
+  their tools, resources and prompts. `src/session/` stores JSONL; `src/snapshot/` restores files.
+- Start with `data/` for prompts, UI text, modes and catalogs. `src/data.rs` embeds them at build
+  time. Use `#[serde(deny_unknown_fields)]` for config structs. Add limits with a `reason` in
+  `data/limits.toml` and a matching field in `src/config/limits.rs`.
+- Register tools in `Registry::with_shell` (`src/tools/mod.rs`) and commands in `COMMANDS`
+  (`src/commands/mod.rs`). Put specs in `data/tools/` or `data/commands/`. Check `data/agents/`,
+  `data/modes/` and `data/tool_cards.toml` when renaming tools. `Registry::configured` restricts
+  isolated runs to `data/isolation.toml`; never fall back to host execution when isolation fails.
+- `hidden_tools` only filters schemas. Declare permissions in `Tool::check`; `src/agent/batch.rs`
+  applies the gate. Permission rules append, last match wins. Untrusted project config may set
+  only `model`, `effort` and deny rules. Saved model/effort preferences override config, not flags.
 
-**Still lazy.** None of this is a licence to build what nobody asked for: no abstraction with one implementation, no config for a value that never changes, no modules for later. Generalise the shape and the placement, not the behaviour. When a shortcut has a ceiling, leave a comment tagged `CEILING:` naming the ceiling and the upgrade path. That is the one tag this project uses; `grep -rn CEILING:` lists every known shortcut.
+## Guardrails
 
-**Comments say why, and say it briefly.** Code says what it does; names and structure carry that. A comment is for the reason a reader couldn't infer from the code (a constraint, a trade-off, a ceiling) and it is a line or two, not a paragraph. No banners, no restating the line beneath, no narrating obvious steps, no commented-out code. A block that needs a long comment to be understood needs to be rewritten instead.
-
-**Work in verified steps.** Big work is a phased plan with sub-steps, each run against the test suite (and the benchmark, when behaviour must not move) before the next. Golden outputs are regenerated only for a deliberate change, with the proof stated in the commit.
-
-**e2e runs in CI.** `make lint` and `make test` before every push. The e2e suite runs on every
-push to `main` and again in the deploy, so run it locally only for a critical change, one that
-could break a feature (a flow, billing, auth, an API), and then once per batch, never repeatedly.
-
-**Work on `main`.** Commit straight to it; no feature branches. The only other branch is `prod`,
-which is the deploy trigger and is merged into only on an explicit go. A branch that is not one of
-those two is a leftover.
-
-The rest: `README.md` for the layout, the commands and the checks; `NEXT_PLAN.md` for the phases and what each one learned.
-
-## Project notes
-
-- e2e here means the real `crowbot` binary driven against an in-process fake crowbot server
-  (`tests/e2e/`), never the live API. `make smoke` and `make battery` are the only things that
-  spend real money.
-- Only `src/io/` touches the network, filesystem, processes, terminal or clock; `clippy.toml` bans
-  the raw calls elsewhere.
-- `reference/` (gitignored: local only, absent from a fresh clone) holds the opencode and pi clones
-  plus crowbot's docs. It is read-only:
-  port designs from it, never code paths into it.
+- Route files, processes, HTTP, terminal, clipboard, clock and environment through `src/io/`.
+  `clippy.toml` bans direct calls elsewhere in product code. Re-sync vendored `crates/cffetch/`
+  from upstream rather than editing it. Treat local `reference/` as read-only.
+- Keep one concern per file. Share implementations, use lists and optional fields for extensible
+  formats, and avoid speculative abstractions. Comments explain why; tag known limits and their
+  upgrade paths with `CEILING:`.
+- `autotests = false`: new test targets need `[[test]]` in `Cargo.toml`. Filter library tests with
+  `cargo test --locked --lib <filter>`. `tests/e2e/` drives the real binary against a fake API;
+  use `tests/e2e/pty/` for TUI flows. Reuse `tests/common/` for headless runs: an inherited
+  stdin pipe can block forever, so use null stdin unless testing piped input.
+- Keep source and data LF. Preserve `tests/golden/**` and `tests/fixtures/projects/crackme/vault*`
+  byte-for-byte. Run `make golden` only for intentional output changes; review the diff.

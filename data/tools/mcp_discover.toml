@@ -1,0 +1,4 @@
+loaded = "Loaded for your next request: {names}."
+more = "For more matches repeat with offset {offset}."
+empty = "No MCP matches at this offset. Try fewer words or start at offset 0."
+unavailable = "MCP discovery is no longer available. Use the current tool list."

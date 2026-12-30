@@ -318,6 +318,9 @@ mod tests {
 
     use super::*;
 
+    #[path = "../../../../tests/common/fake_mobiquo.rs"]
+    mod fake_mobiquo;
+
     /// A fake mobiquo endpoint: it records the last call's method, cookie and body, and answers from
     /// the method name. One Set-Cookie on login lets the cookie-replay path be checked.
     #[derive(Default)]
@@ -415,14 +418,7 @@ mod tests {
                         )
                     }
                 }
-                "login" => format!(
-                    "<methodResponse><params><param><value><struct>\
-                       <member><name>result</name><value><boolean>1</boolean></value></member>\
-                       <member><name>user_id</name><value><string>5</string></value></member>\
-                       <member><name>username</name><value><base64>{}</base64></value>\
-                     </struct></value></param></params></methodResponse>",
-                    b64("crow"),
-                ),
+                "login" => fake_mobiquo::login_response(Some("crow")),
                 _ => unreachable!("fake got {method}"),
             };
             Response::builder()

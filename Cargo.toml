@@ -22,9 +22,12 @@ autotests = false
 anyhow = "1.0.104"
 arboard = { version = "3.6.1", default-features = false }
 base64 = "0.23.1"
-# The web (webfetch, forums): browser TLS (wreq/BoringSSL), challenge detection. The API stays on
+# The web (obscura's fallback, forums): browser TLS (wreq/BoringSSL), challenge detection. The API stays on
 # reqwest.
 cffetch = { path = "crates/cffetch" }
+# Stream response bodies below cffetch's buffering API, reusing its profiles and detectors.
+wreq = { version = "0.16.1", features = ["cookies", "stream"] }
+wreq-util = { version = "0.2.0", features = ["emulation"] }
 clap = { version = "4.6.7", features = ["derive"] }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
 dirs = "7.0.0"
@@ -46,6 +49,7 @@ serde_json = "1.0.151"
 sha2 = "0.11.0"
 similar = "3.2.0"
 syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "parsing", "regex-fancy"] }
+tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "signal", "process"] }
 tokio-util = { version = "0.7.19", features = ["codec"] }
@@ -60,7 +64,6 @@ insta = "1.48.0"
 # Signs stand-in releases for the updater's tests.
 minisign = "0.10.0"
 portable-pty = "0.9.0"
-tempfile = "3.27.0"
 tokio = { version = "1.53.1", features = ["net"] }
 vt100 = "0.16.2"
 

@@ -72,6 +72,11 @@ impl Spill {
         Some(spill)
     }
 
+    /// Appends output to the spill, up to its cap; a background job writes through this.
+    pub fn feed(&mut self, bytes: &[u8]) {
+        self.write(bytes);
+    }
+
     fn write(&mut self, bytes: &[u8]) {
         if self.stopped {
             return;

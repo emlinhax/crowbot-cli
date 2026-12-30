@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::data;
 use crate::models::preset::{Preset, Rule, When};
-use crate::models::table;
+use crate::models::{routing, table};
 use crate::text::styled::{Line, Style};
 use crate::text::template::fill;
 use crate::text::units;
@@ -60,6 +60,17 @@ pub fn row(preset: &Preset, current: &str) -> Vec<Line> {
     };
     let about = match &preset.problem {
         Some(problem) => Line::styled(problem, Style::fg("warn")),
+        None if routing::enabled(&preset.routing) => Line::plain(fill(
+            &routing::labels().routing,
+            &[
+                ("description", &preset.description),
+                ("profile", &preset.routing),
+            ],
+        )),
+        None if preset.rules.iter().any(|r| r.when.needs_task()) => Line::plain(fill(
+            &routing::labels().disabled,
+            &[("description", &preset.description)],
+        )),
         None => Line::plain(&preset.description),
     };
     vec![mark, Line::plain(&preset.id), about]
@@ -105,6 +116,12 @@ fn when(when: &When, alone: bool) -> String {
     }
     if !when.agent.is_empty() {
         parts.push(fill(&TEXT.agent, &[("ids", &ids(&when.agent))]));
+    }
+    if !when.task.is_empty() {
+        parts.push(fill(&routing::labels().task, &[("ids", &ids(&when.task))]));
+    }
+    if !when.tier.is_empty() {
+        parts.push(fill(&routing::labels().tier, &[("ids", &ids(&when.tier))]));
     }
     if let Some(tokens) = when.context_over {
         let tokens = units::tokens(tokens);
@@ -176,6 +193,25 @@ mod tests {
         );
         let alone = preset::parsed("one", "[[rule]]\nmodel = \"c\"");
         assert_eq!(text(&rule_rows(&alone)[0])[1], "  always");
+    }
+
+    #[test]
+    fn routing_rules_show_the_conditions_and_whether_they_are_enabled() {
+        let rules = r#"
+            [[rule]]
+            when = { task = ["compact", "explore"], tier = ["fast"] }
+            model = "a"
+            [[rule]]
+            model = "b"
+        "#;
+        let off = preset::parsed("off", rules);
+        assert!(row(&off, "")[2].text().contains("disabled"));
+        let on = preset::parsed("on", &format!("routing = \"balanced\"\n{rules}"));
+        assert!(row(&on, "")[2].text().contains("routing: balanced"));
+        assert_eq!(
+            rule_rows(&on)[0][1].text(),
+            "  task compact or explore, tier fast"
+        );
     }
 
     #[test]

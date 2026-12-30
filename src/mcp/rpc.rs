@@ -3,7 +3,7 @@
 //! program's stdin and stdout) is not this file's concern.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,7 +14,9 @@ use crate::io::clock;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
-    /// The server stopped answering: why, as best known.
+    /// Nothing entered the transport queue; even a write can still be sent once.
+    Unsent(String),
+    /// Queued, possibly executed, but the connection closed before an answer.
     Closed(String),
     TimedOut,
     /// The server answered with an error.
@@ -29,6 +31,8 @@ pub struct Rpc {
     next: AtomicU64,
     /// Why the server stopped, once it has.
     closed: Arc<Mutex<Option<String>>>,
+    /// The server said its tool list changed and it has not been listed again yet.
+    changed: Arc<AtomicBool>,
 }
 
 impl Rpc {
@@ -40,11 +44,13 @@ impl Rpc {
     ) -> Self {
         let waiting = Waiting::default();
         let closed = Arc::new(Mutex::new(None));
+        let changed = Arc::new(AtomicBool::new(false));
         tokio::spawn(dispatch(
             incoming,
             outgoing.clone(),
             waiting.clone(),
             closed.clone(),
+            changed.clone(),
             gone,
         ));
         Self {
@@ -52,15 +58,26 @@ impl Rpc {
             waiting,
             next: AtomicU64::new(1),
             closed,
+            changed,
         }
+    }
+
+    /// Whether the server sent `notifications/tools/list_changed` since the last check.
+    pub fn take_tools_changed(&self) -> bool {
+        self.changed.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn retry_refresh(&self) {
+        self.changed.store(true, Ordering::Relaxed);
     }
 
     /// Why the server stopped, if it has.
     pub fn closed(&self) -> Option<String> {
-        self.closed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        lock(&self.closed).clone().or_else(|| {
+            self.outgoing
+                .is_closed()
+                .then(|| super::protocol::DATA.text.closed.clone())
+        })
     }
 
     /// Asks `method` and waits up to `limit` for the answer; given up on before it comes (past
@@ -71,12 +88,22 @@ impl Rpc {
         params: Value,
         limit: Duration,
     ) -> Result<Value, Error> {
-        if let Some(why) = self.closed() {
-            return Err(Error::Closed(why));
-        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let line =
+            json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string();
         let (tx, rx) = oneshot::channel();
-        lock(&self.waiting).insert(id, tx);
+        {
+            // Dispatch marks the link closed before draining waiters. Never enqueue after that drain.
+            let closed = lock(&self.closed);
+            if let Some(why) = closed.as_ref() {
+                return Err(Error::Unsent(why.clone()));
+            }
+            lock(&self.waiting).insert(id, tx);
+            if self.outgoing.send(line).is_err() {
+                lock(&self.waiting).remove(&id);
+                return Err(Error::Unsent(super::protocol::DATA.text.closed.clone()));
+            }
+        }
         // Whatever ends the wait (an answer, a timeout, the caller giving up) forgets the id.
         let _forget = Forget {
             rpc: self,
@@ -84,10 +111,6 @@ impl Rpc {
             // The protocol has `initialize` run to the end.
             cancel: method != "initialize",
         };
-        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        if self.outgoing.send(line.to_string()).is_err() {
-            return Err(Error::Closed(self.closed().unwrap_or_default()));
-        }
         match clock::timeout(limit, rx).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(_)) => Err(Error::Closed(self.closed().unwrap_or_default())),
@@ -128,6 +151,7 @@ async fn dispatch(
     outgoing: mpsc::UnboundedSender<String>,
     waiting: Waiting,
     closed: Arc<Mutex<Option<String>>>,
+    changed: Arc<AtomicBool>,
     gone: String,
 ) {
     let why = loop {
@@ -150,9 +174,11 @@ async fn dispatch(
                 };
                 let _ = outgoing.send(answer.to_string());
             }
-            // CEILING: notifications are ignored, `notifications/tools/list_changed` among them:
-            // a server's tools are the ones it listed at the start. Upgrade: list them again and
-            // offer the new list from the next run on.
+            // Notifications are otherwise ignored; a changed tool list is listed again by the
+            // caller before its next call.
+            (Some("notifications/tools/list_changed"), None) => {
+                changed.store(true, Ordering::Relaxed);
+            }
             (Some(_), None) => {}
             (None, Some(id)) => {
                 let Some(id) = id.as_u64() else { continue };
@@ -236,6 +262,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_tools_list_changed_notification_is_remembered_until_taken() {
+        let (rpc, _out, answers) = pair();
+        assert!(!rpc.take_tools_changed());
+        answers
+            .send(Ok(
+                json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}).to_string(),
+            ))
+            .unwrap();
+        tokio::task::yield_now().await;
+        assert!(rpc.take_tools_changed());
+        assert!(!rpc.take_tools_changed());
+    }
+
+    #[tokio::test]
     async fn a_server_that_stops_fails_what_waits_and_what_comes_after() {
         let (rpc, mut out, answers) = pair();
         let rpc = Arc::new(rpc);
@@ -252,7 +292,18 @@ mod tests {
             Err(Error::Closed("it exited".into()))
         );
         let later = rpc.request("y", json!({}), Duration::from_secs(5)).await;
-        assert_eq!(later, Err(Error::Closed("it exited".into())));
+        assert_eq!(later, Err(Error::Unsent("it exited".into())));
+        assert!(out.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_closed_writer_does_not_leave_a_pending_call() {
+        let (rpc, out, _answers) = pair();
+        drop(out);
+        let result = rpc.request("x", json!({}), Duration::from_secs(5)).await;
+        assert!(matches!(result, Err(Error::Unsent(_))));
+        assert!(rpc.closed().is_some());
+        assert!(lock(&rpc.waiting).is_empty());
     }
 
     #[tokio::test]

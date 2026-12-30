@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "Case-insensitive literal substring of a declaration name. Omit for an overview."
+    },
+    "path": {
+      "type": "string",
+      "description": "File or directory to index; defaults to the working directory."
+    }
+  },
+  "additionalProperties": false
+}

@@ -689,6 +689,8 @@ dependencies = [
  "url",
  "vt100",
  "windows-sys 0.61.2",
+ "wreq",
+ "wreq-util",
 ]
 
 [[package]]
@@ -3748,8 +3750,10 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "socket2",
+ "sync_wrapper",
  "tokio",
  "tokio-btls",
+ "tokio-util",
  "tower",
  "url",
  "webpki-root-certs",

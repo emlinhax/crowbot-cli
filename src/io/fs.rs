@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 /// Who may read a written file.
@@ -16,6 +16,40 @@ pub fn read_string(path: &Path) -> io::Result<Option<String>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+/// Read a bounded tail even when a background writer keeps appending.
+pub fn read_tail(path: &Path, bytes: usize) -> io::Result<(Vec<u8>, bool)> {
+    use std::io::{Seek, SeekFrom};
+    if !std::fs::symlink_metadata(path)?.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut file = std::fs::File::open(path)?;
+    let start = file.metadata()?.len().saturating_sub(bytes as u64);
+    file.seek(SeekFrom::Start(start))?;
+    let mut tail = Vec::new();
+    file.take(bytes as u64).read_to_end(&mut tail)?;
+    Ok((tail, start > 0))
+}
+
+pub fn first_line(path: &Path) -> io::Result<Option<String>> {
+    let reader = io::BufReader::new(std::fs::File::open(path)?);
+    reader.lines().next().transpose()
+}
+
+/// Read exactly the saved byte count without allocating from an untrusted length or
+/// requiring a later append to be complete UTF-8.
+pub fn read_prefix(path: &Path, bytes: usize) -> io::Result<String> {
+    let file = std::fs::File::open(path)?;
+    let len = bytes as u64;
+    if file.metadata()?.len() < len {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    let mut text = String::new();
+    if file.take(len).read_to_string(&mut text)? != bytes {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(text)
 }
 
 pub fn exists(path: &Path) -> bool {
@@ -167,6 +201,12 @@ pub fn kind(path: &Path) -> io::Result<Kind> {
     }
 }
 
+/// A regular file's size and timestamp in one lookup, without following symlinks.
+pub fn file_stats(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    meta.is_file().then(|| (meta.len(), meta.modified().ok()))
+}
+
 /// Last modification time, or `None` if the file is gone.
 pub fn modified(path: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
@@ -289,6 +329,24 @@ fn open_new(path: &Path, access: Access) -> io::Result<std::fs::File> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn log_tails_only_read_regular_files_and_report_omitted_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log");
+        assert!(read_tail(dir.path(), 3).is_err());
+        std::fs::write(&path, b"").unwrap();
+        assert_eq!(read_tail(&path, 3).unwrap(), (vec![], false));
+        std::fs::write(&path, b"abcdef").unwrap();
+        assert_eq!(read_tail(&path, 3).unwrap(), (b"def".to_vec(), true));
+        assert_eq!(read_tail(&path, 6).unwrap(), (b"abcdef".to_vec(), false));
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(read_tail(&link, 3).is_err());
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_path_that_cannot_be_looked_at_is_not_called_missing() {
@@ -324,6 +382,23 @@ mod tests {
             .map(|e| e.is_dir)
             .collect();
         assert_eq!(dirs, [true, true]);
+    }
+
+    #[test]
+    fn prefix_and_header_ignore_an_incomplete_append() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log");
+        write_atomic(&path, b"header\nabc\xc3", Access::Private).unwrap();
+        assert_eq!(first_line(&path).unwrap().as_deref(), Some("header"));
+        assert_eq!(read_prefix(&path, 10).unwrap(), "header\nabc");
+        assert_eq!(
+            read_prefix(&path, 11).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            read_prefix(&path, usize::MAX).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
     }
 
     #[test]

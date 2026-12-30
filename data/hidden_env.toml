@@ -1,3 +1,2 @@
-# Variables no program crowbot starts may inherit, the model's commands and MCP servers alike:
-# none of them may read crowbot's own key out of the environment.
-names = ["CROWBOT_API_KEY"]
+# Never inherited by subprocesses. Explicit assignments (e.g. an MCP server's env) still win.
+names = ["CROWBOT_API_KEY", "CROWBOT_SMOKE_KEY", "GITHUB_TOKEN", "GH_TOKEN"]

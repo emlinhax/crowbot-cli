@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": ["list", "output", "kill"],
+      "description": "What to do with background jobs"
+    },
+    "id": { "type": "integer", "description": "The job id bash returned; needed for output and kill" }
+  },
+  "required": ["action"]
+}

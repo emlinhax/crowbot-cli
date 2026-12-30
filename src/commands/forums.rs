@@ -56,7 +56,12 @@ impl Command for Forums {
                 ["add"] => add_hint(cx),
                 ["add", rest @ ..] => add(cx, &rest.join(" ")).await?,
                 ["login", key] if session => {
-                    let forum = account::find_or_add(&cx.app.fetch, &cx.app.paths, key).await?;
+                    let forum = account::find_or_add(
+                        cx.app.fetch().map_err(anyhow::Error::msg)?,
+                        &cx.app.paths,
+                        key,
+                    )
+                    .await?;
                     let login = Some(forum.base_url);
                     return Ok(Effect::Forums { login }.into());
                 }
@@ -124,7 +129,12 @@ fn add_hint(cx: &Ctx<'_>) -> String {
 }
 
 async fn add(cx: &Ctx<'_>, query: &str) -> anyhow::Result<String> {
-    let forum = account::add(&cx.app.fetch, &cx.app.paths, query).await?;
+    let forum = account::add(
+        cx.app.fetch().map_err(anyhow::Error::msg)?,
+        &cx.app.paths,
+        query,
+    )
+    .await?;
     Ok(added(cx.scope, &forum))
 }
 
@@ -147,7 +157,12 @@ async fn login(cx: &Ctx<'_>, key: &str) -> anyhow::Result<String> {
     if !term::stdin_is_terminal() {
         anyhow::bail!(TEXT.needs_terminal.clone());
     }
-    let forum = account::find_or_add(&cx.app.fetch, &cx.app.paths, key).await?;
+    let forum = account::find_or_add(
+        cx.app.fetch().map_err(anyhow::Error::msg)?,
+        &cx.app.paths,
+        key,
+    )
+    .await?;
     term::out(&fill(&TEXT.username_prompt, &[("name", &forum.name)]));
     let user = term::read_line()?.unwrap_or_default();
     if user.trim().is_empty() {
@@ -157,8 +172,14 @@ async fn login(cx: &Ctx<'_>, key: &str) -> anyhow::Result<String> {
         Some(password) if !password.is_empty() => password,
         _ => return Ok(TEXT.cancelled.clone()),
     };
-    let user =
-        account::sign_in(&cx.app.fetch, &cx.app.paths, &forum, user.trim(), &password).await?;
+    let user = account::sign_in(
+        cx.app.fetch().map_err(anyhow::Error::msg)?,
+        &cx.app.paths,
+        &forum,
+        user.trim(),
+        &password,
+    )
+    .await?;
     Ok(logged_in(&forum, &user))
 }
 
@@ -186,7 +207,13 @@ async fn search(cx: &Ctx<'_>, key: &str, query: &str) -> anyhow::Result<String> 
     let Some(forum) = store::get(&cx.app.paths, key)? else {
         return Ok(not_found(cx, key));
     };
-    let list = mobiquo::search(&cx.app.fetch, &forum, query, 1).await?;
+    let list = mobiquo::search(
+        cx.app.fetch().map_err(anyhow::Error::msg)?,
+        &forum,
+        query,
+        1,
+    )
+    .await?;
     if list.topics.is_empty() {
         return Ok(TEXT.no_results.clone());
     }

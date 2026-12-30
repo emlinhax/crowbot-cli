@@ -49,6 +49,24 @@ impl Server {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The isolation e2e test copies this test-only binary as a recording Docker stand-in.
+    if args.first().is_some_and(|a| a == "--config") {
+        assert!(args.iter().any(|a| a == "--network=none"));
+        assert!(args.iter().any(|a| a == "--pull=never"));
+        assert!(
+            args.iter()
+                .any(|a| a.ends_with("dst=/input,readonly,bind-recursive=disabled"))
+        );
+        assert_eq!(args.last().unwrap(), "echo wrong > host-file");
+        assert!(std::env::var_os("CROWBOT_API_KEY").is_none());
+        assert!(!std::path::Path::new("input/.env").exists());
+        assert_eq!(
+            std::fs::read_to_string("input/visible.txt").unwrap(),
+            "fixture"
+        );
+        print!("staged-only");
+        return;
+    }
     let flag = |name: &str| {
         args.iter()
             .position(|a| a == name)
@@ -59,7 +77,13 @@ fn main() {
         eprintln!("fake-mcp: told to fail at start");
         std::process::exit(1);
     }
-    let mut log = flag("--log").map(|path| File::create(path).expect("the log can be written"));
+    let mut log = flag("--log").map(|path| {
+        File::options()
+            .create(true)
+            .append(true)
+            .open(path)
+            .expect("the log can be written")
+    });
     let mut server = match flag("--server") {
         Some(file) => Server::Sim(Box::new(sim::Server::load(
             &PathBuf::from(file),

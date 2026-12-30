@@ -113,9 +113,11 @@ preset_written = "Wrote {path}: edit it, then pick it in /models."
 # `/resume` inside a session: this project's earlier sessions.
 [resume]
 title = "Sessions"
-hint = "↑↓ move · → or enter go on with it · esc close"
+filter_title = "Sessions · filter: {filter}"
+hint = "type to filter · ↑↓ move · → or enter go on with it · esc close"
 none = "No earlier session in this project to go on with."
 saved = "The last conversation is saved in {path}."
+empty = "No session matches {filter}."
 
 # A `task` card while its subagent works: `{call}` is the subagent's latest call.
 [task]

@@ -1,0 +1,52 @@
+name = "doctor"
+summary = "Check paths, config, auth, shell, local tools, MCP and update state"
+usage = "doctor"
+
+# Optional local programs doctor looks for on PATH.
+probe = ["zword", "kuna", "obscura", "ast-grep", "rg", "git"]
+
+# What doctor reports; {placeholders} are filled in.
+[text]
+body = """crowbot doctor — {version} ({os} {arch})
+
+- Paths: home `{home}`, project `{project}`
+- Config: user `{user}` ({user_state}); project `{project_config}` ({project_state})
+- Auth: {auth}
+- Mode: {mode}
+- Rules: {rules}
+- Shell: {shell}
+- Git: {git}
+- Tools: {tools}
+- MCP: {mcp}
+- Updates: {updates}"""
+user_present = "present"
+user_absent = "not found"
+project_same = "same file as user config"
+project_trusted = "present, folder trusted"
+project_untrusted = "present, folder not trusted (only safe settings apply)"
+project_absent = "not found"
+project_trust_error = "present, trust state unreadable: {error}"
+auth_error = "unreadable: {error}"
+rules = "{n} permission rules"
+shell_found = "{name} ({path})"
+shell_missing = "none found: {note}"
+git_repo = "{path} (repository)"
+git_no_repo = "{path} (not a repository)"
+git_missing = "not found"
+tool_found = "{name}"
+tool_missing = "{name} (missing)"
+tools_join = ", "
+mcp_none = "no servers in config.toml"
+mcp_cli = "{name} ({state})"
+mcp_enabled = "enabled"
+mcp_off = "off"
+mcp_session = "{name} ({state})"
+mcp_running = "{n} tools"
+mcp_failed = "not running: {why}"
+mcp_stopped_state = "stopped"
+mcp_join = "; "
+updates_on = "auto-update on"
+updates_off = "auto-update off"
+updates_checked = "{base}; last checked {at}"
+updates_error = "{base}; last error: {error}"
+updates_never = "{base}; not checked yet"

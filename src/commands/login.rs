@@ -63,6 +63,9 @@ impl Command for Login {
 }
 
 async fn pair_here(app: &App) -> anyhow::Result<String> {
+    if let Some(done) = auth::reusable(&app.api, &app.paths).await {
+        return Ok(logged_in(&done));
+    }
     let started = pair::start(&app.api).await?;
     let url = pair::page();
     let code = started.user_code.as_str();

@@ -1,0 +1,10 @@
+name = "review"
+summary = "Summarise recorded file operations on the saved branch (CLI: latest session)"
+usage = "review"
+
+[text]
+empty = "No successful edit, write or fs calls recorded on this branch."
+body = '''Recorded file operations, not working-tree status:
+
+{changes}'''
+row = "- `{tool}`: {result}"
