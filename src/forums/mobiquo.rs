@@ -305,6 +305,10 @@ fn posted(value: &Value) -> Posted {
 }
 
 #[cfg(test)]
+#[path = "../../tests/common/fake_mobiquo.rs"]
+mod fake_mobiquo;
+
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
     use std::sync::Mutex;
@@ -317,9 +321,6 @@ mod tests {
     use axum::routing::post;
 
     use super::*;
-
-    #[path = "../../../../tests/common/fake_mobiquo.rs"]
-    mod fake_mobiquo;
 
     /// A fake mobiquo endpoint: it records the last call's method, cookie and body, and answers from
     /// the method name. One Set-Cookie on login lets the cookie-replay path be checked.
