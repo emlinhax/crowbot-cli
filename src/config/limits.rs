@@ -170,6 +170,7 @@ pub struct CompactionLimits {
 pub struct ProcLimits {
     pub capture_bytes: Limit<u64>,
     pub output_chunks: Limit<usize>,
+    pub clipboard_ms: Limit<u64>,
 }
 
 #[derive(Debug, Deserialize)]

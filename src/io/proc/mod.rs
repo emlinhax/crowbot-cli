@@ -7,12 +7,14 @@ pub mod child;
 mod command;
 mod editor;
 mod exec;
+mod feed;
 mod group;
 mod tree;
 
 use command::command;
 pub use editor::edit;
 pub use exec::{Captured, Program, exec};
+pub use feed::feed;
 pub use tree::{Ended, ShellCommand, run};
 
 /// Opens `url` in the default browser, unless `CROWBOT_NO_BROWSER` is set (tests, headless
