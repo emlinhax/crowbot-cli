@@ -1239,3 +1239,17 @@ session file written before this one loads as it did.
 - The caps needed the count the bottom bar kept for itself. The meter keeps the one count now, and
   it includes a summary that failed after it was paid for.
 - Open: a reply's cost is known when it has arrived, so replies under way go past a cap.
+
+## M28 — What was built, against the real thing (planned 2026-12-31)
+M23 to M27 were tested against stand-ins, whose answers are ours. Here the real programs, servers
+and models answer. What is worth asking again is `make live`, never in CI; each fault found is a
+fix with its own test.
+- [ ] 28.1 zword: every command on binaries whose source is known, and how fast its store grows
+- [ ] 28.2 obscura: pages with scripts, slow ones, ones that hang, and a private address
+- [ ] 28.3 two public MCP servers behind the welcome screen, one killed and started again
+- [ ] 28.4 `github_search`: every kind, code with a token
+- [ ] 28.5 a real dev server in the background, and session files from October
+- [ ] 28.6 real models, $1 at most: `make smoke`, the MCP suite, the vaults with and without zword,
+      short sessions on what the loop can do now, and one summary per vendor
+- [ ] 28.7 the code suite beside its baseline, when 28.6 is clean and on an explicit go
+- [ ] 28.8 README and what M28 learned
