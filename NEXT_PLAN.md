@@ -1075,7 +1075,7 @@ logout the "guest" calls still go out logged in. The rest are small, and most of
 - [x] 23.2 forum calls go through a client without a cookie jar; pages keep theirs
 - [x] 23.3 what a helper prints is read up to a limit, past it an error; a command that floods its
       output waits for crowbot instead of filling its memory
-- [ ] 23.4 a page is cut while it downloads (`max_body` in cffetch), and webfetch says so
+- [x] 23.4 a page is cut while it downloads (`max_body` in cffetch), and webfetch says so
 - [ ] 23.5 an edit keeps each line's own CRLF or LF; the fuzzy match has a budget, and running out
       is no match, never an ambiguous one that looks unique
 - [ ] 23.6 a refusal says whether a rule or the mode's lock refused

@@ -24,6 +24,10 @@ reason = "a server's own words past this crowd a one-line notice"
 value = 30
 reason = "a page or forum call slower than this is not worth waiting for"
 
+[http.fetch_max_bytes]
+value = 5242880
+reason = "larger pages are rarely text a model can use, and a forum's page of posts is far smaller"
+
 [models.fetch_timeout_ms]
 value = 2500
 reason = "on the startup path a stale model list beats a slow start (same bound as crowbot's opencode plugin)"
@@ -279,10 +283,6 @@ reason = "a spill the model can page through; a command printing forever stops f
 [tools.bash_spill_keep_days]
 value = 7
 reason = "a spill is read in the turn that made it; older ones only fill the disk"
-
-[tools.webfetch_max_bytes]
-value = 5242880
-reason = "larger pages are rarely text a model can use"
 
 [tools.decompile_timeout_secs]
 value = 120

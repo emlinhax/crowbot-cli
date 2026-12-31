@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
+use futures_util::StreamExt;
 use tokio::sync::Mutex;
 use wreq::header::HeaderMap;
 use wreq::{Client, Method, StatusCode, Uri};
@@ -24,6 +25,7 @@ pub struct CfResponse {
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
+    truncated: bool,
     fingerprint: String,
     set_cookies: Vec<String>,
 }
@@ -47,6 +49,12 @@ impl CfResponse {
     /// Raw body bytes.
     pub fn bytes(&self) -> &Bytes {
         &self.body
+    }
+
+    /// True when the body was longer than [`CfClientBuilder::max_body`]; what
+    /// was read up to there is kept.
+    pub fn truncated(&self) -> bool {
+        self.truncated
     }
 
     /// Body as UTF-8 lossy text.
@@ -93,6 +101,7 @@ pub struct CfClientBuilder {
     max_retries: usize,
     timeout: Duration,
     cookie_store: bool,
+    max_body: Option<usize>,
     /// Whether the pool came from [`Fingerprints::auto`] (drives
     /// deterministic challenge fallback). Set by builder methods.
     auto_pool: bool,
@@ -137,6 +146,12 @@ impl CfClientBuilder {
         self
     }
 
+    /// Stop downloading a body at this many bytes. Default: no limit.
+    pub fn max_body(mut self, bytes: usize) -> Self {
+        self.max_body = Some(bytes);
+        self
+    }
+
     /// Build the client.
     pub fn build(self) -> Result<CfClient, CfError> {
         if self.fingerprints.0.is_empty() {
@@ -157,6 +172,7 @@ impl CfClientBuilder {
                 max_retries: self.max_retries,
                 timeout: self.timeout,
                 cookie_store: self.cookie_store,
+                max_body: self.max_body,
                 clients: Mutex::new(HashMap::new()),
             }),
         })
@@ -169,6 +185,7 @@ struct Inner {
     max_retries: usize,
     timeout: Duration,
     cookie_store: bool,
+    max_body: Option<usize>,
     // One wreq client per fingerprint so cookie jars and connection pools
     // stay fingerprint-stable across requests.
     clients: Mutex<HashMap<String, Client>>,
@@ -190,6 +207,7 @@ impl CfClient {
             max_retries: 2,
             timeout: Duration::from_secs(15),
             cookie_store: true,
+            max_body: None,
             auto_pool: true,
         }
     }
@@ -303,13 +321,14 @@ impl CfClient {
                 .iter()
                 .filter_map(|v| v.to_str().ok().map(String::from))
                 .collect();
-            let body_bytes = resp.bytes().await?;
+            let (body, truncated) = read_body(resp, self.inner.max_body).await?;
 
             let cf_resp = CfResponse {
                 status,
                 headers,
                 uri: final_uri,
-                body: body_bytes,
+                body,
+                truncated,
                 fingerprint: fp_name.clone(),
                 set_cookies,
             };
@@ -342,6 +361,28 @@ impl CfClient {
             last_status,
         })
     }
+}
+
+/// The body up to `max` bytes, and whether there was more of it.
+async fn read_body(
+    resp: wreq::Response,
+    max: Option<usize>,
+) -> Result<(Bytes, bool), wreq::Error> {
+    let Some(max) = max else {
+        return Ok((resp.bytes().await?, false));
+    };
+    let mut chunks = std::pin::pin!(resp.bytes_stream());
+    let mut body = BytesMut::new();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk?;
+        let room = max - body.len();
+        if chunk.len() > room {
+            body.extend_from_slice(&chunk[..room]);
+            return Ok((body.freeze(), true));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok((body.freeze(), false))
 }
 
 /// A prepared request; mirror of reqwest's RequestBuilder essentials.

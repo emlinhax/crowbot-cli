@@ -293,7 +293,7 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 | `src/config/` | Layered settings, locations, limits and the trusted-folder list. |
 | `src/release/` | Release identity, install and self-update. |
 | `src/*.rs` | Startup (`app`), routing (`cli`), the key (`auth`), data loading, efforts and modes. |
-| `crates/cffetch/` | The user's Cloudflare-aware HTTP client, vendored unchanged (outside the workspace: see `Cargo.toml`). Re-sync: copy `src/`, `tests/`, `examples/`, `Cargo.toml`. Its networked suite runs from that directory. |
+| `crates/cffetch/` | The user's Cloudflare-aware HTTP client, vendored (outside the workspace: see `Cargo.toml`) with one change of ours, `max_body`, that upstream needs before the next re-sync. Re-sync: copy `src/`, `tests/`, `examples/`, `Cargo.toml`. Its networked suite runs from that directory. |
 | `install/` | The install scripts each release publishes: `install.sh` (macOS, Linux) and `install.ps1` (Windows). |
 | `tests/e2e/` | The real binary against an in-process fake crowbot; `pty/` drives real sessions. |
 | `tests/fake_mcp/` | A stand-in MCP server, a test-only binary the scenarios configure as `{fake_mcp}`. |

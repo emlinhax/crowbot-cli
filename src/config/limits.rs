@@ -97,6 +97,7 @@ pub struct HttpLimits {
     pub error_body_bytes: Limit<usize>,
     pub error_text_chars: Limit<usize>,
     pub fetch_timeout_secs: Limit<u64>,
+    pub fetch_max_bytes: Limit<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -224,7 +225,6 @@ pub struct ToolLimits {
     pub bash_memory_bytes: Limit<usize>,
     pub bash_spill_max_bytes: Limit<usize>,
     pub bash_spill_keep_days: Limit<u64>,
-    pub webfetch_max_bytes: Limit<usize>,
     pub decompile_timeout_secs: Limit<u64>,
 }
 

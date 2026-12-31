@@ -6,11 +6,12 @@ description = "Cloudflare-aware HTTP client: wreq with fingerprint rotation, cha
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-wreq = { version = "0.16", features = ["cookies"] }
+wreq = { version = "0.16", features = ["cookies", "stream"] }
 wreq-util = { version = "0.2", features = ["emulation"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 thiserror = "2"
 bytes = "1"
+futures-util = "0.3"
 rand = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

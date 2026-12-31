@@ -419,7 +419,7 @@ mod tests {
     }
 
     fn client() -> Fetch {
-        Fetch::new(Duration::from_secs(5)).unwrap()
+        Fetch::new(Duration::from_secs(5), 100_000).unwrap()
     }
 
     #[tokio::test]

@@ -365,6 +365,7 @@ name = "cffetch"
 version = "0.2.1"
 dependencies = [
  "bytes",
+ "futures-util",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -3748,8 +3749,10 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "socket2",
+ "sync_wrapper",
  "tokio",
  "tokio-btls",
+ "tokio-util",
  "tower",
  "url",
  "webpki-root-certs",

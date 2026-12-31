@@ -26,6 +26,7 @@ struct Text {
     challenge: String,
     browser: String,
     slow: String,
+    partial: String,
     redirect: String,
     invalid: String,
 }
@@ -77,7 +78,9 @@ fn failure(url: &str, error: &FetchError) -> String {
         ),
         FetchError::NeedsBrowser { .. } => fill(&TEXT.browser, &[("url", url)]),
         FetchError::Timeout => fill(&TEXT.slow, &[("url", url)]),
-        FetchError::Transport(why) => fill(&TEXT.failed, &[("url", url), ("error", why)]),
+        FetchError::TooLong(_) | FetchError::Transport(_) => {
+            fill(&TEXT.failed, &[("url", url), ("error", &error.to_string())])
+        }
     }
 }
 
@@ -115,7 +118,6 @@ impl Tool for WebFetch {
         cx: &'a ToolCx<'a>,
     ) -> BoxFuture<'a, Result<Output, String>> {
         Box::pin(async move {
-            let limits = &limits::get().tools;
             let parsed = parse_url(&args.url)?;
             let url = parsed.as_str().to_owned();
             let page = cx
@@ -130,16 +132,20 @@ impl Tool for WebFetch {
             if let Some(why) = refusal(&url, page.status, page.firewall) {
                 return Err(why);
             }
-            let mut body = page.body;
-            body.truncate(limits.webfetch_max_bytes.value);
-            let text = String::from_utf8_lossy(&body);
+            let text = String::from_utf8_lossy(&page.body);
             let looks_html = text.trim_start().starts_with('<');
             let text = if looks_html {
                 htmd::convert(&text).unwrap_or_else(|_| text.into_owned())
             } else {
                 text.into_owned()
             };
-            Ok(Output::head(&text).with_details(json!({
+            let mut read = Output::head(&text);
+            if page.partial {
+                let bytes = limits::get().http.fetch_max_bytes.value.to_string();
+                read.content
+                    .push_str(&fill(&TEXT.partial, &[("bytes", &bytes)]));
+            }
+            Ok(read.with_details(json!({
                 "url": url,
                 "final_url": page.url,
                 "status": page.status,
@@ -202,6 +208,28 @@ mod tests {
         assert!(
             failure(url, &FetchError::NeedsBrowser { url: url.into() }).contains("do not retry")
         );
+    }
+
+    #[tokio::test]
+    async fn a_page_cut_while_downloading_says_so() {
+        use axum::routing::get;
+
+        let most = limits::get().http.fetch_max_bytes.value;
+        let page = move |size: usize| get(move || async move { "x\n".repeat(size / 2) });
+        let base = crate::testing::serve(|_| {
+            axum::Router::new()
+                .route("/fits", page(most))
+                .route("/long", page(most + 2))
+        })
+        .await;
+        let project = crate::tools::testing::Project::new();
+        for (path, says) in [("fits", false), ("long", true)] {
+            let url = format!("{base}/{path}");
+            let out = project.run(&WebFetch, json!({"url": url})).await;
+            assert!(!out.is_error, "{}", out.content);
+            let noted = out.content.contains(&most.to_string());
+            assert_eq!(noted, says, "{path}");
+        }
     }
 
     #[test]
