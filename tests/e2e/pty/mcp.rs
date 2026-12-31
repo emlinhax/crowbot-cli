@@ -30,11 +30,17 @@ async fn an_interrupted_mcp_call_is_cancelled_at_the_server() {
     );
 }
 
-/// `{"mcpServers": {"fake": …}}` as Cursor writes it, starting the stand-in server with `args`.
-fn cursor_lists_fake(sandbox: &Sandbox, args: &[&str]) {
-    let server = env!("CARGO_BIN_EXE_crowbot-fake-mcp").replace('\\', "/");
-    let entry = serde_json::json!({"mcpServers": {"fake": {"command": server, "args": args}}});
-    sandbox.write_user(".cursor/mcp.json", &entry.to_string());
+/// `{"mcpServers": {"fake": …}}` as Cursor writes it, each of `names` starting the stand-in server
+/// with `args`.
+fn cursor_lists(sandbox: &Sandbox, names: &[&str], args: &[&str]) {
+    let command = env!("CARGO_BIN_EXE_crowbot-fake-mcp").replace('\\', "/");
+    let server = serde_json::json!({"command": command, "args": args});
+    let servers: serde_json::Map<_, _> = names
+        .iter()
+        .map(|name| ((*name).to_owned(), server.clone()))
+        .collect();
+    let listed = serde_json::json!({ "mcpServers": servers });
+    sandbox.write_user(".cursor/mcp.json", &listed.to_string());
 }
 
 /// Starts a session, answers the question about found servers with `answer` (or waits for none
@@ -47,7 +53,7 @@ fn start(
 ) -> String {
     let mut s = Session::start_as(sandbox, url, Some(ENV_KEY), &[]);
     if let Some(answer) = answer {
-        s.wait_for("Use them in crowbot?");
+        s.wait_for("Use fake in crowbot?");
         s.send(answer);
     }
     s.wait_bar(" · ");
@@ -63,7 +69,7 @@ async fn a_server_another_app_lists_is_asked_about_once_and_then_used() {
     let fake = Fake::start().await;
     fake.script([Reply::text("Hello.")]);
     let sandbox = Sandbox::default();
-    cursor_lists_fake(&sandbox, &[]);
+    cursor_lists(&sandbox, &["fake"], &[]);
     let url = fake.url.clone();
     let (later, sandbox) = tokio::task::spawn_blocking(move || {
         let status = |s: &mut Session| {
@@ -76,7 +82,7 @@ async fn a_server_another_app_lists_is_asked_about_once_and_then_used() {
     })
     .await
     .unwrap();
-    assert!(!later.contains("Use them in crowbot?"), "{later}");
+    assert!(!later.contains("Use fake in crowbot?"), "{later}");
     // A run that cannot ask uses what was chosen.
     sandbox
         .run(&fake.url, &["-p", "hi"], Some(ENV_KEY))
@@ -90,7 +96,7 @@ async fn a_server_another_app_lists_is_asked_about_once_and_then_used() {
 async fn a_declined_server_is_not_asked_about_again_until_what_it_runs_changes() {
     let fake = Fake::start().await;
     let sandbox = Sandbox::default();
-    cursor_lists_fake(&sandbox, &[]);
+    cursor_lists(&sandbox, &["fake"], &[]);
     let url = fake.url.clone();
     tokio::task::spawn_blocking(move || {
         let none = |s: &mut Session| {
@@ -99,9 +105,41 @@ async fn a_declined_server_is_not_asked_about_again_until_what_it_runs_changes()
         };
         start(&sandbox, &url, Some("n\r"), none);
         let later = start(&sandbox, &url, None, none);
-        assert!(!later.contains("Use them in crowbot?"), "{later}");
-        cursor_lists_fake(&sandbox, &["--log", "heard.txt"]);
+        assert!(!later.contains("Use fake in crowbot?"), "{later}");
+        cursor_lists(&sandbox, &["fake"], &["--log", "heard.txt"]);
         start(&sandbox, &url, Some("n\r"), |_| {});
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn found_servers_are_answered_one_by_one_and_one_left_open_is_asked_about_again() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    cursor_lists(&sandbox, &["fake", "other", "third"], &[]);
+    let url = fake.url.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut s = Session::start_as(&sandbox, &url, Some(ENV_KEY), &[]);
+        s.wait_for("Use fake in crowbot?");
+        s.send("n\r");
+        s.wait_for("Use other in crowbot?");
+        s.send("y\r");
+        s.wait_for("Use third in crowbot?");
+        s.send(CTRL_D);
+        s.wait_bar(" · ");
+        s.submit("/status");
+        s.wait_for("MCP: other (Cursor), 7 tools");
+        s.send(CTRL_D);
+        assert!(s.wait_exit(), "{}", s.contents());
+
+        let mut s = Session::start_as(&sandbox, &url, Some(ENV_KEY), &[]);
+        s.wait_for("Use third in crowbot?");
+        assert!(!s.contents().contains("Use other"), "{}", s.contents());
+        s.send("n\r");
+        s.wait_bar(" · ");
+        s.send(CTRL_D);
+        assert!(s.wait_exit(), "{}", s.contents());
     })
     .await
     .unwrap();

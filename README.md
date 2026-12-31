@@ -228,8 +228,8 @@ headers = { Authorization = "Bearer …" }   # optional, sent with every request
 
 **Servers your other apps list.** Before a session, crowbot reads the MCP settings of Claude
 Desktop, Claude Code, Cursor, Windsurf, VS Code, Cline, Roo Code, Codex, Gemini CLI, Copilot CLI,
-LM Studio and opencode (`data/mcp_sources.toml`, a new app is a new entry). It asks once about
-the servers it finds, listing what each runs and its secrets by name only (default yes). The
+LM Studio and opencode (`data/mcp_sources.toml`, a new app is a new entry). It lists what each
+server it finds runs, its secrets by name only, and asks about each once (default yes). The
 answer is kept in `~/.crowbot/mcp.json`: a no is never asked again, a server whose command or URL
 changes is asked about again. A repository's own files (`.mcp.json`, `.cursor/mcp.json`,
 `.vscode/mcp.json`, `.roo/mcp.json`) are asked about apart, with a warning, defaulting to no,
