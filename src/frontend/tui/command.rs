@@ -81,14 +81,17 @@ pub fn start_servers(servers: &Servers) -> BoxFuture<'_, Work> {
     })
 }
 
-/// How the files differ from the snapshot `before`, whoever changed them.
+/// How the files differ from the snapshot `before`, whoever changed them. With none, nothing was
+/// changed, unless snapshots are off.
 pub fn diff(shadow: &Shadow, before: Option<String>) -> BoxFuture<'_, Work> {
     let words = &ui::get().diff;
     Box::pin(async move {
-        let Some(before) = before else {
-            return Work::Command(Ok(words.none.as_str().into()));
+        let diff = match (before, shadow.off()) {
+            (Some(before), _) => shadow.diff(&before).await,
+            (None, Some(why)) => Err(why),
+            (None, None) => return Work::Command(Ok(words.none.as_str().into())),
         };
-        Work::Command(match shadow.diff(&before).await {
+        Work::Command(match diff {
             Ok(diff) if diff.is_empty() => Ok(words.same.as_str().into()),
             Ok(diff) => Ok(shown(&diff).into()),
             Err(why) => Err(anyhow::anyhow!(template::fill(
@@ -136,6 +139,15 @@ pub fn refresh_account(app: &App) -> BoxFuture<'_, Work> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn without_snapshots_a_diff_says_why_there_is_none() {
+        let shadow = Shadow::none("no git here".into());
+        let Work::Command(Err(why)) = diff(&shadow, None).await else {
+            panic!("it claimed to know");
+        };
+        assert_eq!(why.to_string(), "cannot tell what changed: no git here");
+    }
 
     #[test]
     fn a_diff_is_fenced_past_its_own_backticks_and_cut_when_long() {
