@@ -160,6 +160,14 @@ reason = "what one server says of how to use its tools; Claude Code keeps as muc
 value = 120
 reason = "a tool call a server has not answered by then is not coming; `timeout_secs` per server"
 
+[proc.capture_bytes]
+value = 67108864
+reason = "what a helper prints is held whole in memory; the longest real answer is kuna's list of a huge binary's functions, tens of MB"
+
+[proc.output_chunks]
+value = 64
+reason = "reads of a command's output (8 KiB each) waiting to be handled; past this the command waits, so a flood cannot fill crowbot's memory"
+
 [snapshot.timeout_secs]
 value = 30
 reason = "the first snapshot hashes every file git does not ignore; past this the project is too big and snapshots stop for the session"

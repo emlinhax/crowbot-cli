@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::group::{self, Tree};
+use crate::config::limits;
 
 pub struct ShellCommand<'a> {
     pub program: &'a Path,
@@ -51,7 +52,7 @@ pub async fn run(
 
     let mut child = command.spawn()?;
     let tree = Tree::adopt(&child)?;
-    let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    let (tx, mut rx) = mpsc::channel(limits::get().proc.output_chunks.value);
     if let Some(out) = child.stdout.take() {
         tokio::spawn(pump(out, tx.clone()));
     }
@@ -89,10 +90,10 @@ pub async fn run(
     Ok(ended)
 }
 
-async fn pump(mut from: impl tokio::io::AsyncRead + Unpin, to: mpsc::UnboundedSender<Vec<u8>>) {
+async fn pump(mut from: impl tokio::io::AsyncRead + Unpin, to: mpsc::Sender<Vec<u8>>) {
     let mut buf = vec![0u8; 8192];
     while let Ok(n) = from.read(&mut buf).await {
-        if n == 0 || to.send(buf[..n].to_vec()).is_err() {
+        if n == 0 || to.send(buf[..n].to_vec()).await.is_err() {
             break;
         }
     }
@@ -150,6 +151,18 @@ mod tests {
         .await;
         assert!(String::from_utf8_lossy(&output).contains("hello"));
         assert_eq!(ended, Ended::Exited(Some(3)));
+    }
+
+    #[tokio::test]
+    async fn a_flood_of_output_arrives_whole() {
+        let line = if cfg!(windows) {
+            "[Console]::Out.Write('x' * 3000000)"
+        } else {
+            "head -c 3000000 /dev/zero"
+        };
+        let limit = Duration::from_secs(20);
+        let (output, ended) = run_line(line, limit, &CancellationToken::new()).await;
+        assert_eq!((output.len(), ended), (3_000_000, Ended::Exited(Some(0))));
     }
 
     #[tokio::test]

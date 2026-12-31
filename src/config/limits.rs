@@ -72,6 +72,7 @@ pub struct Limits {
     pub pair: PairLimits,
     pub signup: SignupLimits,
     pub account: AccountLimits,
+    pub proc: ProcLimits,
     pub snapshot: SnapshotLimits,
     pub compaction: CompactionLimits,
     pub subagent: SubagentLimits,
@@ -161,6 +162,13 @@ pub struct CompactionLimits {
     pub length_overflow_pct: Limit<u64>,
     pub keep_tokens: Limit<usize>,
     pub bytes_per_token: Limit<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProcLimits {
+    pub capture_bytes: Limit<u64>,
+    pub output_chunks: Limit<usize>,
 }
 
 #[derive(Debug, Deserialize)]
