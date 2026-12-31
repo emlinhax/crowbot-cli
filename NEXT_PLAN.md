@@ -1159,7 +1159,7 @@ runs: working in the background asks as the same command does, and a job never o
 - [x] 25.3 a summary carries the open todos; the kept tail is a share of a small window; sizes count
       only what is sent; the model is told not to call tools while it summarises
 - [x] 25.4 one live list of what runs beside the conversation, subagents first: `/jobs`, `/jobs stop`
-- [ ] 25.5 `background: true` on bash, and `bash_job` to read or stop what it started; jobs end on
+- [x] 25.5 `background: true` on bash, and `bash_job` to read or stop what it started; jobs end on
       `/new` and with the session
 - [ ] 25.6 `task_id` on `task` goes on with a subagent that has answered
 - [ ] 25.7 README, one e2e run, a session by hand with a background job, and what M25 learned

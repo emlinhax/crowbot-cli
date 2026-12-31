@@ -1,6 +1,7 @@
 //! Tools the model can call. Each is one file implementing `Tool`, registered once below.
 
 mod bash;
+mod bash_job;
 mod decompile;
 mod edit;
 mod finish;
@@ -337,6 +338,7 @@ impl Registry {
             Arc::new(edit::Edit),
             Arc::new(fs::Fs),
             Arc::new(bash::Bash::new(shell)),
+            Arc::new(bash_job::BashJob),
             Arc::new(glob::Glob),
             Arc::new(grep::Grep),
             Arc::new(decompile::Decompile),

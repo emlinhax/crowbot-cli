@@ -40,6 +40,12 @@ max_lines = 20
 body = "tail"
 max_lines = 8
 
+[bash_job]
+title = ["action", "job"]
+title_join = " "
+body = "tail"
+max_lines = 8
+
 [glob]
 body = "summary"
 summary = { count = "files", one = "{n} file", many = "{n} files" }

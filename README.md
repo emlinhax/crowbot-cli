@@ -122,6 +122,11 @@ its latest call while it works), its cost is the session's, and its edits are th
 lists sessions only. `--json` wraps a subagent's events in `{"type":"child","call_id":…}`; add up
 cost from `message_end` events at any depth, or from the task's `tool_end` usage, not both.
 
+A command that has to keep running (a dev server, a watcher) goes in the background with bash's
+`background`: it asks as the same command does, its card says that it runs on, and the model reads
+or stops it with `bash_job`. `/jobs` lists the background commands and the subagents at work. All of
+them end with the conversation: on `/new`, on `/resume` and when crowbot exits.
+
 | Key | Does |
 |---|---|
 | Enter | send; while crowbot works, queue the message for when it is done |
@@ -284,7 +289,7 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 | `src/io/` | The only code that touches the network, files, processes, terminal or clock; `clippy.toml` bans the raw calls elsewhere. crowbot's API goes through reqwest, the rest of the web (webfetch, forums) through cffetch. |
 | `src/api/` | crowbot's endpoints, errors, streaming chat, retries, pairing and signup. |
 | `src/agent/` | The run loop, tool batches, what the model is sent, subagents (`child.rs`, kinds in `kinds.rs`), and the session setup both frontends share. |
-| `src/live/` | What a run shares with its tools and frontend while it is going: events, prompts, state, files read. |
+| `src/live/` | What a run shares with its tools and frontend while it is going: events, prompts, state, files read, and what works beside it (`jobs.rs`). |
 | `src/conversation/` | Messages, parts and errors as a conversation holds them. |
 | `src/tools/` | One file or folder per tool behind the `Tool` trait, registered in `tools/mod.rs`. |
 | `src/permission/` | Rules (last match wins), the gate that layers them with the mode, the bash command split. |

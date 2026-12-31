@@ -1,7 +1,6 @@
 //! The bash tool: runs a command in the user's shell and tells the model what it printed.
 
 pub mod shell;
-mod spill;
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -12,19 +11,18 @@ use serde::Deserialize;
 use serde_json::json;
 
 use shell::Shell;
-use spill::{Sink, Spill};
 
 use super::{Check, Output, Refusal, Spec, Tool, ToolCx, target};
 use crate::config::limits;
 use crate::data;
 use crate::io;
 use crate::io::proc::{self, Ended, ShellCommand};
+use crate::live::jobs::NotStarted;
+use crate::live::printed::{Printed, Tail};
 use crate::permission;
 use crate::permission::bash::split::split;
 use crate::permission::bash::workdir;
-use crate::text::controls;
 use crate::text::template::fill;
-use crate::text::truncate::{self, Keep};
 
 static SPEC: LazyLock<Spec> = crate::tools::spec!("bash");
 
@@ -43,6 +41,9 @@ struct Text {
     timed_out: String,
     cancelled: String,
     no_output: String,
+    background: String,
+    started: String,
+    too_many: String,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +51,8 @@ pub struct Args {
     command: String,
     #[serde(default)]
     timeout: Option<u64>,
+    #[serde(default)]
+    background: bool,
 }
 
 pub struct Bash {
@@ -79,7 +82,11 @@ impl Tool for Bash {
             Some(target::asks(permission::catalog::READ.name, &target))
         };
         let asks = permission::bash::asks(&args.command, &cx.cwd, &read);
-        Ok(Check::new(asks).with_preview(format!("$ {}", args.command.trim())))
+        let mut preview = format!("$ {}", args.command.trim());
+        if args.background {
+            preview.push_str(&format!("\n{}", TEXT.background));
+        }
+        Ok(Check::new(asks).with_preview(preview))
     }
 
     fn run<'a>(
@@ -96,84 +103,37 @@ impl Tool for Bash {
                 .timeout
                 .unwrap_or(limits.bash_timeout_secs.value)
                 .clamp(1, limits.bash_max_timeout_secs.value);
-            let mut sink = Sink::new(cx.app.paths.tmp_dir());
-            let ended = proc::run(
-                &ShellCommand {
-                    program,
-                    args: &self.shell.args,
-                    command: &args.command,
-                    cwd: &cx.cwd,
-                    env: &self.shell.env,
-                    timeout: Duration::from_secs(secs),
-                    drain: limits.bash_drain_ms.ms(),
-                },
-                &cx.cancel,
-                &mut |chunk| sink.take(chunk),
-            )
-            .await
-            .map_err(|e| {
-                fill(
-                    &TEXT.no_start,
-                    &[("shell", &self.shell.name), ("error", &e.to_string())],
-                )
-            })?;
+            let command = ShellCommand {
+                program,
+                args: &self.shell.args,
+                command: &args.command,
+                cwd: &cx.cwd,
+                env: &self.shell.env,
+                timeout: (!args.background).then(|| Duration::from_secs(secs)),
+                drain: limits.bash_drain_ms.ms(),
+            };
+            if args.background {
+                return self.background(&command, cx);
+            }
+            let mut printed = Printed::new(cx.app.paths.tmp_dir());
+            let ended = proc::run(&command, &cx.cancel, &mut |chunk| printed.take(chunk))
+                .await
+                .map_err(|e| self.no_start(&e))?;
             // A `cd` carries to the next call, so the model need not repeat it.
             let ok = ended == Ended::Exited(Some(0));
             if let Some(next) = next_cwd(&args.command, &cx.cwd, &cx.app.paths.project, ok) {
                 cx.shared.set_cwd(next);
             }
-            Ok(self.report(&sink, ended, secs, &cx.app.paths.tmp_dir()))
+            Ok(self.report(&mut printed, ended, secs))
         })
     }
 }
 
 impl Bash {
-    /// What the model reads: the tail of what was printed, a note when that is not all of it,
-    /// and how the command ended.
-    fn report(&self, sink: &Sink, ended: Ended, secs: u64, spill_dir: &Path) -> Output {
-        let limits = &limits::get().tools;
-        let text = controls::as_printed(&String::from_utf8_lossy(&sink.held));
-        let cut = truncate::cut(
-            &text,
-            Keep::Tail,
-            limits.max_lines.value,
-            limits.max_bytes.value,
-        );
-        let mut content = String::new();
-        let mut spill = sink.spill.as_ref().map(|s| s.path.display().to_string());
-        if cut.truncated() || spill.is_some() {
-            let total = if spill.is_some() {
-                sink.lines()
-            } else {
-                cut.total_lines
-            };
-            if spill.is_none() {
-                // The whole output is still held; it goes to a file in the same raw form a
-                // streamed spill has.
-                spill = Spill::open(spill_dir, &sink.held).map(|s| s.path.display().to_string());
-            }
-            let stops = if sink.spill.as_ref().is_some_and(|s| s.stopped) {
-                let bytes = limits.bash_spill_max_bytes.value.to_string();
-                fill(&TEXT.stops, &[("bytes", &bytes)])
-            } else {
-                String::new()
-            };
-            let full = spill
-                .as_ref()
-                .map(|p| fill(&TEXT.full, &[("path", p)]))
-                .unwrap_or_default();
-            content.push_str(&fill(
-                &TEXT.tail,
-                &[
-                    ("kept", &cut.kept_lines.to_string()),
-                    ("total", &total.to_string()),
-                    ("full", &full),
-                    ("stops", &stops),
-                ],
-            ));
-            content.push('\n');
-        }
-        content.push_str(&cut.text);
+    /// What the model reads: the tail of what was printed and how the command ended.
+    fn report(&self, printed: &mut Printed, ended: Ended, secs: u64) -> Output {
+        let tail = printed.read();
+        let mut content = noted(&tail);
         let (status, failed, code) = match ended {
             Ended::Exited(Some(0)) => (String::new(), false, Some(0)),
             Ended::Exited(Some(code)) => (
@@ -203,8 +163,71 @@ impl Bash {
         } else {
             Output::ok(content)
         };
-        out.with_details(json!({"exit_code": code, "full_output": spill, "shell": self.shell.name}))
+        let file = tail.cut.and_then(|cut| cut.file);
+        let file = file.map(|path| path.display().to_string());
+        out.with_details(json!({"exit_code": code, "full_output": file, "shell": self.shell.name}))
     }
+
+    /// Starts `command` beside the conversation, and says where to find it.
+    fn background(&self, command: &ShellCommand<'_>, cx: &ToolCx<'_>) -> Result<Output, String> {
+        let printed = Printed::filed(cx.app.paths.tmp_dir());
+        let file = printed.file().map(|path| path.display().to_string());
+        let started =
+            (cx.shared.jobs).command(command.command.trim(), printed, || proc::start(command));
+        let job = started.map_err(|why| match why {
+            NotStarted::Full => {
+                let max = limits::get().jobs.max.value.to_string();
+                fill(&TEXT.too_many, &[("max", &max)])
+            }
+            NotStarted::Failed(e) => self.no_start(&e),
+        })?;
+        let full = file
+            .as_ref()
+            .map(|path| fill(&TEXT.full, &[("path", path)]))
+            .unwrap_or_default();
+        let vars = [("id", job.id.to_string()), ("full", full)];
+        let content = fill(
+            &TEXT.started,
+            &vars.each_ref().map(|(k, v)| (*k, v.as_str())),
+        );
+        let details = json!({"job": job.id, "full_output": file, "shell": self.shell.name});
+        Ok(Output::ok(content).with_details(details))
+    }
+
+    fn no_start(&self, error: &std::io::Error) -> String {
+        fill(
+            &TEXT.no_start,
+            &[("shell", &self.shell.name), ("error", &error.to_string())],
+        )
+    }
+}
+
+/// `tail` with a note ahead of it when that is not all there was.
+pub(super) fn noted(tail: &Tail) -> String {
+    let Some(cut) = &tail.cut else {
+        return tail.text.clone();
+    };
+    let full = cut
+        .file
+        .as_ref()
+        .map(|path| fill(&TEXT.full, &[("path", &path.display().to_string())]))
+        .unwrap_or_default();
+    let stops = if cut.stopped {
+        let bytes = limits::get().tools.bash_spill_max_bytes.value.to_string();
+        fill(&TEXT.stops, &[("bytes", &bytes)])
+    } else {
+        String::new()
+    };
+    let note = fill(
+        &TEXT.tail,
+        &[
+            ("kept", &cut.kept.to_string()),
+            ("total", &cut.total.to_string()),
+            ("full", &full),
+            ("stops", &stops),
+        ],
+    );
+    format!("{note}\n{}", tail.text)
 }
 
 /// Where the command's `cd`s leave the shell, so the next call starts there; `None` when that is

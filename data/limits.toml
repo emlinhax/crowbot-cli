@@ -100,6 +100,10 @@ reason = "/account sums this many days of usage, the window crowbot's own statem
 value = 3
 reason = "the models /account names by spend; the total above them covers the rest"
 
+[jobs.max]
+value = 16
+reason = "background commands listed at once, each a tree of processes or the output of one that ended; the oldest that ended makes room, and past this many running a new one is refused"
+
 [compaction.keep_tokens]
 value = 20000
 reason = "the latest turns a summary keeps word for word, enough for the work in hand and its last tool results"

@@ -78,6 +78,7 @@ effort_set = "Effort: {effort} for this session."
 effort_unsent = " {model} does not reason, so it sends none."
 new_conversation = "A new conversation."
 new_saved = "A new conversation. The last one is saved in {path}."
+jobs_stopped = { one = "Stopped {n} background command.", many = "Stopped {n} background commands." }
 
 # The working line: a flock, a verb with a glint, time and tokens.
 [status]

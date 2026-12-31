@@ -112,6 +112,7 @@ pub async fn run(
         ended = run::run(&cx, &mut transcript, &shared, prompt) => ended,
         () = interrupt => unreachable!("the interrupt future never finishes"),
     };
+    shared.jobs.end().await;
     mcp.stop().await;
     Ok(out.finish(ended))
 }

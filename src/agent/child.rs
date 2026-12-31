@@ -3,11 +3,10 @@
 
 use std::path::PathBuf;
 
-use crate::agent::kinds;
+use crate::agent::kinds::{self, Kind};
 use crate::agent::{Run, RunCtx, run};
 use crate::conversation::message::{Assistant, Message, Part, Usage};
 use crate::live::event::{AgentEvent, Ended, Outcome};
-use crate::live::jobs::Kind;
 use crate::session::entry::Parent;
 use crate::session::transcript::Transcript;
 use crate::tools::Toolbox;
@@ -33,7 +32,7 @@ pub struct Done {
 pub async fn run_child(
     parent: &Run<'_>,
     call_id: &str,
-    kind: &kinds::Kind,
+    kind: &Kind,
     label: &str,
     prompt: String,
 ) -> Done {
@@ -58,8 +57,7 @@ pub async fn run_child(
     };
     let tools = Toolbox::fixed(kinds::tools(kind, &cx.tools.now(), parent.depth() + 1));
     let shared = parent.shared.child(parent.cancel.clone());
-    let agent = kind.id.clone();
-    let _listed = (shared.jobs).list(Kind::Subagent { agent }, label, shared.interrupted());
+    let _listed = (shared.jobs).subagent(&kind.id, label, shared.interrupted());
     let session = parent
         .session
         .file_stem()

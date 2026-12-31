@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "properties": {
+    "action": { "type": "string", "description": "What to do", "enum": ["list", "output", "kill"] },
+    "job": { "type": "integer", "description": "The job's number, for `output` and `kill`" }
+  },
+  "required": ["action"]
+}

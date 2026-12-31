@@ -15,7 +15,7 @@ use command::command;
 pub use editor::edit;
 pub use exec::{Captured, Program, exec};
 pub use feed::feed;
-pub use tree::{Ended, ShellCommand, run};
+pub use tree::{Ended, ShellCommand, Started, run, start};
 
 /// Opens `url` in the default browser, unless `CROWBOT_NO_BROWSER` is set (tests, headless
 /// machines). Best effort: callers always print the URL as well.

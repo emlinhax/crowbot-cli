@@ -1,30 +1,50 @@
-//! Where a command's output goes while it runs: memory while small, then a spill file.
+//! What a command printed: in memory while small, then its end in memory and all of it (capped) in
+//! a spill file.
 
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 
 use crate::config::limits;
 use crate::io::{self, fs::Access};
+use crate::text::controls;
+use crate::text::truncate::{self, Keep};
 
-/// Command output: in memory while small; past `bash_memory_bytes`, the tail in memory and the
-/// whole (capped) in a spill file.
-pub struct Sink {
-    pub held: Vec<u8>,
-    pub spill: Option<Spill>,
+/// What was printed and not yet read; past `bash_memory_bytes`, only the end of it.
+pub struct Printed {
+    held: Vec<u8>,
+    spill: Option<Spill>,
     spill_dir: PathBuf,
     newlines: usize,
     ends_mid_line: bool,
+    /// Whether `held` lost its start since it was last read.
+    cut: bool,
 }
 
-pub struct Spill {
+struct Spill {
     file: io::fs::Appender,
-    pub path: PathBuf,
+    path: PathBuf,
     written: usize,
     /// The cap was reached; the file holds only the start.
+    stopped: bool,
+}
+
+/// The end of what was printed, as the model reads it.
+pub struct Tail {
+    pub text: String,
+    /// What was left out, when not everything is in `text`.
+    pub cut: Option<Cut>,
+}
+
+pub struct Cut {
+    pub kept: usize,
+    pub total: usize,
+    /// The file that has it all, up to a cap.
+    pub file: Option<PathBuf>,
+    /// Whether the file reached that cap.
     pub stopped: bool,
 }
 
-impl Sink {
+impl Printed {
     pub fn new(spill_dir: PathBuf) -> Self {
         Self {
             held: Vec::new(),
@@ -32,7 +52,53 @@ impl Sink {
             spill_dir,
             newlines: 0,
             ends_mid_line: false,
+            cut: false,
         }
+    }
+
+    /// One that keeps a file from the first byte on, so reading it in parts loses nothing.
+    pub fn filed(spill_dir: PathBuf) -> Self {
+        let spill = Spill::open(&spill_dir, &[]);
+        Self {
+            spill,
+            ..Self::new(spill_dir)
+        }
+    }
+
+    pub fn file(&self) -> Option<&Path> {
+        self.spill.as_ref().map(|s| s.path.as_path())
+    }
+
+    /// The end of what was printed since this was last read, within what a tool may answer.
+    pub fn read(&mut self) -> Tail {
+        let limits = &limits::get().tools;
+        let text = controls::as_printed(&String::from_utf8_lossy(&self.held));
+        let shown = truncate::cut(
+            &text,
+            Keep::Tail,
+            limits.max_lines.value,
+            limits.max_bytes.value,
+        );
+        let cut = (self.cut || shown.truncated()).then(|| {
+            // What is held is still all there is, so the file gets the same raw form a streamed
+            // one has.
+            if self.spill.is_none() {
+                self.spill = Spill::open(&self.spill_dir, &self.held);
+            }
+            Cut {
+                kept: shown.kept_lines,
+                total: match self.cut {
+                    true => self.newlines + usize::from(self.ends_mid_line),
+                    false => shown.total_lines,
+                },
+                file: self.file().map(Path::to_path_buf),
+                stopped: self.spill.as_ref().is_some_and(|s| s.stopped),
+            }
+        });
+        let text = shown.text;
+        self.held.clear();
+        (self.newlines, self.ends_mid_line, self.cut) = (0, false, false);
+        Tail { text, cut }
     }
 
     pub fn take(&mut self, chunk: &[u8]) {
@@ -51,16 +117,13 @@ impl Sink {
             }
             let excess = self.held.len() - keep;
             self.held.drain(..excess);
+            self.cut = true;
         }
-    }
-
-    pub fn lines(&self) -> usize {
-        self.newlines + usize::from(self.ends_mid_line)
     }
 }
 
 impl Spill {
-    pub fn open(dir: &Path, start: &[u8]) -> Option<Self> {
+    fn open(dir: &Path, start: &[u8]) -> Option<Self> {
         let (path, file) = create_spill(dir)?;
         let mut spill = Self {
             file,
@@ -150,6 +213,24 @@ mod tests {
             .map(|e| e.name)
             .collect();
         assert_eq!(left, vec![fresh, other]);
+    }
+
+    #[test]
+    fn one_kept_in_a_file_is_read_in_parts_and_the_file_has_it_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut printed = Printed::filed(dir.path().to_path_buf());
+        printed.take(b"one\ntwo\n");
+        assert_eq!(printed.read().text, "one\ntwo");
+        assert_eq!(printed.read().text, "");
+        let many: String = (0..limits::get().tools.max_lines.value + 5)
+            .map(|i| format!("{i}\n"))
+            .collect();
+        printed.take(many.as_bytes());
+        let cut = printed.read().cut.unwrap();
+        assert_eq!(cut.total - cut.kept, 5);
+        assert_eq!(cut.file.as_deref(), printed.file());
+        let all = io::fs::read_string(printed.file().unwrap()).unwrap();
+        assert_eq!(all.unwrap(), format!("one\ntwo\n{many}"));
     }
 
     #[test]

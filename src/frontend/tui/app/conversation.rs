@@ -62,6 +62,7 @@ impl Tui<'_> {
         // Going on with a session put away earlier: it is saved once, as the last one.
         self.earlier.retain(|path| *path != self.session_file);
         self.shared.start_over();
+        let stopped = self.shared.jobs.stop_commands().len();
         let mut gone = None;
         if let Some(resumed) = &resumed {
             match going_on(self.app, &self.catalog, resumed.state.as_ref(), true) {
@@ -102,6 +103,9 @@ impl Tui<'_> {
                 "muted",
             ),
             None => self.feed.notice(&text.new_conversation, "muted"),
+        }
+        if stopped > 0 {
+            self.feed.notice(&text.jobs_stopped.of(stopped), "muted");
         }
         transcript
     }

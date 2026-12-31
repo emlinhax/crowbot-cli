@@ -9,7 +9,6 @@ use super::{Command, Ctx, Outcome, Spec};
 use crate::data;
 use crate::live::jobs::{Job, Kind};
 use crate::text::template::fill;
-use crate::text::units;
 
 static SPEC: LazyLock<Spec> = super::spec!("jobs");
 static TEXT: LazyLock<Text> = data::load!("commands/jobs.toml", "text");
@@ -19,6 +18,7 @@ static TEXT: LazyLock<Text> = data::load!("commands/jobs.toml", "text");
 struct Text {
     none: String,
     subagent: String,
+    command: String,
     stopped: String,
     unknown: String,
 }
@@ -61,16 +61,16 @@ impl Command for Jobs {
 }
 
 fn line(job: &Job) -> String {
-    let (id, time) = (job.id.to_string(), units::span(job.running_for()));
-    match &job.kind {
-        Kind::Subagent { agent } => fill(
-            &TEXT.subagent,
-            &[
-                ("id", &id),
-                ("agent", agent),
-                ("time", &time),
-                ("label", &job.label),
-            ],
-        ),
-    }
+    let (id, state) = (job.id.to_string(), job.standing());
+    let (text, agent) = match &job.kind {
+        Kind::Subagent { agent } => (&TEXT.subagent, agent.as_str()),
+        Kind::Command(_) => (&TEXT.command, ""),
+    };
+    let vars = [
+        ("id", id.as_str()),
+        ("agent", agent),
+        ("state", &state),
+        ("label", &job.label),
+    ];
+    fill(text, &vars)
 }

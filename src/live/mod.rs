@@ -7,5 +7,6 @@ pub mod event;
 pub mod files;
 pub mod jobs;
 pub mod lock;
+pub mod printed;
 pub mod prompt;
 pub mod state;

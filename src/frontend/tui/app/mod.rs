@@ -137,6 +137,7 @@ pub async fn run(
     let earlier = std::mem::take(&mut tui.earlier);
     let file = tui.session_file.clone();
     drop(tui);
+    shared.jobs.end().await;
     mcp.stop().await;
 
     let text = &ui::get().text;

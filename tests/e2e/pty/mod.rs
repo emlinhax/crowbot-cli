@@ -5,6 +5,8 @@ mod commands;
 mod copy;
 mod forums;
 mod harness;
+#[cfg(target_os = "linux")]
+mod jobs;
 mod keytest;
 mod login;
 mod mcp;

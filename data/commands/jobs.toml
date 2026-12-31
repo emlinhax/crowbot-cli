@@ -6,6 +6,7 @@ scope = ["session"]
 # What /jobs says; {placeholders} are filled in.
 [text]
 none = "Nothing works beside the conversation."
-subagent = "- **{id}** · {agent} subagent, for {time}: {label}"
+subagent = "- **{id}** · {agent} subagent, {state}: {label}"
+command = "- **{id}** · {state}: `{label}`"
 stopped = "Stopping {id}: {label}"
 unknown = "there is no job {id}; `/jobs` lists them"

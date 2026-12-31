@@ -1,0 +1,5 @@
+# How a background command stands, as the model and /jobs are told; {placeholders} are filled in.
+running = "running for {time}"
+exited = "ended after {time} with exit code {code}"
+signal = "ended by a signal after {time}"
+stopped = "stopped after {time}"
