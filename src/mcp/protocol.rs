@@ -29,8 +29,13 @@ pub struct Text {
     pub closed: String,
     pub said: String,
     pub not_running: String,
+    pub started_again: String,
     pub stopped: String,
+    pub not_again: String,
+    pub unsure: String,
+    pub changed: String,
     pub http_status: String,
+    pub forgotten: String,
     pub too_long: String,
 }
 

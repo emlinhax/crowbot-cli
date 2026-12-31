@@ -1,0 +1,62 @@
+description = "A server that dies during a call is started again, but the call, which may have done something, is not made again; the next call reaches the new run, until it has died too often"
+args = ["--mode", "auto", "-p", "go"]
+home_files = { "config.toml" = "[mcp.fake]\ncommand = '{fake_mcp}'\n" }
+
+[[reply]]
+calls = [{ name = "fake__die", arguments = '{"n": 1}' }]
+
+[[reply]]
+calls = [{ name = "fake__echo", arguments = '{"text": "anyone there?"}' }]
+
+[[reply]]
+calls = [{ name = "fake__die", arguments = '{"n": 2}' }]
+
+[[reply]]
+calls = [{ name = "fake__die", arguments = '{"n": 3}' }]
+
+[[reply]]
+calls = [{ name = "fake__die", arguments = '{"n": 4}' }]
+
+[[reply]]
+calls = [{ name = "fake__echo", arguments = '{"text": "still there?"}' }]
+
+[[reply]]
+text = "The server is gone."
+
+[expect]
+exit = 0
+stdout = "The server is gone.\n"
+stderr_contains = [
+  "MCP server fake stopped and was started again: it exited. It printed: fake-mcp: dying as asked.",
+  "MCP server fake stopped, so its tools fail from here on: it exited. It printed: fake-mcp: dying as asked.",
+]
+
+[[expect.requests]]
+index = 1
+message = -1
+role = "tool"
+contains = "the call may or may not have taken effect (it exited. It printed: fake-mcp: dying as asked)"
+
+[[expect.requests]]
+index = 1
+message = -1
+role = "tool"
+contains = "was started again for this call: anything it held open is gone"
+
+[[expect.requests]]
+index = 2
+message = -1
+role = "tool"
+contains = "anyone there?"
+
+[[expect.requests]]
+index = 5
+message = -1
+role = "tool"
+contains = "MCP server fake: it exited. It printed: fake-mcp: dying as asked."
+
+[[expect.requests]]
+index = 6
+message = -1
+role = "tool"
+contains = "MCP server fake: it exited."

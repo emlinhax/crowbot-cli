@@ -14,11 +14,27 @@ use crate::io::clock;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
-    /// The server stopped answering: why, as best known.
-    Closed(String),
+    /// The server stopped: why, as best known, and whether the request may have reached it.
+    Closed {
+        why: String,
+        sent: bool,
+    },
     TimedOut,
     /// The server answered with an error.
     Remote(String),
+}
+
+/// The end of what a server sends.
+pub struct Gone {
+    pub why: String,
+    /// The request it turned away without acting on it, when that is how it showed.
+    pub refused: Option<u64>,
+}
+
+impl From<String> for Gone {
+    fn from(why: String) -> Self {
+        Self { why, refused: None }
+    }
 }
 
 type Waiting = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, Error>>>>>;
@@ -35,7 +51,7 @@ impl Rpc {
     /// Talks over `outgoing` and `incoming`; `gone` says why when `incoming` ends with no reason.
     pub fn new(
         outgoing: mpsc::UnboundedSender<String>,
-        incoming: mpsc::UnboundedReceiver<Result<String, String>>,
+        incoming: mpsc::UnboundedReceiver<Result<String, impl Into<Gone> + Send + 'static>>,
         gone: String,
     ) -> Self {
         let waiting = Waiting::default();
@@ -71,9 +87,6 @@ impl Rpc {
         params: Value,
         limit: Duration,
     ) -> Result<Value, Error> {
-        if let Some(why) = self.closed() {
-            return Err(Error::Closed(why));
-        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         lock(&self.waiting).insert(id, tx);
@@ -84,13 +97,21 @@ impl Rpc {
             // The protocol has `initialize` run to the end.
             cancel: method != "initialize",
         };
+        let closed = |sent| Error::Closed {
+            why: self.closed().unwrap_or_default(),
+            sent,
+        };
+        // Looked at only now that `rx` waits: a server that stops from here on answers it.
+        if self.closed().is_some() {
+            return Err(closed(false));
+        }
         let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         if self.outgoing.send(line.to_string()).is_err() {
-            return Err(Error::Closed(self.closed().unwrap_or_default()));
+            return Err(closed(false));
         }
         match clock::timeout(limit, rx).await {
             Ok(Ok(answer)) => answer,
-            Ok(Err(_)) => Err(Error::Closed(self.closed().unwrap_or_default())),
+            Ok(Err(_)) => Err(closed(true)),
             Err(_) => Err(Error::TimedOut),
         }
     }
@@ -124,17 +145,17 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 async fn dispatch(
-    mut incoming: mpsc::UnboundedReceiver<Result<String, String>>,
+    mut incoming: mpsc::UnboundedReceiver<Result<String, impl Into<Gone>>>,
     outgoing: mpsc::UnboundedSender<String>,
     waiting: Waiting,
     closed: Arc<Mutex<Option<String>>>,
     gone: String,
 ) {
-    let why = loop {
+    let Gone { why, refused } = loop {
         let line = match incoming.recv().await {
             Some(Ok(line)) => line,
-            Some(Err(why)) => break why,
-            None => break gone,
+            Some(Err(gone)) => break gone.into(),
+            None => break gone.into(),
         };
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             continue;
@@ -171,8 +192,11 @@ async fn dispatch(
         }
     };
     *lock(&closed) = Some(why.clone());
-    for (_, tx) in lock(&waiting).drain() {
-        let _ = tx.send(Err(Error::Closed(why.clone())));
+    for (id, tx) in lock(&waiting).drain() {
+        let _ = tx.send(Err(Error::Closed {
+            why: why.clone(),
+            sent: refused != Some(id),
+        }));
     }
 }
 
@@ -247,12 +271,15 @@ mod tests {
         });
         let _ = out.recv().await;
         drop(answers);
-        assert_eq!(
-            pending.await.unwrap(),
-            Err(Error::Closed("it exited".into()))
-        );
+        let closed = |sent| {
+            Err(Error::Closed {
+                why: "it exited".into(),
+                sent,
+            })
+        };
+        assert_eq!(pending.await.unwrap(), closed(true));
         let later = rpc.request("y", json!({}), Duration::from_secs(5)).await;
-        assert_eq!(later, Err(Error::Closed("it exited".into())));
+        assert_eq!(later, closed(false));
     }
 
     #[tokio::test]

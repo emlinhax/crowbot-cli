@@ -139,6 +139,7 @@ pub struct PairLimits {
 pub struct McpLimits {
     pub start_secs: Limit<u64>,
     pub stop_ms: Limit<u64>,
+    pub restarts: Limit<usize>,
     pub line_bytes: Limit<usize>,
     pub stderr_bytes: Limit<usize>,
     pub list_pages: Limit<usize>,

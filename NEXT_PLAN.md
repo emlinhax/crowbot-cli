@@ -1120,7 +1120,7 @@ the prompt holds.
       `tools` setting excludes is never mentioned
 - [x] 24.3 the run takes the tools once per request from a holder, no behaviour change; a subagent
       keeps the list it started with
-- [ ] 24.4 a server that stopped is started again, at most `mcp.restarts` times a session; its call
+- [x] 24.4 a server that stopped is started again, at most `mcp.restarts` times a session; its call
       is made again only if it never went out or the server, started again, still calls the tool
       read-only; either way the model hears that the server lost what it held
 - [ ] 24.5 `tools/list_changed`: listed again before the next request, that server's tools replaced

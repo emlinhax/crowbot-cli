@@ -17,7 +17,7 @@ use crate::live::event::AgentEvent;
 use crate::mcp::Servers;
 use crate::mcp::protocol::ToolInfo;
 use crate::mcp::schema;
-use crate::mcp::server::Caller;
+use crate::mcp::server::Server;
 use crate::permission::catalog;
 use crate::permission::gate::Ask;
 use crate::text::template::fill;
@@ -29,6 +29,7 @@ static TEXT: LazyLock<Text> = data::load!("tools/mcp.toml");
 struct Text {
     not_object: String,
     failed: String,
+    again: String,
     no_output: String,
     media: String,
     resource: String,
@@ -40,23 +41,22 @@ struct Text {
 
 pub struct McpTool {
     spec: Spec,
-    server: String,
+    server: Arc<Server>,
     /// The name its server knows it by.
     tool: String,
     /// Its server says it changes nothing.
     // CEILING: that is the server's own claim, which PLAN and /undo take on trust. Upgrade: a
     // per-server setting that says whose hints to believe.
     read_only: bool,
-    caller: Caller,
 }
 
 /// Adds every running server's tools to `registry` after the others, servers in name order, so
 /// each request lists them alike; one the model cannot be offered is left out, said at the start.
 pub fn join(servers: &mut Servers, registry: &mut Registry) {
     let mut left_out = Vec::new();
-    for server in servers.running() {
-        for info in &server.tools {
-            let added = McpTool::new(&server.name, info, server.caller()).and_then(|tool| {
+    for server in servers.enabled() {
+        for info in &server.tools() {
+            let added = McpTool::new(server, info).and_then(|tool| {
                 let taken = fill(&TEXT.taken, &[("name", &tool.spec.name)]);
                 registry.add(Arc::new(tool), &[]).map_err(|_| taken)
             });
@@ -77,17 +77,16 @@ pub fn join(servers: &mut Servers, registry: &mut Registry) {
 
 impl McpTool {
     /// `Err` says why the model cannot be offered it.
-    fn new(server: &str, info: &ToolInfo, caller: Caller) -> Result<Self, String> {
+    fn new(server: &Arc<Server>, info: &ToolInfo) -> Result<Self, String> {
         Ok(Self {
             spec: Spec {
-                name: name(server, &info.name),
+                name: name(&server.name, &info.name),
                 description: info.description.clone(),
                 parameters: schema::parameters(&info.input_schema)?,
             },
-            server: server.to_owned(),
+            server: Arc::clone(server),
             tool: info.name.clone(),
             read_only: info.annotations.read_only,
-            caller,
         })
     }
 }
@@ -136,19 +135,26 @@ impl Tool for McpTool {
 
     fn run<'a>(&'a self, args: Value, cx: &'a ToolCx<'a>) -> BoxFuture<'a, Result<Output, String>> {
         Box::pin(async move {
-            let answer = self.caller.call(&self.tool, args).await.map_err(|failed| {
-                if let Some(note) = failed.stopped {
-                    (cx.emit)(AgentEvent::Mcp {
-                        server: self.server.clone(),
-                        note,
-                    });
+            let called = self.server.call(&self.tool, self.read_only, args).await;
+            let server = &self.server.name;
+            if let Some(note) = called.note {
+                (cx.emit)(AgentEvent::Mcp {
+                    server: server.clone(),
+                    note,
+                });
+            }
+            let mut output = match called.answer {
+                Ok(answer) => result::output(answer),
+                Err(why) => {
+                    let vars = [("server", server.as_str()), ("why", &why)];
+                    Output::error(fill(&TEXT.failed, &vars))
                 }
-                fill(
-                    &TEXT.failed,
-                    &[("server", &self.server), ("why", &failed.why)],
-                )
-            })?;
-            Ok(result::output(answer))
+            };
+            if called.again {
+                let again = fill(&TEXT.again, &[("server", server)]);
+                output.content.push_str(&format!("\n\n{again}"));
+            }
+            Ok(output)
         })
     }
 }
@@ -159,7 +165,7 @@ mod tests {
 
     use super::*;
     use crate::config::settings::default_rules;
-    use crate::mcp::server::playing;
+    use crate::mcp::server::testing::{Played, playing, said};
     use crate::mode;
     use crate::permission::gate::Decision;
     use crate::permission::rule::{Action, Rule};
@@ -170,14 +176,13 @@ mod tests {
             .unwrap()
     }
 
-    fn echo() -> McpTool {
-        let caller = playing(|method, params| {
-            (method == "tools/call").then(|| {
-                let said = params["arguments"]["text"].as_str().unwrap_or_default();
-                json!({"content": [{"type": "text", "text": format!("{}: {said}", params["name"])}]})
-            })
+    async fn echo() -> McpTool {
+        let info = info("echo", json!({"type": "object"}));
+        let server = playing("fake", vec![info.clone()], |_, params| {
+            let text = params["arguments"]["text"].as_str().unwrap_or_default();
+            Played::Answer(said(&format!("{}: {text}", params["name"])))
         });
-        McpTool::new("fake", &info("echo", json!({"type": "object"})), caller).unwrap()
+        McpTool::new(&Arc::new(server.await), &info).unwrap()
     }
 
     #[test]
@@ -191,7 +196,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_call_reaches_the_server_by_its_own_name_and_its_text_comes_back() {
-        let tool = echo();
+        let tool = echo().await;
         assert_eq!(tool.spec.name, "fake__echo");
         assert_eq!(tool.spec.description, "d");
         let out = Project::new().run(&tool, json!({"text": "hi"})).await;
@@ -201,8 +206,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_server_that_does_not_answer_fails_the_call_naming_it() {
-        let caller = playing(|_, _| None);
-        let tool = McpTool::new("slow", &info("wait", Value::Null), caller).unwrap();
+        let info = info("wait", Value::Null);
+        let server = playing("slow", vec![info.clone()], |_, _| Played::Silent).await;
+        let tool = McpTool::new(&Arc::new(server), &info).unwrap();
         let out = Project::new().run(&tool, json!({})).await;
         assert!(out.is_error);
         assert!(
@@ -215,8 +221,9 @@ mod tests {
     #[tokio::test]
     async fn manual_asks_auto_runs_plan_refuses_and_a_rule_can_allow_a_server() {
         let project = Project::new();
-        let check = project.check(&echo(), &json!({"text": "hi"})).unwrap();
-        assert!(project.check(&echo(), &json!("hi")).is_err());
+        let echo = echo().await;
+        let check = project.check(&echo, &json!({"text": "hi"})).unwrap();
+        assert!(project.check(&echo, &json!("hi")).is_err());
         let decide = |mode: &str, rules: &[Rule]| decide(mode, rules, &check.asks);
         let mut rules = default_rules();
         assert_eq!(decide("manual", &rules), Decision::Ask);
@@ -232,7 +239,8 @@ mod tests {
         let look: ToolInfo =
             serde_json::from_value(json!({"name": "look", "annotations": {"readOnlyHint": true}}))
                 .unwrap();
-        let tool = McpTool::new("fake", &look, playing(|_, _| None)).unwrap();
+        let server = playing("fake", vec![look.clone()], |_, _| Played::Silent).await;
+        let tool = McpTool::new(&Arc::new(server), &look).unwrap();
         let check = Project::new().check(&tool, &json!({})).unwrap();
         assert!(
             check

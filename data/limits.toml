@@ -136,6 +136,10 @@ reason = "a server started through npx may fetch its package first; past this it
 value = 2000
 reason = "time a server gets to finish once its stdin closes, before it is ended, and to close stderr once it is gone"
 
+[mcp.restarts]
+value = 3
+reason = "how often one server is started again in a session; one that stops more often than that will again"
+
 [mcp.line_bytes]
 value = 8388608
 reason = "the longest message a server may send, as for a chat stream's event"

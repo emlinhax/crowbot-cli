@@ -253,8 +253,10 @@ and ask like bash: MANUAL asks (`permission = "mcp"`, `pattern = "github__*"`,
 `action = "allow"` lets a server's tools run), AUTO runs them, and PLAN refuses them unless the
 server marks a tool read-only (`readOnlyHint`), as `/undo` snapshots before any it does not. The
 model is sent the text of an answer; images, audio and binary resources are named, not sent. A
-call past its limit, or interrupted, is cancelled at the server. A server that stops fails its
-calls at once and is said once; it is not started again. `/status` lists every server, how many
+call past its limit, or interrupted, is cancelled at the server. A server that stops is started
+again by the next call, up to `mcp.restarts` times a session, and the model is told that what it
+held open is gone; the call it stopped under is made again only if it never went out or the tool is
+read-only, so nothing is done twice. `/status` lists every server, how many
 tools it offers, and whether it stopped. What a server says of how to use its tools joins the
 system prompt under its name, up to `mcp.instructions_chars`. Resources, prompts, OAuth logins
 and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp src/tools/mcp`).

@@ -1,6 +1,8 @@
 # What a call to an MCP server's tool says beside the server's answer; {placeholders} are filled in.
 not_object = "the arguments must be a JSON object"
 failed = "MCP server {server}: {why}."
+# Added to the answer of a call that found its server stopped and had it started again.
+again = "[MCP server {server} had stopped and was started again for this call: anything it held open is gone.]"
 no_output = "(no output)"
 # What stands for content that is not text: the model is sent text only.
 media = "[{kind} ({mime}) not shown: only text is passed on]"
