@@ -1085,4 +1085,24 @@ logout the "guest" calls still go out logged in. The rest are small, and most of
 - [x] 23.8 grep takes `literal` and `multiline`
 - [x] 23.9 `wl-copy` on Wayland; `login` keeps a stored key that still works; typing filters
       `/resume`; `update --check`
-- [ ] 23.10 README, one e2e run, and what M23 learned
+- [x] 23.10 README, one e2e run, and what M23 learned
+- e2e (auth, process start): one local batch after 23.9, all 75 and the battery's own 4 passed.
+
+**Learned**
+- A promise in a data file holds only if one place keeps it. `hidden_env.toml` said "no program",
+  and every place that starts one had to remember it; some did not. Now there is one builder, and
+  a new place cannot forget.
+- What a permission check resolves and where the command runs must be the same folder. `cd` ran
+  unasked and the shell stayed there, while the next call's files were still read against the
+  project, so `cat id_rsa` after `cd ~/.ssh` was let through in MANUAL and PLAN. The folder is now
+  taken when a call is checked, and the call runs in that one.
+- A client with a cookie jar sends what it kept whenever the caller sets no cookie. Leaving the
+  header off is not logging out; forum calls have a client without a jar.
+- Limits were measured before they were set. `kuna functions` prints tens of MB on a large binary,
+  so a helper may print 64 MiB, and a single block over about 7,000 characters needs more than 50M
+  cells of the fuzzy match, so its budget is 400M (0.28 s in a release build).
+- A fuzzy match that runs out of budget has to say "no match". Stopping early with one candidate in
+  hand would call an ambiguous edit unique.
+- In a pty, Esc and the next key sent together are Alt and that key. Wait for what Esc does first.
+- Open: `max_body` has to go into the upstream cffetch before the next re-sync. The Windows lines
+  touched here (`after_exit`, the PowerShell tests) were read, not compiled; CI builds them.

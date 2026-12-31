@@ -254,9 +254,9 @@ pub async fn paired(api: &Api, paths: &Paths) -> anyhow::Result<Option<LoggedIn>
 
 /// Pairs this machine once the user has the code `started` gives: opens the page, waits for the
 /// approval, and keeps the device key.
-// CEILING: each pairing mints a key and logout leaves it live (crowbot refuses to revoke the key
-// that asks), so re-pairing one machine fills the account's 25 live keys. Upgrade: a crowbot
-// route that revokes the asking key, called by logout.
+// CEILING: logout leaves its key live (crowbot refuses to revoke the key that asks), so logging
+// out and pairing again fills the account's 25 live keys. Upgrade: a crowbot route that revokes
+// the asking key, called by logout.
 pub async fn pair(api: &Api, paths: &Paths, started: &Started) -> anyhow::Result<LoggedIn> {
     io::proc::open_url(&pair::page());
     let key = pair::wait(api, started).await?;

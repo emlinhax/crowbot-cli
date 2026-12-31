@@ -41,7 +41,7 @@ crowbot --json "..."             # headless, one JSON event per line (fields sta
 crowbot models [--refresh]       # live models, prices and limits
 crowbot presets [new <name>]     # presets and what each picks; `new` writes one to edit
 crowbot forums                   # forums the agent can browse (add, log in, list)
-crowbot update                   # the newest release, now
+crowbot update [--check]         # the newest release, now (or only say whether there is one)
 crowbot install / uninstall      # put crowbot on your PATH, or take it off
 crowbot help                     # every command
 ```
@@ -87,7 +87,8 @@ answer or the change: every request ends with the plan written to `~/.crowbot/pl
 over with `plan_exit`, and a run that ends without one is sent back once to write it.
 A headless run declines every prompt: allow what it needs with `[[permission]]` rules, or use
 `--mode auto`. The key comes from `CROWBOT_API_KEY`, else
-`~/.crowbot/auth.json` (DPAPI-sealed on Windows, 0600 elsewhere).
+`~/.crowbot/auth.json` (DPAPI-sealed on Windows, 0600 elsewhere). No program crowbot starts sees
+that variable (`data/hidden_env.toml`).
 
 ## The session
 
@@ -148,7 +149,7 @@ Inside the session, `/help` lists the commands:
 | `/new` (or `/clear`) | a fresh conversation in a new session file; the last one stays saved |
 | `/models`, `/effort [level]`, `/mode [id]` | model (or preset), reasoning effort or permission mode for the rest of the session |
 | `/presets [new <name>]` | the presets with their rules, to pick one; `new` writes one to edit |
-| `/resume` | go on with an earlier session in this project |
+| `/resume` | go on with an earlier session in this project; typing narrows the list |
 | `/undo`, `/retry` | take back the last prompt and what followed it, files too; `/retry` then sends it again |
 | `/compact [focus]` | summarise earlier turns now, keeping `focus` in mind |
 | `/status` | account and balance, model, mode, context use, what `/undo` restores, MCP servers, cost so far, session file |
@@ -163,7 +164,8 @@ Inside the session, `/help` lists the commands:
 `/login` and `/signup` take effect without a restart, and ask first before they would replace a
 stored account number (signup asks about any stored key). The account number signs in to the
 chat, where the account is topped up and changed; a machine's key, from pairing or signup, spends
-and reads the account here. A refused key in a session opens
+and reads the account here. A paired machine keeps the key it has while crowbot takes it, so to
+switch accounts log out first. A refused key in a session opens
 `/login`; running out of funds or allowance says where the account stands. The project's `AGENTS.md` (else `CLAUDE.md`) joins the
 system prompt at conversation start, up to `agent.instructions_bytes`. On Windows a paste arrives
 as keystrokes; a key burst counts as a paste, so its Enters add lines.
@@ -243,8 +245,8 @@ crowbot asks.
 A later layer changes one key of a server, or turns it off with `enabled = false`. Servers start
 with the session, all at once, each within `mcp.start_secs`; one that does not is named once with
 what it printed, and the run goes on. A project's servers start only once the folder is trusted;
-until then they are listed without their `env` values. No server sees `CROWBOT_API_KEY`
-(`data/hidden_env.toml`).
+until then they are listed without their `env` values. A server sees `CROWBOT_API_KEY` only when
+its own `env` sets it.
 
 Their tools follow crowbot's own as `<server>__<tool>`, described as the server describes them,
 and ask like bash: MANUAL asks (`permission = "mcp"`, `pattern = "github__*"`,
