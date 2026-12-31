@@ -22,8 +22,8 @@ use crate::live::event::{AgentEvent, DeltaKind, Ended, Outcome};
 use crate::live::prompt::{Prompt, Reply};
 use crate::live::state::Shared;
 use crate::mode;
-use crate::models::Catalog;
 use crate::models::preset::Routes;
+use crate::models::{Catalog, Want};
 use crate::permission::gate;
 use crate::text::shorten;
 use crate::text::template::fill;
@@ -64,7 +64,7 @@ pub async fn run(
         shadow,
         mcp,
         ..
-    } = Setup::load(app, from).await?;
+    } = Setup::load(app, from, Want::Current).await?;
     if let Some(gone) = gone {
         term::warn(&words::model_gone(&gone, choice.id()));
     }

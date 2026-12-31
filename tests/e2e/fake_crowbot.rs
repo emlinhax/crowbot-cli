@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Path, Request, State};
@@ -91,6 +92,8 @@ struct Inner {
     /// the session's plan, found under it in the request.
     home: String,
     paths: Vec<String>,
+    /// Whether the model list keeps its callers waiting.
+    models_held: bool,
     /// Each chat request as it came.
     chats: Vec<String>,
     script: VecDeque<Reply>,
@@ -216,6 +219,11 @@ impl Fake {
     /// What `/api/me` answers from now on, as crowbot words it.
     pub fn set_me(&self, me: Value) {
         self.inner.lock().unwrap().me = Some(me);
+    }
+
+    /// The model list answers nobody until this is called again with `false`.
+    pub fn hold_models(&self, held: bool) {
+        self.inner.lock().unwrap().models_held = held;
     }
 
     pub fn stale_proofs(&self, count: usize) {
@@ -368,7 +376,10 @@ async fn github_search() -> Response {
     axum::Json(json!({"total_count": 1, "items": [hit]})).into_response()
 }
 
-async fn models() -> impl IntoResponse {
+async fn models(State(inner): State<Shared>) -> impl IntoResponse {
+    while inner.lock().unwrap().models_held {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     ([(header::CONTENT_TYPE, "application/json")], MODELS)
 }
 

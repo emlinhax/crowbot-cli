@@ -108,6 +108,7 @@ pub struct HttpLimits {
 pub struct ModelLimits {
     pub fetch_timeout_ms: Limit<u64>,
     pub cache_ttl_secs: Limit<u64>,
+    pub cache_max_secs: Limit<u64>,
 }
 
 #[derive(Debug, Deserialize)]

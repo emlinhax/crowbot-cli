@@ -48,6 +48,10 @@ reason = "on the startup path a stale model list beats a slow start (same bound 
 value = 3600
 reason = "prices and limits change without a deploy, but not by the minute"
 
+[models.cache_max_secs]
+value = 604800
+reason = "a session starts on a list this old while the live one is fetched; past a week models come and go, so it waits"
+
 [chat.headers_timeout_secs]
 value = 120
 reason = "crowbot may hold a request while it sizes it against the balance and waits for an upstream slot"

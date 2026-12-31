@@ -10,5 +10,6 @@ mod jobs;
 mod keytest;
 mod login;
 mod mcp;
+mod models;
 mod prompts;
 mod session;

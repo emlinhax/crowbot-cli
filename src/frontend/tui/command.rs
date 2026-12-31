@@ -9,13 +9,17 @@ use crate::app::App;
 use crate::commands::{self, Ctx, Missing, Outcome, Scope, Session};
 use crate::frontend::tui::ui;
 use crate::mcp::Servers;
-use crate::models::{self, Catalog};
+use crate::models::{self, Catalog, Want};
 use crate::text::template;
 
 /// What finished in the background.
 pub enum Work {
     Command(anyhow::Result<Outcome>),
-    Catalog(Catalog),
+    /// The live model list, to pick from when that is what it was fetched for.
+    Catalog {
+        catalog: Catalog,
+        pick: bool,
+    },
     /// The account as the key of generation `changes` (`Api::key_changes`) sees it.
     Account {
         changes: u64,
@@ -57,9 +61,14 @@ pub fn start<'a>(
     }))
 }
 
-/// A fresh model list, fetched without holding up input.
-pub fn refresh_catalog(app: &App) -> BoxFuture<'_, Work> {
-    Box::pin(async move { Work::Catalog(models::load(&app.api, &app.paths, true).await) })
+/// A live model list, fetched without holding up input, to `pick` from or to go on with.
+pub fn refresh_catalog(app: &App, pick: bool) -> BoxFuture<'_, Work> {
+    Box::pin(async move {
+        Work::Catalog {
+            catalog: models::load(&app.api, &app.paths, Want::Live).await,
+            pick,
+        }
+    })
 }
 
 /// Starts the MCP servers behind the welcome screen; quitting ends those still on their way.

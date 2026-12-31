@@ -1217,7 +1217,7 @@ without end. The ideas are from tlw2's PR #5, the code is ours. A cap is off unt
 session file written before this one loads as it did.
 - [x] 27.1 /undo and /retry put the files back beside input; until they are back Enter leaves the
       text where it is, and quitting waits
-- [ ] 27.2 a stale model list is used at once and fetched anew behind the session, up to an age;
+- [x] 27.2 a stale model list is used at once and fetched anew behind the session, up to an age;
       `crowbot models` still waits for the current one
 - [x] 27.3 on the command line a name that only a session has, with words after it, is a prompt
 - [ ] 27.4 commands: `/doctor`, `/stats`, `/diff`, `/permissions <permission> <target>` and

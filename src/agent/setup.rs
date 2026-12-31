@@ -12,7 +12,7 @@ use crate::live::state::Shared;
 use crate::mcp::Servers;
 use crate::mode::{self, Mode};
 use crate::models::choice::{self, Choice};
-use crate::models::{self, Catalog, preset};
+use crate::models::{self, Catalog, Want, preset};
 use crate::session::entry::State;
 use crate::session::transcript::{Resumed, Transcript};
 use crate::snapshot::Shadow;
@@ -54,9 +54,11 @@ pub struct Going {
 }
 
 impl Setup {
-    pub async fn load(app: &App, from: Option<Continue<'_>>) -> anyhow::Result<Self> {
-        let (catalog, shadow) = tokio::join!(
-            models::load(&app.api, &app.paths, false),
+    /// `want` is how current the model list has to be; one that lacks the wanted model is fetched
+    /// anew whatever it says.
+    pub async fn load(app: &App, from: Option<Continue<'_>>, want: Want) -> anyhow::Result<Self> {
+        let (mut catalog, shadow) = tokio::join!(
+            models::load(&app.api, &app.paths, want),
             Shadow::open(&app.paths),
         );
         let (transcript, resumed) = match &from {
@@ -68,7 +70,12 @@ impl Setup {
         };
         let recorded = resumed.as_ref().and_then(|r| r.state.as_ref());
         let mode_too = from.as_ref().is_some_and(|f| f.mode);
-        let going = going_on(app, &catalog, recorded, mode_too)?;
+        let mut going = going_on(app, &catalog, recorded, mode_too);
+        if catalog.outdated() && going.as_ref().map_or(true, |g| g.gone.is_some()) {
+            catalog = models::load(&app.api, &app.paths, Want::Live).await;
+            going = going_on(app, &catalog, recorded, mode_too);
+        }
+        let going = going?;
         let mcp = Arc::new(Servers::new(&app.settings, &app.paths, &app.http));
         let own = Registry::builtin(app.settings.shell.as_deref());
         Ok(Self {

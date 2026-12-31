@@ -43,8 +43,8 @@ use crate::live::event::{AgentEvent, Ended};
 use crate::live::prompt::Prompt;
 use crate::live::state::Shared;
 use crate::mcp::Servers;
-use crate::models::Catalog;
 use crate::models::choice::Choice;
+use crate::models::{Catalog, Want};
 use crate::release::{self, update};
 use crate::session::transcript::Transcript;
 use crate::snapshot::Shadow;
@@ -104,7 +104,7 @@ pub async fn run(
         gone,
         shadow,
         mcp,
-    } = Setup::load(app, from).await?;
+    } = Setup::load(app, from, Want::Recent).await?;
     let session_file = transcript.file().display().to_string();
     let (tx, rx) = mpsc::unbounded_channel();
     let emit = move |event: AgentEvent| {
@@ -338,6 +338,9 @@ impl<'a> Tui<'a> {
         let mut job: Option<BoxFuture<'a, card::Done>> = None;
         let mut work: FuturesUnordered<BoxFuture<'a, Work>> = FuturesUnordered::new();
         work.push(command::start_servers(self.mcp));
+        if self.catalog.outdated() {
+            work.push(command::refresh_catalog(self.app, false));
+        }
         let mut inputs = Box::pin(term::inputs());
         let mut tick = clock::ticks(limits::get().tui.frame_ms.ms());
         let _shared = self.shared;

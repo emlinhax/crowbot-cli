@@ -8,7 +8,7 @@ use crate::data;
 use crate::io::term;
 use crate::models::preset::{self, Preset};
 use crate::models::preset_table::{folder_note, header, row, rule_rows};
-use crate::models::{self, choice};
+use crate::models::{self, Want, choice};
 use crate::text::table;
 use crate::text::template::fill;
 
@@ -52,7 +52,7 @@ impl Command for Presets {
                 (Scope::Cli, Some(name)) => {
                     // The new preset's rule names a model; the default, or what its preset falls
                     // back on.
-                    let catalog = models::load(&cx.app.api, paths, false).await;
+                    let catalog = models::load(&cx.app.api, paths, Want::Current).await;
                     let chosen =
                         choice::find(&catalog, &preset::load(paths), &cx.app.settings.model);
                     let model =
