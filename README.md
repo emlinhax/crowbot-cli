@@ -243,15 +243,17 @@ more to set up. Start the plugin inside IDA first (Edit → Plugins → MCP), an
 crowbot asks.
 
 A later layer changes one key of a server, or turns it off with `enabled = false`. Servers start
-with the session, all at once, each within `mcp.start_secs`; one that does not is named once with
-what it printed, and the run goes on. A project's servers start only once the folder is trusted;
-until then they are listed without their `env` values. A server sees `CROWBOT_API_KEY` only when
-its own `env` sets it.
+beside the session, all at once, each within `mcp.start_secs`; the first prompt waits for them, and
+one that does not start is named once with what it printed. A project's servers start only once the
+folder is trusted; until then they are listed without their `env` values. A server sees
+`CROWBOT_API_KEY` only when its own `env` sets it.
 
 Their tools follow crowbot's own as `<server>__<tool>`, described as the server describes them,
 and ask like bash: MANUAL asks (`permission = "mcp"`, `pattern = "github__*"`,
 `action = "allow"` lets a server's tools run), AUTO runs them, and PLAN refuses them unless the
-server marks a tool read-only (`readOnlyHint`), as `/undo` snapshots before any it does not. The
+server marks a tool read-only (`readOnlyHint`), as `/undo` snapshots before any it does not. A tool
+whose schema no request can carry is left out and said once; one a server adds while it runs is
+offered from the next request on. The
 model is sent the text of an answer; images, audio and binary resources are named, not sent. A
 call past its limit, or interrupted, is cancelled at the server. A server that stops is started
 again by the next call, up to `mcp.restarts` times a session, and the model is told that what it

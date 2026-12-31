@@ -1127,4 +1127,21 @@ the prompt holds.
       where they stand
 - [x] 24.6 servers start behind the welcome screen, and the first turn waits for them; `/status`
       says "starting"
-- [ ] 24.7 README, one e2e run, a session by hand with a slow server, and what M24 learned
+- [x] 24.7 README, one e2e run, a session by hand with a slow server, and what M24 learned
+- e2e: one local batch after 24.6, all 79 and the battery's own 4 passed. By hand: the screen is up
+  while a server that takes 20 s starts, Esc ends the wait, and quitting leaves no process behind.
+
+**Learned**
+- Whether a call may be made again is two questions, not one: could it have happened already, and
+  is it still what was let through. A server that comes back as another version can list the same
+  tool as one that writes, so both are asked of the server as it runs now.
+- A 404 for our session is the one failure that proves a call was not acted on. Every other end of a
+  connection leaves that open, and then only a read may be repeated.
+- `Rpc` looked whether the server was gone before it began to wait, so one that stopped in between
+  left the request to wait out its limit. Look after the wait is set up.
+- Two parts that wait for one start must not both be able to drive it: with a `OnceCell`, Esc in the
+  turn would have killed the servers it was waiting for. One part starts, the others watch.
+- Moving the servers behind the screen meant moving when the system prompt is written. It is written
+  once, by the first turn that knows the servers, since a second version costs the vendor's cache.
+- Open: a server at a URL can only say its tools changed on an answer, as there is no GET stream
+  (`CEILING:` in `mcp/http.rs`). A stop is noticed by the next call, not when it happens.
