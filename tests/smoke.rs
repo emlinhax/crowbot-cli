@@ -25,6 +25,7 @@ async fn crowbot(args: &[&str]) -> Run {
         args,
         None,
         Some(&key),
+        &[],
     )
     .await
 }

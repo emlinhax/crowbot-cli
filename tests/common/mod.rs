@@ -88,7 +88,8 @@ pub fn user_env(user: &Path) -> Vec<(&'static str, String)> {
     ]
 }
 
-/// Runs crowbot headless in `project` with `args`, within `RUN_LIMIT`.
+/// Runs crowbot headless in `project` with `args`, within `RUN_LIMIT`; `env` goes over
+/// `launch_env`'s.
 pub async fn launch(
     home: &Path,
     user: &Path,
@@ -96,6 +97,7 @@ pub async fn launch(
     args: &[&str],
     api_url: Option<&str>,
     key: Option<&str>,
+    env: &[(String, String)],
 ) -> Run {
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_crowbot"));
     command
@@ -108,6 +110,7 @@ pub async fn launch(
     }
     command
         .envs(launch_env(home, user, api_url, key))
+        .envs(env.iter().cloned())
         .kill_on_drop(true);
     let output = tokio::time::timeout(RUN_LIMIT, command.output())
         .await

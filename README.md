@@ -371,6 +371,7 @@ TLS: rustls for crowbot's API, BoringSSL for the web.
 | `make lint` | `cargo fmt --check`, `clippy -D warnings` (includes the io-wrapper rule) |
 | `make test` | unit, snapshot, renderer and data-integrity tests |
 | `make e2e` | binary vs fake crowbot, including PTY sessions and the battery's runner |
+| `make live` | the tools against the real zword, obscura, `mcp-server-time`, `mcp-server-git` (all on `PATH`) and GitHub (`GITHUB_TOKEN`); the model is scripted, so it costs nothing |
 | `make golden` | rewrite failing goldens and snapshots |
 | `make smoke` | real API round trip, needs `CROWBOT_SMOKE_KEY` (costs a fraction of a cent) |
 | `make battery-setup` | clone the battery's repos into `bench/cache/`, install their dependencies, check every planted bug fails its check (runs the repos' code) |

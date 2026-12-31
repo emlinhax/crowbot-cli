@@ -3,7 +3,7 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 CARGO ?= cargo
 
-.PHONY: lint test e2e smoke battery battery-setup golden check build
+.PHONY: lint test e2e live smoke battery battery-setup golden check build
 
 lint:
 	$(CARGO) fmt -- --check
@@ -15,6 +15,10 @@ test:
 # The battery's own tests run here too, against the fake; its live runs are ignored.
 e2e:
 	$(CARGO) test --locked --test e2e --test battery
+
+# Real programs and servers under a scripted model: free, but they are not ours, so never in CI.
+live:
+	$(CARGO) test --locked --test e2e live:: -- --ignored
 
 # Real API, real (tiny) spend; never in CI.
 smoke:
