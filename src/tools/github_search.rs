@@ -89,7 +89,15 @@ fn kinds() -> Vec<&'static str> {
 
 /// The first of the token variables that is set: its name and the token.
 fn token() -> Option<(&'static str, String)> {
-    let set = |name: &'static String| Some((name.as_str(), io::env::var(name)?));
+    first_token(io::env::var)
+}
+
+/// One kept in a file or a CI secret can bring its line end, which no header may hold.
+fn first_token(var: impl Fn(&str) -> Option<String>) -> Option<(&'static str, String)> {
+    let set = |name: &'static String| {
+        let token = var(name)?.trim().to_owned();
+        (!token.is_empty()).then_some((name.as_str(), token))
+    };
     DATA.tokens.iter().find_map(set)
 }
 
@@ -245,6 +253,22 @@ mod tests {
 
     use super::*;
     use crate::tools::testing::Project;
+
+    #[test]
+    fn a_tokens_line_end_is_left_out_and_a_blank_one_is_none() {
+        let set = |github: &'static str| {
+            first_token(move |name| {
+                let value = if name == "GITHUB_TOKEN" {
+                    github
+                } else {
+                    "two"
+                };
+                Some(value.to_owned())
+            })
+        };
+        assert_eq!(set("one\n"), Some(("GITHUB_TOKEN", "one".to_owned())));
+        assert_eq!(set(" \n"), Some(("GH_TOKEN", "two".to_owned())));
+    }
 
     #[test]
     fn every_part_of_a_line_names_fields_its_kind_has() {
