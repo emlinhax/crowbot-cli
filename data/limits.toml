@@ -148,6 +148,10 @@ reason = "the most of a small model's window those turns may take, so that a sum
 value = 85
 reason = "a request past this share of the window, after the model's room to reply, summarises first: the rest is for the next tool results"
 
+[compaction.reply_pct]
+value = 30
+reason = "the most of the window kept free for a reply: some models list their whole window as their longest one, and 30% is past what any other lists"
+
 [compaction.length_overflow_pct]
 value = 95
 reason = "a reply cut off with prompt and output this close to the window ran out of window, not of output"

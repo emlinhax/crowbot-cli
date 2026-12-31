@@ -185,6 +185,7 @@ pub struct JobLimits {
 #[serde(deny_unknown_fields)]
 pub struct CompactionLimits {
     pub threshold_pct: Limit<u64>,
+    pub reply_pct: Limit<u64>,
     pub length_overflow_pct: Limit<u64>,
     pub keep_tokens: Limit<usize>,
     pub keep_pct: Limit<usize>,
