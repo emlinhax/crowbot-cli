@@ -64,7 +64,6 @@ pub fn tools(kind: &Kind, registry: &Registry, depth: usize) -> Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::permission::catalog;
     use crate::tools::testing::{Project, sample};
 
     #[test]
@@ -103,7 +102,7 @@ mod tests {
             let args = sample(&tool.spec().parameters);
             if let Ok(check) = project.check(tool.as_ref(), &args) {
                 for ask in check.asks {
-                    assert!(!catalog::changes_things(&ask.permission), "{name}: {ask:?}");
+                    assert!(!ask.changes_things(), "{name}: {ask:?}");
                 }
             }
         }

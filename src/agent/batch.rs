@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use futures_util::future::join_all;
 use serde_json::Value;
@@ -103,9 +104,8 @@ pub(super) async fn run<'a>(
         };
         group.push(slot);
         if edits || i + 1 == calls.len() {
-            let changes = |a: &Ask| catalog::changes_things(&a.permission);
-            if group.iter().flatten().any(|c| c.asks(changes)) && run.root().before.get().is_none()
-            {
+            if group.iter().flatten().any(|c| c.asks(Ask::changes_things)) {
+                run.root().changed.store(true, Ordering::Relaxed);
                 snapshot(run).await;
             }
             let group = std::mem::take(&mut group);
@@ -120,6 +120,9 @@ pub(super) async fn run<'a>(
 /// Keeps the files as they are, before the first call that may change them runs. When the
 /// shadow fails here, the frontend hears it once.
 async fn snapshot(run: &Run<'_>) {
+    if run.root().before.get().is_some() {
+        return;
+    }
     let shadow = run.cx.shadow;
     let was_on = shadow.off().is_none();
     // Subagents changing files at once wait for the one snapshot rather than take their own.

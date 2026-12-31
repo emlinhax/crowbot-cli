@@ -1,6 +1,8 @@
 //! The agent loop (after pi's agent-loop): ask the model, run what it calls, feed the results
 //! back, until it stops calling tools. Messages queued meanwhile are delivered at safe points.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::agent::batch::{self, Batch};
 use crate::agent::compact::{self, Why};
 use crate::agent::context;
@@ -46,6 +48,7 @@ pub(crate) async fn run_under(
             Some(parent) => parent.plan_file.clone(),
             None => tools::plan_file(&cx.app.paths, transcript.id()),
         },
+        changed: AtomicBool::new(false),
         before: tokio::sync::OnceCell::new(),
         session: transcript.file().to_path_buf(),
         parent,
@@ -217,12 +220,11 @@ pub(crate) async fn run_under(
             }
             // Before ending: if a check is configured and this run changed files, run it; a failure
             // is handed back so the model fixes it rather than ending broken (capped, so no loop).
-            let changed = run.before.get().is_some();
             if let Some(parts) = verify::failure(
                 &cx.app.settings,
                 &cx.app.paths,
                 cancel,
-                changed,
+                run.changed.load(Ordering::Relaxed),
                 parent.is_none(),
                 verified,
             )
@@ -442,8 +444,6 @@ mod tests {
     async fn a_failing_check_continues_the_run_until_the_model_fixes_it() {
         // The model changes a file and stops; the configured check fails until an `ok.flag` exists,
         // so its failure is handed back; the model creates the flag, the check passes, the run ends.
-        // Needs git: the changed-files gate rides on the run's snapshot (shadow), which is off
-        // without a work tree.
         let scripted = vec![
             reply(
                 "",
@@ -458,9 +458,7 @@ mod tests {
             ),
             text("Fixed and done."),
         ];
-        let Some(mut h) = Harness::new(scripted).await.with_git().await else {
-            return; // no git on this machine
-        };
+        let mut h = Harness::new(scripted).await;
         h.app.settings.verify = Some("test -f ok.flag".into());
         let (ended, _, _) = h.run(&shared("auto"), |_, _| {}).await;
         assert_eq!(ended.outcome, Outcome::Done);
@@ -473,6 +471,16 @@ mod tests {
             sent.contains("test -f ok.flag") && sent.contains("failed after your changes"),
             "the failing check should have been handed back: {sent}"
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_run_that_only_looked_around_is_not_checked() {
+        let look = [("c1", "bash", json!({"command": "ls && git log -1"}))];
+        let mut h = Harness::new(vec![reply("", &look, "tool_calls"), text("seen")]).await;
+        h.app.settings.verify = Some("false".into());
+        h.run(&shared("auto"), |_, _| {}).await;
+        assert_eq!(h.requests().len(), 2);
     }
 
     #[tokio::test]
@@ -539,9 +547,7 @@ mod tests {
             ),
             text("done now"),
         ];
-        let Some(mut h) = Harness::new(scripted).await.with_git().await else {
-            return; // no git on this machine
-        };
+        let mut h = Harness::new(scripted).await;
         h.app.settings.verify = Some("test -f ok.flag".into());
         let (ended, _, _) = h.run(&shared("auto"), |_, _| {}).await;
         assert_eq!(ended.outcome, Outcome::Done);

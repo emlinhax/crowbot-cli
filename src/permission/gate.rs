@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::permission::rule::{self, Action, Rule};
+use crate::permission::{catalog, lists};
 
 /// One thing a tool call needs cleared: a permission and the targets it applies to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,6 +16,13 @@ impl Ask {
             permission: permission.to_owned(),
             patterns: vec![pattern.into()],
         }
+    }
+
+    /// Whether a call that asks this may change files, itself or through a command it runs.
+    pub fn changes_things(&self) -> bool {
+        let inspects = self.permission == catalog::BASH.name
+            && self.patterns.iter().all(|c| lists::only_inspects(c));
+        catalog::changes_things(&self.permission) && !inspects
     }
 }
 

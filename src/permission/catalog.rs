@@ -27,9 +27,8 @@ macro_rules! permissions {
     };
 }
 
-/// Whether permission `name` lets a call change files or run commands, which may change them:
-/// what the run snapshots the project before.
-pub fn changes_things(name: &str) -> bool {
+/// Whether permission `name` lets a call change files or run commands, which may change them.
+pub(super) fn changes_things(name: &str) -> bool {
     ALL.iter()
         .find(|p| p.name == name)
         .is_some_and(|p| matches!(p.effect, Effect::ChangesFiles | Effect::RunsCommands))

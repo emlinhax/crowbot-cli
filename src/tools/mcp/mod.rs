@@ -241,10 +241,7 @@ mod tests {
         let tool = McpTool::new(&Arc::new(server), &look).unwrap();
         let check = Project::new().check(&tool, &json!({})).unwrap();
         assert!(
-            check
-                .asks
-                .iter()
-                .all(|a| !catalog::changes_things(&a.permission)),
+            check.asks.iter().all(|a| !a.changes_things()),
             "{:?}",
             check.asks
         );

@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 use crate::data;
+use crate::text::wildcard::wildcard;
 
 static LISTS: LazyLock<BTreeMap<String, List>> = data::load!("command_lists.toml");
 
@@ -29,6 +30,18 @@ pub fn patterns(name: &str) -> Option<Vec<String>> {
     )
 }
 
+/// Whether `command` only looks: an inspection, with no flag that makes it write or run another
+/// program.
+pub fn only_inspects(command: &str) -> bool {
+    let listed = |name| {
+        patterns(name)
+            .into_iter()
+            .flatten()
+            .any(|p| wildcard(&p, command))
+    };
+    listed("inspect") && !listed("unsafe_flags")
+}
+
 /// Each command matches alone or followed by arguments: `git log` and `git log -5`, never
 /// `git logx`.
 pub fn commands(commands: &[String]) -> impl Iterator<Item = String> + '_ {
@@ -47,5 +60,20 @@ mod tests {
         assert!(!inspect.iter().any(|p| p == "git branch *"));
         assert!(patterns("checks").is_some() && patterns("unsafe_flags").is_some());
         assert!(patterns("nope").is_none());
+    }
+
+    #[test]
+    fn an_inspection_that_can_write_is_not_only_one() {
+        for looks in ["git log -5", "ls", "find . -name '*.rs'", "git branch"] {
+            assert!(only_inspects(looks), "{looks}");
+        }
+        for writes in [
+            "make",
+            "find . -delete",
+            "git diff --output=x",
+            "git branch new",
+        ] {
+            assert!(!only_inspects(writes), "{writes}");
+        }
     }
 }

@@ -17,6 +17,8 @@ pub mod testing;
 pub mod verify;
 pub mod written;
 
+use std::sync::atomic::AtomicBool;
+
 use tokio_util::sync::CancellationToken;
 
 use crate::api::models::Model;
@@ -96,6 +98,8 @@ pub(crate) struct Run<'a> {
     /// Where PLAN mode writes its plan; the only file it may change. A subagent's is its
     /// parent's.
     plan_file: String,
+    /// Whether a call that may change files was cleared, a subagent's at its parent's (`root`).
+    changed: AtomicBool,
     /// The files before the prompt's first change, once a call that may change them is
     /// cleared; a subagent's change takes its parent's (`root`), so one prompt has one.
     before: tokio::sync::OnceCell<String>,

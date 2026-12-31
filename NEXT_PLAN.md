@@ -1154,7 +1154,7 @@ asked again. The ideas are from tlw2's PR #5, the code is ours. What the user ap
 runs: working in the background asks as the same command does, and a job never outlives the session.
 - [x] 25.1 the calls after an edit in the same reply wait for it; shell and `task` calls still run
       together
-- [ ] 25.2 the configured check runs after any change, with or without git; commands that only
+- [x] 25.2 the configured check runs after any change, with or without git; commands that only
       inspect are none
 - [ ] 25.3 a summary carries the open todos; the kept tail is a share of a small window; sizes count
       only what is sent; the model is told not to call tools while it summarises
