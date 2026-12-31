@@ -13,7 +13,7 @@ use crate::api::models::Model;
 use crate::api::wire::{Replay, WireMessage};
 use crate::config::limits;
 use crate::conversation::error::ErrorInfo;
-use crate::conversation::message::{Message, Part, Usage};
+use crate::conversation::message::{Finish, Message, Part, Usage};
 use crate::data;
 use crate::live::event::{AgentEvent, Ended, Outcome};
 use crate::live::state::Shared;
@@ -141,28 +141,38 @@ async fn summarise(
         parts: vec![Part::Text { text: ask }],
     });
     let tools = cx.tools.now().wire();
-    let turn = Turn {
-        model: cx.model,
-        effort: cx.effort,
-        system: cx.system,
-        messages: &messages,
-        tools: &tools,
-        words_only: true,
-    };
-    let sent = request::send(cx, shared, &turn, cancel, &mut |_| {}).await;
-    let (reply, took) = sent.map_err(|_| {
-        let unsent = ErrorInfo::local("summary_unsent", "the request was not sent");
-        headline(&unsent)
-    })?;
-    if let Some(error) = &reply.error {
-        return Err(headline(error));
+    let (mut spent, mut took) = (None::<Usage>, Duration::ZERO);
+    // Some vendors read nothing from their cache once calls are forbidden, so the first request
+    // only asks for words; one answered with a call is sent again with calls forbidden.
+    for words_only in [false, true] {
+        let turn = Turn {
+            model: cx.model,
+            effort: cx.effort,
+            system: cx.system,
+            messages: &messages,
+            tools: &tools,
+            words_only,
+        };
+        let sent = request::send(cx, shared, &turn, cancel, &mut |_| {}).await;
+        let (reply, time) = sent.map_err(|_| {
+            let unsent = ErrorInfo::local("summary_unsent", "the request was not sent");
+            headline(&unsent)
+        })?;
+        took += time;
+        if let Some(usage) = reply.usage {
+            *spent.get_or_insert_default() += usage;
+        }
+        if let Some(error) = &reply.error {
+            return Err(headline(error));
+        }
+        let text = Part::text_of(&reply.parts);
+        let called = reply.finish == Finish::ToolCalls && !words_only;
+        if !called && !text.trim().is_empty() {
+            return Ok((text, spent, took));
+        }
     }
-    let text = Part::text_of(&reply.parts);
-    if text.trim().is_empty() {
-        let empty = ErrorInfo::local("summary_empty", "the reply held no text");
-        return Err(headline(&empty));
-    }
-    Ok((text, reply.usage, took))
+    let empty = ErrorInfo::local("summary_empty", "the reply held no text");
+    Err(headline(&empty))
 }
 
 /// `summary` with the open todos after it, when the messages kept from `kept` on do not hold the
@@ -211,7 +221,7 @@ fn cut(messages: &[Message], from: usize, model: &Model) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::conversation::message::{Assistant, Finish, ToolResult};
+    use crate::conversation::message::{Assistant, ToolResult};
 
     fn big(role: &str) -> Message {
         let text = "x".repeat(limits::get().compaction.keep_tokens.value * 2);

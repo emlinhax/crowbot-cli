@@ -1041,7 +1041,7 @@ mod tests {
         assert!(!asked_to_summarise(&requests[0]));
         assert!(asked_to_summarise(&requests[1]));
         let choices = [0, 1, 2].map(|i| requests[i]["tool_choice"].as_str());
-        assert_eq!(choices, [None, Some("none"), None]);
+        assert_eq!(choices, [None, None, None]);
         assert_eq!(requests[0]["tools"], requests[1]["tools"]);
         assert!(
             requests[2]["messages"]
@@ -1051,6 +1051,27 @@ mod tests {
         assert!(!requests[2]["messages"].to_string().contains("question 0"));
         assert!(events.iter().any(|e| e["type"] == "compaction_end"));
         assert!(transcript.context().0.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_summary_answered_with_a_call_is_asked_for_again_with_calls_forbidden() {
+        let call = [("c1", "read", json!({"path": "a.txt"}))];
+        let h = Harness::new(vec![
+            reply_sized("", &call, "tool_calls", 90_000),
+            reply("I will read it first.", &call, "tool_calls"),
+            text("SUMMARY of the questions"),
+            text("done"),
+        ])
+        .await;
+        h.write("a.txt", "a");
+        let (ended, transcript, _) = h.run_in(long(&h), &shared("auto"), |_, _| {}).await;
+        assert_eq!(ended.outcome, Outcome::Done);
+        let requests = h.requests();
+        let choices = [0, 1, 2, 3].map(|i| requests[i]["tool_choice"].as_str());
+        assert_eq!(choices, [None, None, Some("none"), None]);
+        assert_eq!(requests[1]["messages"], requests[2]["messages"]);
+        let (summary, _) = transcript.context();
+        assert!(summary.unwrap().contains("SUMMARY of the questions"));
     }
 
     #[tokio::test]
