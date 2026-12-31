@@ -55,6 +55,13 @@ pub fn moves(command: &str) -> bool {
         .is_some_and(|(first, _)| FILE.moves.contains(first))
 }
 
+/// The folder `command` changes to, as written, when all it does is `cd` there.
+pub fn enters(command: &str) -> Option<String> {
+    let mut words = words(command).into_iter().map(|(word, _)| word);
+    let (cd, dir, more) = (words.next()?, words.next()?, words.next());
+    (cd == "cd" && !dir.starts_with('-') && more.is_none()).then_some(dir)
+}
+
 fn is_here(dir: &str, here: &Path) -> bool {
     matches!(dir, "." | "./") || Path::new(dir) == here
 }
@@ -112,6 +119,10 @@ mod tests {
             "git log",
         ] {
             assert_eq!(strip(elsewhere).as_deref(), Some(elsewhere));
+        }
+        assert_eq!(enters("cd 'my dir'").as_deref(), Some("my dir"));
+        for not_one_folder in ["cd", "cd -", "cd -P a", "cd a b", "pushd a", "ls a"] {
+            assert_eq!(enters(not_one_folder), None, "{not_one_folder}");
         }
         assert!(moves("cd src") && moves("pushd /tmp"));
         assert!(!moves("cdx") && !moves("git -C x log"));

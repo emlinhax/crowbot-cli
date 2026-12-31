@@ -5,7 +5,7 @@
 
 pub mod filter;
 pub mod split;
-mod workdir;
+pub mod workdir;
 
 use std::path::Path;
 

@@ -17,8 +17,11 @@ use spill::{Sink, Spill};
 use super::{Check, Output, Refusal, Spec, Tool, ToolCx, target};
 use crate::config::limits;
 use crate::data;
+use crate::io;
 use crate::io::proc::{self, Ended, ShellCommand};
 use crate::permission;
+use crate::permission::bash::split::split;
+use crate::permission::bash::workdir;
 use crate::text::controls;
 use crate::text::template::fill;
 use crate::text::truncate::{self, Keep};
@@ -114,8 +117,9 @@ impl Tool for Bash {
                     &[("shell", &self.shell.name), ("error", &e.to_string())],
                 )
             })?;
-            // A leading `cd` carries to the next call, so the model need not repeat it.
-            if let Some(next) = next_cwd(&args.command, &cx.cwd, &cx.app.paths.project) {
+            // A `cd` carries to the next call, so the model need not repeat it.
+            let ok = ended == Ended::Exited(Some(0));
+            if let Some(next) = next_cwd(&args.command, &cx.cwd, &cx.app.paths.project, ok) {
                 cx.shared.set_cwd(next);
             }
             Ok(self.report(&sink, ended, secs, &cx.app.paths.tmp_dir()))
@@ -203,33 +207,33 @@ impl Bash {
     }
 }
 
-/// Where a `cd` as the command's first statement leaves the shell, so the next call starts there.
-/// CEILING: only a leading, unquoted `cd <dir>`; a `cd` later in the command, or a path with spaces
-/// or shell expansion, is not tracked — the model just repeats it, as it did before.
-fn next_cwd(command: &str, current: &Path, project: &Path) -> Option<PathBuf> {
-    let first = permission::bash::split::split(command)
-        .commands
-        .into_iter()
-        .next()?;
-    let mut words = first.split_whitespace();
-    if words.next()? != "cd" {
-        return None;
+/// Where the command's `cd`s leave the shell, so the next call starts there; `None` when that is
+/// where it was. Past a failure, or in a line that may run in a subshell, only those that open it
+/// surely ran here.
+/// CEILING: read off the text, so a `cd` behind `||` or in a pipe is followed though the shell may
+/// not have been. Upgrade: have the shell report where it ended.
+fn next_cwd(command: &str, current: &Path, project: &Path, ok: bool) -> Option<PathBuf> {
+    let line = split(command);
+    let every = ok && !line.complex;
+    let mut at = current.to_path_buf();
+    for command in &line.commands {
+        match workdir::enters(command) {
+            // One that is no folder failed, or is not spelled out here; the shell stayed.
+            Some(dir) => {
+                let dir = io::fs::canonical(&at.join(dir));
+                if io::fs::is_dir(&dir) {
+                    at = dir;
+                }
+            }
+            None if every => {}
+            None => break,
+        }
     }
-    let target = words.next().filter(|w| !w.starts_with('-'))?;
-    if words.next().is_some() {
-        return None;
-    }
-    let joined = match Path::new(target).is_absolute() {
-        true => PathBuf::from(target),
-        false => current.join(target),
-    };
-    let path = crate::io::fs::canonical(&joined);
     // Back in the project, it is the project as the model's environment spells it.
-    let path = match path == crate::io::fs::canonical(project) {
-        true => project.to_path_buf(),
-        false => path,
-    };
-    crate::io::fs::is_dir(&path).then_some(path)
+    if at == io::fs::canonical(project) {
+        at = project.to_path_buf();
+    }
+    (at != current).then_some(at)
 }
 
 #[cfg(test)]
@@ -249,28 +253,28 @@ mod tests {
     }
 
     #[test]
-    fn a_leading_cd_moves_the_working_directory_for_the_next_call() {
-        let root = tempfile::tempdir().unwrap();
-        let sub = root.path().join("sub");
-        crate::io::fs::make_dir(&sub).unwrap();
-        let canon = crate::io::fs::canonical(&sub);
-        // Absolute and relative `cd` both land on the subdir.
+    fn a_cd_moves_the_working_directory_for_the_next_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = io::fs::canonical(dir.path());
+        for sub in ["a/b", "my dir"] {
+            io::fs::make_dir(&root.join(sub)).unwrap();
+        }
+        let after = |command: &str, ok| next_cwd(command, &root, &root, ok);
+        let to = |sub: &str| Some(root.join(sub));
         assert_eq!(
-            next_cwd(
-                &format!("cd {} && ls", sub.display()),
-                root.path(),
-                root.path()
-            ),
-            Some(canon.clone())
+            after(&format!("cd {}/a && ls", root.display()), true),
+            to("a")
         );
-        assert_eq!(
-            next_cwd("cd sub && ls -la", root.path(), root.path()),
-            Some(canon)
-        );
-        // No `cd`, a missing dir, or a non-plain `cd` leave it unchanged.
-        assert_eq!(next_cwd("objdump -d x", root.path(), root.path()), None);
-        assert_eq!(next_cwd("cd nope && x", root.path(), root.path()), None);
-        assert_eq!(next_cwd("cd -", root.path(), root.path()), None);
+        assert_eq!(after("cd a && cd b && make", true), to("a/b"));
+        assert_eq!(after("make; cd 'my dir'; ls", true), to("my dir"));
+        for stays in ["ls a", "cd nope; ls", "cd -", "cd a; make; cd .."] {
+            assert_eq!(after(stays, true), None, "{stays}");
+        }
+        // What failed may have been the command before the second `cd`.
+        assert_eq!(after("cd a && make && cd b", false), to("a"));
+        // A subshell's `cd` ends with it.
+        assert_eq!(after("cd a && (cd b && make)", true), to("a"));
+        assert_eq!(after("(cd a && make)", true), None);
     }
 
     #[test]
@@ -300,7 +304,7 @@ mod tests {
             "cat a.rs",
             "the project is elsewhere from here, so a.rs is not sub/a.rs"
         );
-        assert_eq!(next_cwd(&back, &root.join("sub"), &root), Some(root));
+        assert_eq!(next_cwd(&back, &root.join("sub"), &root, true), Some(root));
     }
 
     #[test]
