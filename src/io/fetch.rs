@@ -5,10 +5,12 @@ use std::time::Duration;
 
 use cffetch::{CfClient, CfError};
 
-/// One client for the session, so each browser profile keeps its cookies between fetches.
+/// The session's two clients: pages keep cookies between fetches, as a browser does; an API's
+/// caller holds its own session, so a login it has dropped must not live on in a jar.
 #[derive(Clone)]
 pub struct Fetch {
-    client: CfClient,
+    pages: CfClient,
+    apis: CfClient,
     timeout: Duration,
 }
 
@@ -34,7 +36,7 @@ pub struct Post<'a> {
     pub url: &'a str,
     pub body: Vec<u8>,
     pub content_type: &'a str,
-    /// A `Cookie` header to send as-is; set, it keeps cffetch's own jar out of the request.
+    /// The `Cookie` header, sent as it is; `None` sends no cookie at all.
     pub cookie: Option<&'a str>,
 }
 
@@ -69,17 +71,21 @@ impl From<CfError> for FetchError {
 impl Fetch {
     /// `timeout` bounds a whole fetch, every browser profile it tries included.
     pub fn new(timeout: Duration) -> Result<Self, FetchError> {
-        let client = CfClient::builder().timeout(timeout).build()?;
-        Ok(Self { client, timeout })
+        let client = |jar| CfClient::builder().timeout(timeout).cookie_store(jar);
+        Ok(Self {
+            pages: client(true).build()?,
+            apis: client(false).build()?,
+            timeout,
+        })
     }
 
     pub async fn get(&self, url: &str) -> Result<Fetched, FetchError> {
-        self.run(self.client.get(url)).await
+        self.run(self.pages.get(url)).await
     }
 
     pub async fn post(&self, req: Post<'_>) -> Result<Fetched, FetchError> {
         let mut build = self
-            .client
+            .apis
             .post(req.url)
             .header("content-type", req.content_type)
             .body(req.body);
@@ -196,5 +202,43 @@ mod tests {
         assert!(body.contains("cookie=bbsessionhash=prev"), "{body}");
         assert!(body.contains("body=<methodCall/>"), "{body}");
         assert_eq!(got.set_cookies, ["sess=abc; Path=/", "extra=1"]);
+    }
+
+    /// Answers with the cookies it was sent, and sets one of its own.
+    async fn cookies(headers: axum::http::HeaderMap) -> impl axum::response::IntoResponse {
+        let sent = headers.get("cookie").and_then(|v| v.to_str().ok());
+        (
+            [("set-cookie", "sess=abc; Path=/")],
+            sent.unwrap_or("none").to_owned(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_page_gets_its_cookies_back_and_an_api_only_the_one_it_is_given() {
+        use axum::routing::{get, post};
+
+        let base = crate::testing::serve(|_| {
+            axum::Router::new()
+                .route("/api", post(cookies))
+                .route("/page", get(cookies))
+        })
+        .await;
+        let fetch = Fetch::new(Duration::from_secs(5)).unwrap();
+        let api = || async {
+            let request = Post {
+                url: &format!("{base}/api"),
+                body: Vec::new(),
+                content_type: "text/xml",
+                cookie: None,
+            };
+            String::from_utf8(fetch.post(request).await.unwrap().body).unwrap()
+        };
+        let page = || async {
+            let got = fetch.get(&format!("{base}/page")).await.unwrap();
+            String::from_utf8(got.body).unwrap()
+        };
+        assert_eq!([api().await, api().await], ["none", "none"]);
+        assert_eq!([page().await, page().await], ["none", "sess=abc"]);
+        assert_eq!(api().await, "none");
     }
 }

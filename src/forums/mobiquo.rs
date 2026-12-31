@@ -477,6 +477,17 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn after_a_logout_the_forum_sees_a_guest() {
+        let (forum, seen) = fake().await;
+        let client = client();
+        login(&client, &forum, "crow", "secret").await.unwrap();
+        // Logged out, the store no longer holds the cookies the login was given.
+        let guest = search(&client, &forum, "aimbot", 1).await.unwrap_err();
+        assert!(guest.to_string().contains("not logged in"), "{guest}");
+        assert_eq!(seen.lock().unwrap().cookie, "");
+    }
+
     #[test]
     fn the_last_page_counts_whole_pages_of_posts() {
         let per = i64::from(limits::get().forums.page_size.value.get());
