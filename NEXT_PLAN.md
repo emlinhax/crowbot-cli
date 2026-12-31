@@ -1189,7 +1189,7 @@ from tlw2's PR #5, the code is ours.
 - [x] 26.1 `github_search`: each kind of thing to find is a table in its data file; its own
       permission, which PLAN allows as it allows webfetch; `explore` has it; the prompt says when a
       token goes along
-- [ ] 26.2 webfetch draws a page with obscura where that is installed; it reaches a private address
+- [x] 26.2 webfetch draws a page with obscura where that is installed; it reaches a private address
       only when that is the host asked for
 - [ ] 26.3 `zword`, listed only where it is installed; its commands and their flags are data, and a
       command takes no flag but its own

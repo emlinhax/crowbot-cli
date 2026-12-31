@@ -28,6 +28,10 @@ reason = "a page or forum call slower than this is not worth waiting for"
 value = 5242880
 reason = "larger pages are rarely text a model can use, and a forum's page of posts is far smaller"
 
+[webfetch.draw_secs]
+value = 45
+reason = "obscura's own wait for the page (http.fetch_timeout_secs), the five seconds it lets one settle, and its start"
+
 [github.hits]
 value = 20
 reason = "a page of results the model can weigh at a glance; it can ask for the next"

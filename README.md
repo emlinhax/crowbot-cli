@@ -123,6 +123,12 @@ lists sessions only; the model can go on with one that has answered, by the `tas
 with. `--json` wraps a subagent's events in `{"type":"child","call_id":…}`; add up cost from
 `message_end` events at any depth, or from the task's `tool_end` usage, not both.
 
+`webfetch` reads a page without running its scripts. With
+[obscura](https://github.com/h4ckf0r0day/obscura), a headless browser, on `PATH`, a page that has
+scripts or asks for a real browser is drawn by it instead. The permission names the host you asked
+for; where the page's own scripts or redirects lead inside obscura is not asked about, though it
+reaches an address on your machine or network only when that is the host you asked for.
+
 `github_search` finds repositories, code, issues, commits and users on GitHub. It asks as
 `permission = "github"`, by the kind of thing searched for, and PLAN allows it. With `GITHUB_TOKEN`
 or `GH_TOKEN` set, the search is sent with that token (the prompt says so) and sees what it may see;
