@@ -1060,3 +1060,27 @@ nowhere here, and the words say so; on `/signup` the first Esc warns, the second
 - Open: re-pairing one machine fills its account's live keys (`CEILING:` at `auth::pair`).
   `[replace].device` says "can be paired again", which assumes the number is at hand. The release
   to `prod` waits for the user's go, before crowbot's deploy 2.
+
+## M23 — Our own gaps, and the small fixes (planned 2026-12-31)
+tlw2's PR #5 offers about 20,000 lines on top of M22. Gone through group by group with the user: a
+keep list, written fresh here in five milestones (M23 to M27), nothing merged and nothing pasted.
+Reading it also showed two gaps of our own, which go first. `data/hidden_env.toml` promises that no
+program crowbot starts can read its key, but git at session start, kuna, the editor and the browser
+opener inherit it. And a forum's login cookie stays in the jar the page fetches use, so after a
+logout the "guest" calls still go out logged in. The rest are small, and most of them close a
+`CEILING:`.
+- [ ] 23.0 the fakes' replies (SSE turns, forum XML) in `tests/common/`, one copy for unit and e2e
+- [ ] 23.1 one builder in `io/proc/` makes every command: the hidden names off, then the caller's
+      `unset`, then its `env`, so an MCP server's explicit `env` still wins
+- [ ] 23.2 forum calls go through a client without a cookie jar; pages keep theirs
+- [ ] 23.3 what a helper prints is read up to a limit, past it an error; a command that floods its
+      output waits for crowbot instead of filling its memory
+- [ ] 23.4 a page is cut while it downloads (`max_body` in cffetch), and webfetch says so
+- [ ] 23.5 an edit keeps each line's own CRLF or LF; the fuzzy match has a budget, and running out
+      is no match, never an ambiguous one that looks unique
+- [ ] 23.6 a refusal says whether a rule or the mode's lock refused
+- [ ] 23.7 bash follows every `cd` it can read, not just a leading one
+- [ ] 23.8 grep takes `literal` and `multiline`
+- [ ] 23.9 `wl-copy` on Wayland; `login` keeps a stored key that still works; typing filters
+      `/resume`; `update --check`
+- [ ] 23.10 README, one e2e run, and what M23 learned
