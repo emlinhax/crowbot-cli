@@ -16,6 +16,7 @@ use crate::api::chat::{self, Turn};
 use crate::api::models::Model;
 use crate::config::limits;
 use crate::conversation::message::{Finish, Message, Part, ToolCall};
+use crate::io;
 use crate::live::event::{AgentEvent, Ended, Outcome};
 use crate::live::state::{Reminder, Shared};
 use crate::session::entry::{Snap, State};
@@ -118,11 +119,13 @@ pub(crate) async fn run_under(
                 tools: &listed,
                 words_only: false,
             };
+            let asked = io::clock::instant();
             let reply = chat::stream(&cx.app.api, &turn, cancel, &mut |event| {
                 (cx.emit)(AgentEvent::from(event));
             })
             .await;
-            record(cx, transcript, Message::Assistant(reply.clone()));
+            let message = Message::Assistant(reply.clone());
+            reported(cx, transcript.push_timed(message, asked.elapsed()));
             let finish = reply.finish;
             let calls: Vec<ToolCall> = reply.tool_calls().cloned().collect();
             let written = calls.is_empty() && written::wrote_calls(&Part::text_of(&reply.parts));
@@ -162,11 +165,11 @@ pub(crate) async fn run_under(
                 finishing = calls.iter().any(|c| c.name == tools::FINISH)
                     && results
                         .iter()
-                        .filter(|r| r.name != tools::FINISH)
-                        .all(|r| !r.is_error);
+                        .filter(|(r, _)| r.name != tools::FINISH)
+                        .all(|(r, _)| !r.is_error);
                 handed = results
                     .iter()
-                    .any(|r| r.name == tools::PLAN_EXIT && !r.is_error);
+                    .any(|(r, _)| r.name == tools::PLAN_EXIT && !r.is_error);
                 // The snapshot goes in the file before the changes it lets /undo take back; only
                 // the frontend's run writes one, its subagents' changes included.
                 if let Some(before) = run.before.get().filter(|_| !snapped && parent.is_none()) {
@@ -177,8 +180,8 @@ pub(crate) async fn run_under(
                     };
                     reported(cx, transcript.snapshot(&prompt_id, trees));
                 }
-                for result in results {
-                    record(cx, transcript, Message::Tool(result));
+                for (result, took) in results {
+                    reported(cx, transcript.push_timed(Message::Tool(result), took));
                 }
                 if cancel.is_cancelled() {
                     break 'run Outcome::Aborted;

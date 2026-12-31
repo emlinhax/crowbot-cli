@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::Context;
 
@@ -136,17 +137,27 @@ impl Transcript {
     /// Keeps `message`, then writes it. The first failed write is returned and stops saving; later
     /// messages stay in memory.
     pub fn push(&mut self, message: Message) -> Result<(), Unsaved> {
-        self.keep(message, None)
+        self.keep(message, None, None)
     }
 
     /// `push` for a prompt, with what it is sent under.
     pub fn push_prompt(&mut self, message: Message, state: State) -> Result<(), Unsaved> {
-        self.keep(message, Some(state))
+        self.keep(message, Some(state), None)
     }
 
-    fn keep(&mut self, message: Message, state: Option<State>) -> Result<(), Unsaved> {
+    /// `push` for a reply or a call's result, with how long it took.
+    pub fn push_timed(&mut self, message: Message, took: Duration) -> Result<(), Unsaved> {
+        self.keep(message, None, Some(took))
+    }
+
+    fn keep(
+        &mut self,
+        message: Message,
+        state: Option<State>,
+        took: Option<Duration>,
+    ) -> Result<(), Unsaved> {
         let id = entry::new_id();
-        let written = self.saved(|store| store.append(&id, &message, state));
+        let written = self.saved(|store| store.append(&id, &message, state, took));
         self.messages.push(message);
         self.ids.push(id);
         written
@@ -359,6 +370,7 @@ mod tests {
             overflow: false,
             model: "m".into(),
             usage: None,
+            took_ms: None,
         };
         transcript.compact(2, summary).unwrap();
         let (said, tail) = transcript.context();

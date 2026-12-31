@@ -1,0 +1,22 @@
+name = "stats"
+summary = "Show what this conversation used, by model and by tool: tokens, cost, calls and time"
+usage = "stats"
+scope = ["session"]
+
+# What /stats shows; {placeholders} are filled in.
+[text]
+none = "Nothing has been sent yet, so there is nothing to count."
+body = """
+About {cost} in all, with what was taken back, summaries and subagents.
+
+| Model | Requests | Failed | Tokens in | Cached | Tokens out | Cost | Time |
+|---|--:|--:|--:|--:|--:|--:|--:|
+{models}"""
+tools = """
+| Tool | Calls | Failed | Time |
+|---|--:|--:|--:|
+{tools}"""
+model = "| {name} | {times} | {failed} | {input} | {cached} | {output} | {cost} | {took} |"
+tool = "| {name} | {times} | {failed} | {took} |"
+gone = "subagents without a file"
+no_time = "–"

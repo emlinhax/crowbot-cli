@@ -4,6 +4,7 @@
 pub mod entry;
 pub mod list;
 pub mod reader;
+pub mod stats;
 pub mod store;
 pub mod table;
 pub mod transcript;

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use futures_util::future::join_all;
 use serde_json::Value;
@@ -16,6 +17,7 @@ use crate::agent::Run;
 use crate::agent::doom_loop;
 use crate::agent::model_text;
 use crate::conversation::message::{Message, ToolCall, ToolResult};
+use crate::io;
 use crate::live::event::AgentEvent;
 use crate::live::prompt::{Prompt, Reply};
 use crate::mode::{self, DoomLoop};
@@ -26,7 +28,8 @@ use crate::text::template::fill;
 use crate::tools::{self, AnyTool, Output, Refusal, Registry, ToolCx};
 
 pub struct Batch {
-    pub results: Vec<ToolResult>,
+    /// Each call's result, and how long it ran.
+    pub results: Vec<(ToolResult, Duration)>,
     /// The user declined without a word: stop the run.
     pub stop: bool,
 }
@@ -163,7 +166,7 @@ async fn settle<'a>(
     run: &'a Run<'a>,
     calls: &'a [ToolCall],
     slots: Vec<Slot>,
-) -> (Vec<ToolResult>, bool) {
+) -> (Vec<(ToolResult, Duration)>, bool) {
     let settled = join_all(slots.into_iter().zip(calls).map(|(slot, call)| async move {
         let mut stop = false;
         (run.cx.emit)(AgentEvent::ToolStart {
@@ -171,6 +174,7 @@ async fn settle<'a>(
             name: call.name.clone(),
             arguments: call.arguments.clone(),
         });
+        let started = io::clock::instant();
         let done = match slot {
             Err(refused) => ToolResult {
                 asks: refused.asks,
@@ -197,7 +201,7 @@ async fn settle<'a>(
         (run.cx.emit)(AgentEvent::ToolEnd {
             result: done.clone(),
         });
-        (done, stop)
+        ((done, started.elapsed()), stop)
     }))
     .await;
     let stop = settled.iter().any(|(_, stop)| *stop);

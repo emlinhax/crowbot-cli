@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::config::paths::Paths;
 use crate::conversation::message::Message;
@@ -95,6 +96,7 @@ impl Store {
         id: &str,
         message: &Message,
         state: Option<State>,
+        took: Option<Duration>,
     ) -> anyhow::Result<()> {
         if let Some(header) = &self.header {
             self.write(header)?;
@@ -107,6 +109,7 @@ impl Store {
             ts: io::clock::now(),
             message: message.clone(),
             state,
+            took_ms: took.map(|t| t.as_millis() as u64),
         })
     }
 
@@ -162,8 +165,12 @@ mod tests {
             !io::fs::exists(store.path()),
             "a session that has said nothing has no file"
         );
-        store.append("a", &Message::user_text("one"), None).unwrap();
-        store.append("b", &Message::user_text("two"), None).unwrap();
+        store
+            .append("a", &Message::user_text("one"), None, None)
+            .unwrap();
+        store
+            .append("b", &Message::user_text("two"), None, None)
+            .unwrap();
         let text = io::fs::read_string(store.path()).unwrap().unwrap();
         let entries = entry::parse(&text);
         assert!(matches!(entries[0], Entry::Session { .. }));

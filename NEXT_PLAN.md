@@ -1220,7 +1220,7 @@ session file written before this one loads as it did.
 - [x] 27.2 a stale model list is used at once and fetched anew behind the session, up to an age;
       `crowbot models` still waits for the current one
 - [x] 27.3 on the command line a name that only a session has, with words after it, is a prompt
-- [ ] 27.4 commands: `/doctor`, `/stats`, `/diff`, `/permissions <permission> <target>` and
+- [x] 27.4 commands: `/doctor`, `/stats`, `/diff`, `/permissions <permission> <target>` and
       `crowbot trust status|allow|revoke`
 - [ ] 27.5 `[budget]`: a cap for a prompt and one for a session, asked about when reached; a run
       that cannot ask ends with the outcome `budget`

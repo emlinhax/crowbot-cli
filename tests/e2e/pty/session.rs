@@ -332,6 +332,9 @@ async fn undo_puts_back_what_a_subagent_changed() {
     let ended = in_session(&fake, sandbox, Some(ENV_KEY), |s| {
         s.submit("make b");
         s.wait_done("The subagent made it.");
+        // The subagent's own calls and requests are in the figures.
+        s.submit("/stats");
+        s.wait_for("│ write │     1 │      0 │");
         s.submit("/undo");
         s.wait_for("1 file it changed is back as it was.");
         s.send(CTRL_C);

@@ -182,6 +182,7 @@ Inside the session, `/help` lists the commands:
 | `/permissions <permission> <target>` | whether a call would be allowed, asked about or refused in this mode, and by which rule: `/permissions bash make deploy` (also `crowbot permissions …`) |
 | `/jobs [stop <number>]` | what works beside the conversation, or stop one of them; the rest goes on |
 | `/status` | account and balance, model, mode, context use, what `/undo` restores, MCP servers, cost so far, session file |
+| `/stats` | what the conversation used, by model and by tool: requests, tokens, cost, calls and time, with what was taken back, summaries and subagents |
 | `/account` | balance and plan, the last `account.usage_days` of spend by model, balance fallback on or off, the account's keys (revoke any but this session's own). A machine's own key sees all of it but changes none: only the account number may, in the chat |
 | `/copy` | the last reply to the clipboard, as markdown |
 | `/init` | crowbot studies the project and writes its `AGENTS.md` |
@@ -322,7 +323,7 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 | `src/commands/` | One file per command (effect-only ones share `fixed.rs`), registered in `commands/mod.rs`. |
 | `src/frontend/` | What drives a run: `print` (headless) and `tui/` (the session), and the words and tool cards both share. |
 | `src/text/` | Styled lines, theme, markdown, tables, highlighting, diffs. |
-| `src/session/` | Append-only JSONL session files under `~/.crowbot/sessions/<project>/`: their entries, the tree reader that finds the current branch, the list `/resume` shows, undo. |
+| `src/session/` | Append-only JSONL session files under `~/.crowbot/sessions/<project>/`: their entries, the tree reader that finds the current branch, the list `/resume` shows, the figures `/stats` shows, undo. |
 | `src/snapshot/` | The shadow git `/undo` restores files from. |
 | `src/battery/` | The hidden `crowbot battery report`: a battery's runs counted by tool, shell command, stand-in, sequence and replayed gate verdict, then candidate changes ranked by count. |
 | `src/config/` | Layered settings, locations, limits and the trusted-folder list. |

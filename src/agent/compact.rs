@@ -13,6 +13,7 @@ use crate::api::wire::{Replay, WireMessage};
 use crate::conversation::error::ErrorInfo;
 use crate::conversation::message::{Message, Part, Usage};
 use crate::data;
+use crate::io;
 use crate::live::event::{AgentEvent, Ended, Outcome};
 use crate::live::state::Shared;
 use crate::session::entry::Summary;
@@ -76,6 +77,7 @@ pub async fn compact(
         });
         return Ok(false);
     };
+    let asked = io::clock::instant();
     let done = summarise(
         cx,
         transcript,
@@ -92,6 +94,7 @@ pub async fn compact(
                 overflow: why.overflow,
                 model: cx.model.id.clone(),
                 usage,
+                took_ms: Some(asked.elapsed().as_millis() as u64),
             };
             if let Err(unsaved) = transcript.compact(cut, summary) {
                 (cx.emit)(AgentEvent::Unsaved {
