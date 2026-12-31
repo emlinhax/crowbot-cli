@@ -204,6 +204,82 @@ async fn undo_puts_back_the_files_the_prompt_changed() {
     );
 }
 
+/// A `git` in front of the real one, whose checkouts wait until `go` exists.
+#[cfg(unix)]
+fn hold_checkouts(sandbox: &mut Sandbox, go: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = std::env::var("PATH").unwrap();
+    let real = std::env::split_paths(&path)
+        .map(|dir| dir.join("git"))
+        .find(|git| git.exists())
+        .unwrap();
+    let bin = sandbox.user().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\ncase \" $* \" in *' checkout '*) while [ ! -e '{}' ]; do sleep 0.05; done;; esac\nexec '{}' \"$@\"\n",
+        go.display(),
+        real.display()
+    );
+    std::fs::write(bin.join("git"), script).unwrap();
+    std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    sandbox.set_env("PATH", &format!("{}:{path}", bin.display()));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn files_are_put_back_beside_input_and_before_the_session_ends() {
+    for quit in [false, true] {
+        let fake = Fake::start().await;
+        fake.script([
+            Reply::call("bash", r#"{"command": "printf two > a.txt"}"#),
+            Reply::text("Changed it."),
+        ]);
+        let mut sandbox = Sandbox::default();
+        sandbox.write_home("config.toml", "mode = \"auto\"\n");
+        sandbox.write_project("a.txt", "one");
+        let git = std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(sandbox.project())
+            .status();
+        if !git.is_ok_and(|s| s.success()) {
+            return;
+        }
+        let go = sandbox.user().join("go");
+        hold_checkouts(&mut sandbox, &go);
+        let ended = in_session(&fake, sandbox, Some(ENV_KEY), move |s| {
+            s.submit("change it");
+            s.wait_done("Changed it.");
+            s.submit("/undo");
+            s.wait_gone("Changed it.");
+            if quit {
+                s.submit("/quit");
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    std::fs::write(go, "").unwrap();
+                });
+                return;
+            }
+            s.submit("and more");
+            s.wait_for("Still putting files back");
+            std::fs::write(go, "").unwrap();
+            s.wait_for("1 file it changed is back as it was.");
+            // What was typed meanwhile is still there, after the prompt taken back.
+            s.wait_for("› change it");
+            s.wait_for("and more");
+            s.send(CTRL_C);
+        })
+        .await;
+        let file = ended.sandbox.project().join("a.txt");
+        assert_eq!(
+            std::fs::read_to_string(file).unwrap(),
+            "one",
+            "quit: {quit}"
+        );
+        assert_eq!(fake.hits("/v1/chat/completions"), 2);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn retry_sends_the_last_prompt_again_without_its_first_reply() {
     let fake = Fake::start().await;

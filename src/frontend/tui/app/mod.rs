@@ -53,7 +53,7 @@ use crate::text::theme;
 use crate::text::units;
 use crate::tools::Toolbox;
 use account::AccountView;
-use conversation::Switch;
+use conversation::{Switch, TakenBack};
 use turn::{Job, NextTurn};
 
 type Turn<'a> = Pin<Box<dyn Future<Output = (Transcript, Ended)> + 'a>>;
@@ -202,6 +202,8 @@ struct Tui<'a> {
     /// The model that answered last and the effort it was sent, which a preset may have picked.
     served: Option<(Model, Option<String>)>,
     account: AccountView,
+    /// Files are being put back, and nothing is sent until they are.
+    undoing: bool,
     /// The plan last put in the transcript, so an editor closed without a change adds nothing.
     plan: Option<String>,
 }
@@ -250,6 +252,7 @@ impl<'a> Tui<'a> {
             context_tokens: None,
             served: None,
             account: AccountView::new(),
+            undoing: false,
             plan: None,
         };
         tui.feed.set_welcome(tui.welcome());
@@ -331,6 +334,7 @@ impl<'a> Tui<'a> {
     ) -> (u64, Option<Transcript>) {
         let mut transcript = Some(transcript);
         let mut turn: Option<Turn<'a>> = None;
+        let mut undo: Option<BoxFuture<'a, TakenBack>> = None;
         let mut job: Option<BoxFuture<'a, card::Done>> = None;
         let mut work: FuturesUnordered<BoxFuture<'a, Work>> = FuturesUnordered::new();
         work.push(command::start_servers(self.mcp));
@@ -364,6 +368,15 @@ impl<'a> Tui<'a> {
                     }
                     Step::Continue
                 }
+                back = async { undo.as_mut().expect("guarded by the branch condition").await }, if undo.is_some() => {
+                    undo = None;
+                    let (owned, again) = self.taken_back(back);
+                    match again {
+                        Some(prompt) => turn = Some(self.start(Job::Prompt(prompt), owned, &turns)),
+                        None => transcript = Some(owned),
+                    }
+                    Step::Continue
+                }
                 done = async { job.as_mut().expect("guarded by the branch condition").await }, if job.is_some() => {
                     job = None;
                     self.job_done(done)
@@ -389,25 +402,23 @@ impl<'a> Tui<'a> {
                 // Typed text queues while a turn runs; only a command's message gets here.
                 Step::Send(text) => match transcript.take() {
                     Some(owned) => turn = Some(self.start(Job::Prompt(text), owned, &turns)),
-                    None => self.feed.notice(&ui::get().text.busy, "warn"),
+                    None => self.say_busy(),
                 },
                 Step::Compact(focus) => match transcript.take() {
                     Some(owned) => turn = Some(self.start(Job::Compact(focus), owned, &turns)),
-                    None => self.feed.notice(&ui::get().text.busy, "warn"),
+                    None => self.say_busy(),
                 },
-                // CEILING: the restore runs in the loop, so a huge one holds the screen up to
-                // `snapshot.timeout_secs`. Upgrade: run it as `Work` and hold sends meanwhile.
                 Step::Undo { again } => match transcript.take() {
-                    Some(mut owned) => match self.take_back(&mut owned, again).await {
-                        Some(prompt) => turn = Some(self.start(Job::Prompt(prompt), owned, &turns)),
+                    Some(mut owned) => match self.take_back(&mut owned) {
+                        Some(undone) => undo = Some(self.put_back(undone, owned, again)),
                         None => transcript = Some(owned),
                     },
-                    None => self.feed.notice(&ui::get().text.busy, "warn"),
+                    None => self.say_busy(),
                 },
                 // A turn holds the transcript while it runs.
                 Step::Session(to) => match transcript.take() {
                     Some(old) => transcript = Some(self.switch_to(old, to)),
-                    None => self.feed.notice(&ui::get().text.busy, "warn"),
+                    None => self.say_busy(),
                 },
             }
             // Closing a card drops whatever it was waiting on.
@@ -415,7 +426,21 @@ impl<'a> Tui<'a> {
                 job = None;
             }
         }
+        // Files half put back are neither the user's nor the run's.
+        if let Some(undo) = undo {
+            transcript = Some(undo.await.transcript);
+        }
         (self.cost_micros, transcript)
+    }
+
+    /// Why what was asked for has to wait: a turn or an undo has the transcript.
+    fn say_busy(&mut self) {
+        let text = &ui::get().text;
+        let why = match self.undoing {
+            true => &text.undoing,
+            false => &text.busy,
+        };
+        self.feed.notice(why, "warn");
     }
 
     /// Says what the user has yet to hear of the MCP servers.

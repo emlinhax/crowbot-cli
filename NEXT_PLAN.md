@@ -1215,7 +1215,7 @@ Putting files back holds the screen still, a stale model list holds up the start
 session says what it changed, where its money went or why a call would be refused. A run can spend
 without end. The ideas are from tlw2's PR #5, the code is ours. A cap is off until it is set, and a
 session file written before this one loads as it did.
-- [ ] 27.1 /undo and /retry put the files back beside input; until they are back Enter leaves the
+- [x] 27.1 /undo and /retry put the files back beside input; until they are back Enter leaves the
       text where it is, and quitting waits
 - [ ] 27.2 a stale model list is used at once and fetched anew behind the session, up to an age;
       `crowbot models` still waits for the current one

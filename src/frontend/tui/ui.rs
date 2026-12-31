@@ -327,6 +327,7 @@ pub struct Text {
     pub copied: String,
     pub nothing_to_copy: String,
     pub busy: String,
+    pub undoing: String,
     pub effort_set: String,
     pub effort_unsent: String,
     pub new_conversation: String,
