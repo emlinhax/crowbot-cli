@@ -2,13 +2,15 @@ use std::sync::LazyLock;
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{Check, Output, Refusal, Spec, Tool, ToolCx};
 use crate::data;
 use crate::permission::catalog;
 use crate::permission::gate::Ask;
 use crate::text::template::fill;
+
+pub const NAME: &str = "todowrite";
 
 static SPEC: LazyLock<Spec> = super::spec!("todowrite");
 
@@ -42,6 +44,32 @@ enum Status {
     Completed,
 }
 
+impl Todo {
+    fn is_open(&self) -> bool {
+        self.status != Status::Completed
+    }
+}
+
+fn lines<'a>(todos: impl IntoIterator<Item = &'a Todo>) -> String {
+    let line = |t: &Todo| {
+        let mark = match t.status {
+            Status::Pending => &TEXT.pending,
+            Status::InProgress => &TEXT.in_progress,
+            Status::Completed => &TEXT.completed,
+        };
+        format!("{mark} {}", t.content)
+    };
+    let lines: Vec<String> = todos.into_iter().map(line).collect();
+    lines.join("\n")
+}
+
+/// The open todos of the list in a result's `details`, a line each; `None` when none is open.
+pub fn open(details: &Value) -> Option<String> {
+    let list = Args::deserialize(details).ok()?;
+    let open = lines(list.todos.iter().filter(|t| t.is_open()));
+    (!open.is_empty()).then_some(open)
+}
+
 /// The latest call's list is the current list, so the transcript itself is the state.
 pub struct TodoWrite;
 
@@ -62,25 +90,9 @@ impl Tool for TodoWrite {
         _cx: &'a ToolCx<'a>,
     ) -> BoxFuture<'a, Result<Output, String>> {
         Box::pin(async move {
-            let lines: Vec<String> = args
-                .todos
-                .iter()
-                .map(|t| {
-                    let mark = match t.status {
-                        Status::Pending => &TEXT.pending,
-                        Status::InProgress => &TEXT.in_progress,
-                        Status::Completed => &TEXT.completed,
-                    };
-                    format!("{mark} {}", t.content)
-                })
-                .collect();
-            let open = args
-                .todos
-                .iter()
-                .filter(|t| t.status != Status::Completed)
-                .count();
+            let open = args.todos.iter().filter(|t| t.is_open()).count();
             let open = fill(&TEXT.open, &[("open", &open.to_string())]);
-            Ok(Output::ok(format!("{}\n\n{open}", lines.join("\n")))
+            Ok(Output::ok(format!("{}\n\n{open}", lines(&args.todos)))
                 .with_details(json!({"todos": args.todos})))
         })
     }
@@ -101,5 +113,6 @@ mod tests {
         ]});
         let out = project.run(&TodoWrite, todos).await;
         assert_eq!(out.content, "[x] a\n[>] b\n[ ] c\n\n2 open.");
+        assert_eq!(open(&out.details.unwrap()).unwrap(), "[>] b\n[ ] c");
     }
 }

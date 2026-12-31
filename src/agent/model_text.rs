@@ -29,6 +29,7 @@ pub struct ModelText {
     pub verify_failed: String,
     pub compact_focus: String,
     pub compacted: String,
+    pub summary_todos: String,
 }
 
 pub fn get() -> &'static ModelText {

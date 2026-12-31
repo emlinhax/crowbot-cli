@@ -1,5 +1,5 @@
 //! Summarising earlier turns so the conversation keeps within the model's window: everything but a
-//! recent tail (`compaction.keep_tokens`) becomes a summary the model writes itself
+//! recent tail (`compaction.keep_tokens`, `keep_pct`) becomes a summary the model writes itself
 //! (data/prompts/compact.md), sent ahead of the tail from then on.
 
 use crate::agent::{RunCtx, context, model_text};
@@ -8,6 +8,8 @@ use crate::config::limits;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::error::headline;
+use crate::api::models::Model;
+use crate::api::wire::{Replay, WireMessage};
 use crate::conversation::error::ErrorInfo;
 use crate::conversation::message::{Message, Part, Usage};
 use crate::data;
@@ -16,6 +18,7 @@ use crate::live::state::Shared;
 use crate::session::entry::Summary;
 use crate::session::transcript::Transcript;
 use crate::text::template::fill;
+use crate::tools::todowrite;
 
 /// Why a summary was made, as the file and the frontends record it.
 #[derive(Clone, Copy)]
@@ -64,7 +67,7 @@ pub async fn compact(
         overflow: why.overflow,
     });
     let from = transcript.summarised();
-    let Some(cut) = cut(&transcript.messages, from) else {
+    let Some(cut) = cut(&transcript.messages, from, cx.model) else {
         (cx.emit)(AgentEvent::CompactionEnd {
             summarised: 0,
             kept: transcript.messages.len() - from,
@@ -84,7 +87,7 @@ pub async fn compact(
     let (usage, error) = match done {
         Ok((text, usage)) => {
             let summary = Summary {
-                summary: text,
+                summary: with_todos(text, &transcript.messages, cut),
                 auto: why.auto,
                 overflow: why.overflow,
                 model: cx.model.id.clone(),
@@ -139,9 +142,8 @@ async fn summarise(
         system: cx.system,
         messages: &messages,
         tools: &tools,
+        words_only: true,
     };
-    // CEILING: nothing stops the model calling a tool here (no `tool_choice`); a reply with no
-    // text fails the compaction. Upgrade: send `tool_choice: "none"` once crowbot passes it on.
     let reply = chat::stream(&cx.app.api, &turn, cancel, &mut |_| {}).await;
     if let Some(error) = &reply.error {
         return Err(headline(error));
@@ -154,16 +156,42 @@ async fn summarise(
     Ok((text, reply.usage))
 }
 
+/// `summary` with the open todos after it, when the messages kept from `kept` on do not hold the
+/// list themselves: the model reads its list nowhere else.
+fn with_todos(summary: String, messages: &[Message], kept: usize) -> String {
+    let list = messages
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(i, m)| match m {
+            Message::Tool(r) if r.name == todowrite::NAME => Some((i, r.details.as_ref()?)),
+            _ => None,
+        });
+    match list
+        .filter(|(i, _)| *i < kept)
+        .map(|(_, d)| todowrite::open(d))
+    {
+        Some(Some(todos)) => fill(
+            &model_text::get().summary_todos,
+            &[("summary", summary.trim_end()), ("todos", &todos)],
+        ),
+        _ => summary,
+    }
+}
+
 /// Where the word-for-word tail starts: the latest prompt or reply from which the messages to
-/// the end reach `compaction.keep_tokens`, so a call is never kept without its result. `None`
-/// when everything since `from` fits.
+/// the end, as `model` is sent them, reach `compaction.keep_tokens` or `keep_pct` of its window,
+/// so a call is never kept without its result. `None` when everything since `from` fits.
 // CEILING: tokens are estimated as bytes / `compaction.bytes_per_token`, with no tokenizer.
-fn cut(messages: &[Message], from: usize) -> Option<usize> {
+fn cut(messages: &[Message], from: usize, model: &Model) -> Option<usize> {
     let limits = &limits::get().compaction;
-    let budget = limits.keep_tokens.value * limits.bytes_per_token.value;
+    let share = model.context_window as usize * limits.keep_pct.value / 100;
+    let budget = limits.keep_tokens.value.min(share) * limits.bytes_per_token.value;
+    let replay = Replay::to(model);
     let mut bytes = 0;
     for i in (from..messages.len()).rev() {
-        bytes += serde_json::to_string(&messages[i]).map_or(0, |s| s.len());
+        let sent = WireMessage::from_message(&messages[i], &replay);
+        bytes += serde_json::to_string(&sent).map_or(0, |s| s.len());
         if bytes >= budget && !matches!(messages[i], Message::Tool(_)) {
             return (i > from).then_some(i);
         }
@@ -194,8 +222,17 @@ mod tests {
         }
     }
 
+    fn windowed(context_window: u64) -> Model {
+        Model {
+            context_window,
+            ..crate::testing::model(false)
+        }
+    }
+
     #[test]
     fn the_tail_starts_at_a_prompt_or_reply_once_it_holds_enough() {
+        let model = windowed(1_000_000);
+        let cut = |messages: &[Message], from| cut(messages, from, &model);
         let small = Message::user_text("hi");
         // Everything fits: nothing to summarise.
         assert_eq!(cut(&[small.clone(), small.clone()], 0), None);
@@ -204,5 +241,49 @@ mod tests {
         assert_eq!(cut(&messages, 0), Some(2));
         // Not before what an earlier summary already covers.
         assert_eq!(cut(&messages, 2), None);
+    }
+
+    #[test]
+    fn a_small_window_keeps_a_shorter_tail() {
+        let messages = [big("user"), big("assistant"), big("user"), big("assistant")];
+        assert_eq!(cut(&messages, 0, &windowed(1_000_000)), Some(2));
+        assert_eq!(cut(&messages, 0, &windowed(32_000)), Some(3));
+    }
+
+    fn todos(details: serde_json::Value) -> Message {
+        let Message::Tool(result) = big("tool") else {
+            unreachable!()
+        };
+        Message::Tool(ToolResult {
+            name: todowrite::NAME.into(),
+            content: "short".into(),
+            details: Some(details),
+            ..result
+        })
+    }
+
+    #[test]
+    fn what_a_result_holds_beside_its_words_does_not_fill_the_tail() {
+        let noted = todos(serde_json::json!({"x": "x".repeat(1_000_000)}));
+        let messages = [big("user"), Message::user_text("hi"), noted];
+        assert_eq!(cut(&messages, 0, &windowed(1_000_000)), None);
+    }
+
+    #[test]
+    fn a_summary_carries_the_open_todos_unless_the_tail_has_the_list() {
+        let list = |status: &str| {
+            todos(serde_json::json!({"todos": [
+                {"content": "parse it", "status": "completed"},
+                {"content": "test it", "status": status},
+            ]}))
+        };
+        let hi = Message::user_text("hi");
+        let messages = [list("pending"), hi.clone(), list("in_progress"), hi];
+        let carried = with_todos("SUMMARY".into(), &messages, 3);
+        assert!(carried.starts_with("SUMMARY\n"), "{carried}");
+        assert!(carried.ends_with("\n[>] test it"), "{carried}");
+        assert_eq!(with_todos("SUMMARY".into(), &messages, 2), "SUMMARY");
+        let done = [list("completed"), Message::user_text("hi")];
+        assert_eq!(with_todos("SUMMARY".into(), &done, 1), "SUMMARY");
     }
 }

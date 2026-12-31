@@ -14,6 +14,7 @@ unconfirmed = "This needs the user to confirm it ({what}) every time, and nobody
 doom_loop = "You have made this exact call {count} times this turn and its output has not changed. Stop repeating it and change approach."
 compact_focus = "Above all, keep what the user asked to keep in mind: {focus}"
 compacted = "Earlier turns of this conversation were summarised to fit your context window; everything after this is word for word.\n\n{summary}"
+summary_todos = "{summary}\n\nYour todo list, what is open of it:\n{todos}"
 written_calls = "Your last reply wrote tool calls into its text instead of making them, so none ran. Make them as tool calls."
 mode_left = "The user switched to {mode} mode; the previous mode's instructions no longer apply."
 plan_unfinished = "You are in PLAN mode and ended without handing over a plan. Write it to {plan_file} and call plan_exit; if a choice is the user's, ask with `question` first."

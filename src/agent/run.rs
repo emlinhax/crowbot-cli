@@ -116,6 +116,7 @@ pub(crate) async fn run_under(
                 system: cx.system,
                 messages: &messages,
                 tools: &listed,
+                words_only: false,
             };
             let reply = chat::stream(&cx.app.api, &turn, cancel, &mut |event| {
                 (cx.emit)(AgentEvent::from(event));
@@ -1031,6 +1032,9 @@ mod tests {
         let requests = h.requests();
         assert!(!asked_to_summarise(&requests[0]));
         assert!(asked_to_summarise(&requests[1]));
+        let choices = [0, 1, 2].map(|i| requests[i]["tool_choice"].as_str());
+        assert_eq!(choices, [None, Some("none"), None]);
+        assert_eq!(requests[0]["tools"], requests[1]["tools"]);
         assert!(
             requests[2]["messages"]
                 .to_string()

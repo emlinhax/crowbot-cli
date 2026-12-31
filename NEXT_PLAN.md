@@ -1156,7 +1156,7 @@ runs: working in the background asks as the same command does, and a job never o
       together
 - [x] 25.2 the configured check runs after any change, with or without git; commands that only
       inspect are none
-- [ ] 25.3 a summary carries the open todos; the kept tail is a share of a small window; sizes count
+- [x] 25.3 a summary carries the open todos; the kept tail is a share of a small window; sizes count
       only what is sent; the model is told not to call tools while it summarises
 - [ ] 25.4 one live list of what runs beside the conversation, subagents first: `/jobs`, `/jobs stop`
 - [ ] 25.5 `background: true` on bash, and `bash_job` to read or stop what it started; jobs end on

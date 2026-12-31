@@ -109,8 +109,8 @@ under `~/.crowbot/snapshots/` (the project's `.gitignore` applies; its own `.git
 touched), so `/undo` and `/retry` put back what that prompt changed; a file edited since is left
 alone. Outside one, they take back the conversation only. When a request nears the model's window
 (`compaction.threshold_pct`), or crowbot refuses one as too long, earlier turns are summarised by
-the model and sent ahead of the last ones (`compaction.keep_tokens`), word for word; `/compact`
-does it by hand.
+the model, with the todos still open, and sent ahead of the last ones (`compaction.keep_tokens`, at
+most `keep_pct` of the window), word for word; `/compact` does it by hand.
 
 The model can hand a self-contained job to a subagent with the `task` tool: `explore` reads and
 searches and changes nothing, `general` has the same tools as the session. Kinds are files in

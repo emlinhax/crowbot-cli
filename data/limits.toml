@@ -116,6 +116,10 @@ reason = "subagents of one run that ask crowbot at once; the smoke account's pla
 value = 1
 reason = "subagents start no subagents of their own: a tree of them spends fast and is hard to follow"
 
+[compaction.keep_pct]
+value = 25
+reason = "the most of a small model's window those turns may take, so that a summary makes room there too"
+
 [compaction.threshold_pct]
 value = 85
 reason = "a request past this share of the window, after the model's room to reply, summarises first: the rest is for the next tool results"

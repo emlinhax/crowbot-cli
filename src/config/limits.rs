@@ -163,6 +163,7 @@ pub struct CompactionLimits {
     pub threshold_pct: Limit<u64>,
     pub length_overflow_pct: Limit<u64>,
     pub keep_tokens: Limit<usize>,
+    pub keep_pct: Limit<usize>,
     pub bytes_per_token: Limit<usize>,
 }
 

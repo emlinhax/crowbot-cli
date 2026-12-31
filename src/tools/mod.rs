@@ -17,7 +17,7 @@ mod target;
 mod task;
 #[cfg(test)]
 pub mod testing;
-mod todowrite;
+pub mod todowrite;
 mod toolbox;
 mod webfetch;
 mod write;
