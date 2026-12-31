@@ -15,4 +15,4 @@ exit = 0
 index = 1
 message = -1
 role = "tool"
-contains = "Not allowed"
+contains = "Not allowed by the user's permission rules"

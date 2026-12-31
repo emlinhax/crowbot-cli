@@ -17,6 +17,7 @@ pub struct ModelText {
     pub bad_json: String,
     pub invalid_arguments: String,
     pub denied: String,
+    pub locked: String,
     pub rejected: String,
     pub rejected_with_feedback: String,
     pub non_interactive: String,

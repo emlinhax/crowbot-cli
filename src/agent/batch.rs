@@ -15,7 +15,7 @@ use crate::live::event::AgentEvent;
 use crate::live::prompt::{Prompt, Reply};
 use crate::mode::{self, DoomLoop};
 use crate::permission::catalog;
-use crate::permission::gate::{self, Ask, Decision};
+use crate::permission::gate::{self, Ask, By, Decision};
 use crate::permission::rule::Rule;
 use crate::text::template::fill;
 use crate::tools::{self, AnyTool, Output, Refusal, ToolCx};
@@ -250,8 +250,13 @@ async fn clear<'a>(
     };
     match decision {
         Decision::Allow => Ok(cleared(asks)),
-        Decision::Deny(what) => {
-            Err(Refused::new("denied", fill(&text.denied, &[("what", &what)])).asked(asks))
+        Decision::Deny { what, by } => {
+            let why = match by {
+                By::Rule => &text.denied,
+                By::Mode => &text.locked,
+            };
+            let why = fill(why, &[("what", &what), ("mode", &mode.label)]);
+            Err(Refused::new("denied", why).asked(asks))
         }
         Decision::Ask => {
             let prompt = Prompt::Permission {

@@ -245,10 +245,10 @@ mod tests {
         let mut rules = default_rules();
         assert_eq!(decide("manual", &rules), Decision::Ask);
         assert_eq!(decide("auto", &rules), Decision::Allow);
-        assert!(matches!(decide("plan", &rules), Decision::Deny(_)));
+        assert!(matches!(decide("plan", &rules), Decision::Deny { .. }));
         rules.push(allowing_fake());
         assert_eq!(decide("manual", &rules), Decision::Allow);
-        assert!(matches!(decide("plan", &rules), Decision::Deny(_)));
+        assert!(matches!(decide("plan", &rules), Decision::Deny { .. }));
     }
 
     #[tokio::test]

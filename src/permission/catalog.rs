@@ -104,7 +104,7 @@ mod tests {
             .filter(|p| matches!(p.effect, Effect::ChangesFiles | Effect::RunsCommands))
         {
             let got = policy.decide(&[Ask::new(p.name, "make install")]);
-            assert!(matches!(got, Decision::Deny(_)), "{}: {got:?}", p.name);
+            assert!(matches!(got, Decision::Deny { .. }), "{}: {got:?}", p.name);
         }
     }
 }

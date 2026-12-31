@@ -1074,7 +1074,8 @@ mod tests {
         let first = last_message(&h.requests()[0]);
         assert!(first["content"].as_str().unwrap().contains("PLAN mode"));
         let result = last_message(&h.requests()[1]);
-        assert!(result["content"].as_str().unwrap().contains("Not allowed"));
+        let why = result["content"].as_str().unwrap();
+        assert_eq!(why, "Not allowed in PLAN mode: edit x.txt.");
     }
 
     #[tokio::test]
