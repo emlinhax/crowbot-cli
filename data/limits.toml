@@ -320,6 +320,10 @@ reason = "a fuzzy match this much longer or shorter than the text it replaces is
 value = 20000
 reason = "edit distance is quadratic; longer texts count as unlike, both as block middles and as closest lines"
 
+[edit.match_max_cells]
+value = 400000000
+reason = "edit-distance cells one block match may spend over the whole file: a single pair of the longest texts compared (similarity_max_chars squared), well under a second"
+
 [edit.hint_max_cells]
 value = 2000000
 reason = "edit-distance cells the closest-line hint may spend over the whole file; past this it is skipped"
