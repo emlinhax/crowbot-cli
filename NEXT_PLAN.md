@@ -1158,7 +1158,7 @@ runs: working in the background asks as the same command does, and a job never o
       inspect are none
 - [x] 25.3 a summary carries the open todos; the kept tail is a share of a small window; sizes count
       only what is sent; the model is told not to call tools while it summarises
-- [ ] 25.4 one live list of what runs beside the conversation, subagents first: `/jobs`, `/jobs stop`
+- [x] 25.4 one live list of what runs beside the conversation, subagents first: `/jobs`, `/jobs stop`
 - [ ] 25.5 `background: true` on bash, and `bash_job` to read or stop what it started; jobs end on
       `/new` and with the session
 - [ ] 25.6 `task_id` on `task` goes on with a subagent that has answered

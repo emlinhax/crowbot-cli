@@ -45,6 +45,7 @@ struct Text {
     no_answer: String,
     turn_limit: String,
     failed: String,
+    stopped: String,
     rejected: String,
     no_run: String,
 }
@@ -82,8 +83,13 @@ impl Tool for Task {
         Box::pin(async move {
             let run = cx.run.ok_or_else(|| TEXT.no_run.clone())?;
             let kind = kind(&args.subagent_type).map_err(|e| e.to_string())?;
-            let done = child::run_child(run, cx.call_id, kind, args.prompt).await;
-            let out = said(&done).with_usage(done.usage);
+            let done =
+                child::run_child(run, cx.call_id, kind, &args.description, args.prompt).await;
+            let out = match done.ended.outcome {
+                Outcome::Aborted if !cx.cancel.is_cancelled() => stopped(&done),
+                _ => said(&done),
+            };
+            let out = out.with_usage(done.usage);
             Ok(out.with_details(json!({
                 "agent": kind.id,
                 "description": args.description,
@@ -105,6 +111,12 @@ fn kind(id: &str) -> Result<&'static Kind, Refusal> {
         );
         Refusal::Refused(why)
     })
+}
+
+/// The user stopped the subagent and not the run, which goes on with what there is.
+fn stopped(done: &Done) -> Output {
+    let answer = done.answer.clone().unwrap_or_default();
+    Output::error(fill(&TEXT.stopped, &[("answer", &answer)]))
 }
 
 /// What the model is told of the subagent's run: its reply, or why there is none.

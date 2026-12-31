@@ -1,0 +1,11 @@
+name = "jobs"
+summary = "Show what works beside the conversation, or stop one of them by its number"
+usage = "jobs [stop <number>]"
+scope = ["session"]
+
+# What /jobs says; {placeholders} are filled in.
+[text]
+none = "Nothing works beside the conversation."
+subagent = "- **{id}** · {agent} subagent, for {time}: {label}"
+stopped = "Stopping {id}: {label}"
+unknown = "there is no job {id}; `/jobs` lists them"

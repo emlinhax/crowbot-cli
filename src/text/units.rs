@@ -1,6 +1,18 @@
+use std::time::Duration;
+
 use serde::Deserialize;
 
 use crate::text::template;
+
+/// A length of time in its two largest units: 45s, 3m 20s, 2h 5m.
+pub fn span(time: Duration) -> String {
+    let secs = time.as_secs();
+    match (secs / 3600, secs / 60 % 60, secs % 60) {
+        (0, 0, s) => format!("{s}s"),
+        (0, m, s) => format!("{m}m {s}s"),
+        (h, m, _) => format!("{h}h {m}m"),
+    }
+}
 
 /// Token counts the way model cards print them: 1M, 262K, 32.8K.
 pub fn tokens(n: u64) -> String {
@@ -61,6 +73,13 @@ pub fn usd_micros(micros: impl Into<i128>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_span_keeps_its_two_largest_units() {
+        let of = |secs| span(Duration::from_secs(secs));
+        assert_eq!([of(0), of(45), of(200)], ["0s", "45s", "3m 20s"]);
+        assert_eq!([of(3600), of(7530)], ["1h 0m", "2h 5m"]);
+    }
 
     #[test]
     fn plural_picks_the_form_by_count() {

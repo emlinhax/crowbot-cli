@@ -3,10 +3,11 @@
 
 use std::path::PathBuf;
 
-use crate::agent::kinds::{self, Kind};
+use crate::agent::kinds;
 use crate::agent::{Run, RunCtx, run};
 use crate::conversation::message::{Assistant, Message, Part, Usage};
 use crate::live::event::{AgentEvent, Ended, Outcome};
+use crate::live::jobs::Kind;
 use crate::session::entry::Parent;
 use crate::session::transcript::Transcript;
 use crate::tools::Toolbox;
@@ -24,11 +25,18 @@ pub struct Done {
     pub usage: Usage,
 }
 
-/// Runs `prompt` as a subagent of `kind`, started by `parent`'s call `call_id`. What it says
-/// reaches the frontend wrapped in that call; it asks the user through `parent`'s prompts.
+/// Runs `prompt` as a subagent of `kind`, started by `parent`'s call `call_id` and listed as
+/// `label` meanwhile. What it says reaches the frontend wrapped in that call; it asks the user
+/// through `parent`'s prompts.
 // CEILING: every call starts a fresh subagent, which knows nothing of an earlier one. Upgrade: a
 // `task_id` argument that reopens its file with `Transcript::open`.
-pub async fn run_child(parent: &Run<'_>, call_id: &str, kind: &Kind, prompt: String) -> Done {
+pub async fn run_child(
+    parent: &Run<'_>,
+    call_id: &str,
+    kind: &kinds::Kind,
+    label: &str,
+    prompt: String,
+) -> Done {
     let cx = parent.cx;
     // It waits for one of its parent's places, or for the interrupt that ends the wait.
     let slot = tokio::select! {
@@ -50,6 +58,8 @@ pub async fn run_child(parent: &Run<'_>, call_id: &str, kind: &Kind, prompt: Str
     };
     let tools = Toolbox::fixed(kinds::tools(kind, &cx.tools.now(), parent.depth() + 1));
     let shared = parent.shared.child(parent.cancel.clone());
+    let agent = kind.id.clone();
+    let _listed = (shared.jobs).list(Kind::Subagent { agent }, label, shared.interrupted());
     let session = parent
         .session
         .file_stem()
@@ -263,6 +273,34 @@ mod tests {
         // Waited for, not dropped: what the subagent spent before the interrupt is kept.
         let kept = result_usage(&transcript).unwrap();
         assert_eq!((kept.input, kept.output), (10, 2));
+    }
+
+    #[tokio::test]
+    async fn a_subagent_stopped_on_its_own_leaves_its_parent_running() {
+        let h = Harness::new(vec![
+            task("look around"),
+            text("never heard"),
+            text("went on without it"),
+        ])
+        .await;
+        let seen = std::sync::Mutex::new(Vec::new());
+        let session = shared("manual");
+        let (ended, _, _) = h
+            .run(&session, |event, shared| {
+                if matches!(event, AgentEvent::Child { .. }) {
+                    for job in shared.jobs.all() {
+                        seen.lock().unwrap().push((job.id, job.label.clone()));
+                        job.stop();
+                    }
+                }
+            })
+            .await;
+        assert_eq!(ended.outcome, Outcome::Done);
+        assert_eq!(seen.lock().unwrap()[0], (1, "look".to_owned()));
+        assert!(session.jobs.all().is_empty());
+        let told = last_message(h.requests().last().unwrap());
+        let told = told["content"].as_str().unwrap();
+        assert!(told.starts_with("The user stopped the subagent"), "{told}");
     }
 
     #[tokio::test]

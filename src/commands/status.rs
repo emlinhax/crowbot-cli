@@ -159,6 +159,7 @@ mod tests {
             cost_micros: 42_000,
             file: "/home/u/.crowbot/sessions/s.jsonl".into(),
             snapshots_off: Some("git was not found".into()),
+            jobs: std::sync::Arc::default(),
             mcp: vec![
                 Standing {
                     name: "fake".into(),

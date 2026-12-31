@@ -9,6 +9,7 @@ mod fixed;
 pub mod forums;
 mod help;
 mod install;
+mod jobs;
 mod keytest;
 pub mod login;
 mod logout;
@@ -51,6 +52,8 @@ pub struct Session {
     pub snapshots_off: Option<String>,
     /// Each MCP server config.toml names, and how it stands.
     pub mcp: Vec<crate::mcp::Standing>,
+    /// What works beside the conversation now.
+    pub jobs: std::sync::Arc<crate::live::jobs::Jobs>,
 }
 
 impl Ctx<'_> {
@@ -182,6 +185,7 @@ pub static COMMANDS: &[&dyn Command] = &[
     &fixed::UNDO,
     &fixed::RETRY,
     &compact::Compact,
+    &jobs::Jobs,
     &fixed::QUIT,
     &keytest::KeyTest,
     &battery::Battery,

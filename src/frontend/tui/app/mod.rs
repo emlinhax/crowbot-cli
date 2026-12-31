@@ -301,6 +301,7 @@ impl<'a> Tui<'a> {
             file: self.session_file.clone(),
             snapshots_off: self.shadow.off(),
             mcp: self.mcp.report(),
+            jobs: self.shared.jobs.clone(),
         }
     }
 

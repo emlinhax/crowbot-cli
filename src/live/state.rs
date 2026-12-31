@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::api::account::Me;
 use crate::conversation::message::Part;
 use crate::live::files::Files;
+use crate::live::jobs::Jobs;
 use crate::live::prompt::Prompts;
 use crate::mode::Mode;
 
@@ -31,6 +32,8 @@ pub struct Shared {
     pub prompts: Arc<Prompts>,
     /// Shared with subagents, so a switch reaches them mid-run.
     mode: Arc<Mutex<&'static Mode>>,
+    /// What works beside the conversation; shared with subagents, so `/jobs` shows theirs.
+    pub jobs: Arc<Jobs>,
     /// Where the account stood when the frontend last asked, for a preset's conditions; shared
     /// with subagents, as the mode is.
     account: Arc<Mutex<Option<Me>>>,
@@ -51,6 +54,7 @@ impl Shared {
             follow: Mutex::default(),
             prompts: Arc::default(),
             mode: Arc::new(Mutex::new(mode)),
+            jobs: Arc::default(),
             account: Arc::default(),
             reminded: Mutex::default(),
             cwd: Mutex::default(),
@@ -70,6 +74,7 @@ impl Shared {
             follow: Mutex::default(),
             prompts: Arc::clone(&self.prompts),
             mode: Arc::clone(&self.mode),
+            jobs: Arc::clone(&self.jobs),
             account: Arc::clone(&self.account),
             reminded: Mutex::new(Some(self.mode())),
             cwd: Mutex::new(self.cwd.lock().unwrap().clone()),
