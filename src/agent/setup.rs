@@ -15,14 +15,14 @@ use crate::models::{self, Catalog, preset};
 use crate::session::entry::State;
 use crate::session::transcript::{Resumed, Transcript};
 use crate::snapshot::Shadow;
-use crate::tools::Registry;
+use crate::tools::{Registry, Toolbox};
 
 pub struct Setup {
     pub catalog: Catalog,
     pub choice: Choice,
     /// The effort to ask for: the command line's, else the resumed session's, else the setting.
     pub effort: Option<String>,
-    pub tools: Registry,
+    pub tools: Toolbox,
     pub shared: Shared,
     pub transcript: Transcript,
     /// Set when the session goes on from a file.
@@ -77,7 +77,7 @@ impl Setup {
             catalog,
             choice: going.choice,
             effort: going.effort,
-            tools,
+            tools: Toolbox::new(tools),
             shared: Shared::new(going.mode),
             transcript,
             resumed,

@@ -69,7 +69,6 @@ pub(crate) async fn run_under(
     say(&run, transcript, prompt);
     let prompt_id = transcript.last_id().unwrap_or_default().to_owned();
     let mut snapped = false;
-    let tools = cx.tools.wire();
     // Only a subagent is capped; the main run goes until it finishes or the user stops it.
     let max_turns = parent.map(|_| limits::get().subagent.max_turns.value);
     let mut turns = 0;
@@ -102,12 +101,14 @@ pub(crate) async fn run_under(
             }
             let (summary, tail) = transcript.context();
             let messages = context::build(summary, tail);
+            let tools = cx.tools.now();
+            let listed = tools.wire();
             let turn = Turn {
                 model: now.model,
                 effort: now.effort,
                 system: cx.system,
                 messages: &messages,
-                tools: &tools,
+                tools: &listed,
             };
             let reply = chat::stream(&cx.app.api, &turn, cancel, &mut |event| {
                 (cx.emit)(AgentEvent::from(event));
@@ -147,7 +148,7 @@ pub(crate) async fn run_under(
                     batch::refuse_all(&run, &calls, "truncated_tool_call", why).await
                 } else {
                     let history = &transcript.messages[..transcript.messages.len() - 1];
-                    batch::run(&run, history, &calls).await
+                    batch::run(&run, &tools, history, &calls).await
                 };
                 let Batch { results, stop } = batch;
                 finishing = calls.iter().any(|c| c.name == tools::FINISH)
@@ -186,7 +187,7 @@ pub(crate) async fn run_under(
                 }
                 continue;
             }
-            if written && !told_written && !tools.is_empty() {
+            if written && !told_written && !listed.is_empty() {
                 told_written = true;
                 let text = model_text::get().written_calls.clone();
                 let parts = vec![Part::Reminder { text }];

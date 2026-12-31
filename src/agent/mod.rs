@@ -26,7 +26,7 @@ use crate::live::state::Shared;
 use crate::models::preset::{Routes, Signals};
 use crate::session::transcript::Transcript;
 use crate::snapshot::Shadow;
-use crate::tools::Registry;
+use crate::tools::Toolbox;
 
 /// What the frontend chooses for a run, fixed for its length.
 #[derive(Clone, Copy)]
@@ -40,7 +40,7 @@ pub struct RunCtx<'a> {
     /// The kind of subagent this run is; `None` for the run a frontend started.
     pub agent: Option<&'a str>,
     pub system: &'a str,
-    pub tools: &'a Registry,
+    pub tools: &'a Toolbox,
     pub emit: &'a (dyn Fn(AgentEvent) + Send + Sync),
     /// Keeps the files as they were before the run changed them, for /undo.
     pub shadow: &'a Shadow,

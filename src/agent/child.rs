@@ -9,6 +9,7 @@ use crate::conversation::message::{Assistant, Message, Part, Usage};
 use crate::live::event::{AgentEvent, Ended, Outcome};
 use crate::session::entry::Parent;
 use crate::session::transcript::Transcript;
+use crate::tools::Toolbox;
 
 /// How a subagent's run went.
 pub struct Done {
@@ -47,7 +48,7 @@ pub async fn run_child(parent: &Run<'_>, call_id: &str, kind: &Kind, prompt: Str
             usage: Usage::default(),
         };
     };
-    let tools = kinds::tools(kind, cx.tools, parent.depth() + 1);
+    let tools = Toolbox::new(kinds::tools(kind, &cx.tools.now(), parent.depth() + 1));
     let shared = parent.shared.child(parent.cancel.clone());
     let session = parent
         .session

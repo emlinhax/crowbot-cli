@@ -1118,7 +1118,7 @@ the prompt holds.
 - [x] 24.2 a schema the vendors refuse is repaired where that loses nothing (an array without
       `items`, a property that is just `true`), else its tool is left out and said once; a tool the
       `tools` setting excludes is never mentioned
-- [ ] 24.3 the run takes the tools once per request from a holder, no behaviour change; a subagent
+- [x] 24.3 the run takes the tools once per request from a holder, no behaviour change; a subagent
       keeps the list it started with
 - [ ] 24.4 a server that stopped is started again, at most `mcp.restarts` times a session; its call
       is made again only if it never went out or the server, started again, still calls the tool

@@ -129,7 +129,7 @@ async fn summarise(
     messages.push(Message::User {
         parts: vec![Part::Text { text: ask }],
     });
-    let tools = cx.tools.wire();
+    let tools = cx.tools.now().wire();
     let turn = Turn {
         model: cx.model,
         effort: cx.effort,

@@ -51,7 +51,7 @@ use crate::snapshot::Shadow;
 use crate::text::template;
 use crate::text::theme;
 use crate::text::units;
-use crate::tools::Registry;
+use crate::tools::Toolbox;
 use account::AccountView;
 use conversation::Switch;
 use turn::{Job, NextTurn};
@@ -61,7 +61,7 @@ type Turn<'a> = Pin<Box<dyn Future<Output = (Transcript, Ended)> + 'a>>;
 /// What every turn shares. The model and system prompt are not here: the session can switch
 /// them between turns.
 struct Turns<'a> {
-    tools: &'a Registry,
+    tools: &'a Toolbox,
     emit: &'a (dyn Fn(AgentEvent) + Send + Sync),
 }
 

@@ -22,7 +22,7 @@ use crate::mode;
 use crate::models::preset::Routes;
 use crate::session::transcript::Transcript;
 use crate::snapshot::Shadow;
-use crate::tools::Registry;
+use crate::tools::{Registry, Toolbox};
 
 type Script = Arc<Mutex<(VecDeque<String>, Vec<Value>)>>;
 
@@ -168,7 +168,8 @@ impl Harness {
         shared: &Shared,
         on: impl Fn(&AgentEvent, &Shared) + Send + Sync,
     ) -> (Ended, Transcript, Vec<Value>) {
-        let registry = Registry::builtin(self.app.settings.shell.as_deref());
+        let shell = self.app.settings.shell.as_deref();
+        let tools = Toolbox::new(Registry::builtin(shell));
         let events = Mutex::new(Vec::new());
         let emit = |event: AgentEvent| {
             on(&event, shared);
@@ -184,7 +185,7 @@ impl Harness {
             preset: self.preset.as_ref(),
             agent: None,
             system: "sys",
-            tools: &registry,
+            tools: &tools,
             emit: &emit,
             shadow: &self.shadow,
         };

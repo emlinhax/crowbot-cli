@@ -18,6 +18,7 @@ mod task;
 #[cfg(test)]
 pub mod testing;
 mod todowrite;
+mod toolbox;
 mod webfetch;
 mod write;
 
@@ -26,6 +27,7 @@ pub use finish::NAME as FINISH;
 pub use plan_exit::NAME as PLAN_EXIT;
 pub use target::plan_file;
 pub use task::NAME as TASK;
+pub use toolbox::Toolbox;
 
 use std::sync::{Arc, LazyLock};
 

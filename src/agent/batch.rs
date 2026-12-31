@@ -19,7 +19,7 @@ use crate::permission::catalog;
 use crate::permission::gate::{self, Ask, By, Decision};
 use crate::permission::rule::Rule;
 use crate::text::template::fill;
-use crate::tools::{self, AnyTool, Output, Refusal, ToolCx};
+use crate::tools::{self, AnyTool, Output, Refusal, Registry, ToolCx};
 
 pub struct Batch {
     pub results: Vec<ToolResult>,
@@ -67,7 +67,13 @@ type Slot = Result<Cleared, Refused>;
 /// Each mode's locks, filled once a batch for the mode in force at each call.
 type Locks = HashMap<&'static str, Vec<Rule>>;
 
-pub(super) async fn run<'a>(run: &'a Run<'a>, history: &[Message], calls: &'a [ToolCall]) -> Batch {
+/// `tools` are the ones the request these calls answer offered.
+pub(super) async fn run<'a>(
+    run: &'a Run<'a>,
+    tools: &Registry,
+    history: &[Message],
+    calls: &'a [ToolCall],
+) -> Batch {
     let mut cleared = Vec::with_capacity(calls.len());
     let mut locks = Locks::new();
     let mut stop = false;
@@ -76,7 +82,7 @@ pub(super) async fn run<'a>(run: &'a Run<'a>, history: &[Message], calls: &'a [T
             Err(Refused::new("rejected", model_text::get().rejected.clone()))
         } else {
             let looping = doom_loop::looping(history, calls, i);
-            clear(run, &mut locks, looping, call).await
+            clear(run, tools, &mut locks, looping, call).await
         };
         if let Err(refused) = &slot {
             stop |= refused.stop;
@@ -187,6 +193,7 @@ async fn settle<'a>(
 /// The mode is read per call: a switch at one call's prompt governs the calls after it.
 async fn clear<'a>(
     run: &'a Run<'a>,
+    offered: &Registry,
     locks: &mut Locks,
     looping: Option<usize>,
     call: &'a ToolCall,
@@ -197,12 +204,12 @@ async fn clear<'a>(
     if run.cancel.is_cancelled() {
         return Err(Refused::new("cancelled", tools::text().cancelled.clone()));
     }
-    let tool = cx.tools.get(&call.name).ok_or_else(|| {
+    let tool = offered.get(&call.name).ok_or_else(|| {
         Refused::new(
             "unknown_tool",
             fill(
                 &text.unknown_tool,
-                &[("name", &call.name), ("available", &cx.tools.names())],
+                &[("name", &call.name), ("available", &offered.names())],
             ),
         )
     })?;
