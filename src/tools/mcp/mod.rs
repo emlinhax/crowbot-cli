@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock};
 
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{Check, Output, Refusal, Registry, Spec, Tool, ToolCx};
 use crate::config::limits;
@@ -16,6 +16,7 @@ use crate::data;
 use crate::live::event::AgentEvent;
 use crate::mcp::Servers;
 use crate::mcp::protocol::ToolInfo;
+use crate::mcp::schema;
 use crate::mcp::server::Caller;
 use crate::permission::catalog;
 use crate::permission::gate::Ask;
@@ -34,6 +35,7 @@ struct Text {
     link: String,
     other: String,
     left_out: String,
+    taken: String,
 }
 
 pub struct McpTool {
@@ -49,18 +51,20 @@ pub struct McpTool {
 }
 
 /// Adds every running server's tools to `registry` after the others, servers in name order, so
-/// each request lists them alike; one whose name another tool has is left out, said at the start.
+/// each request lists them alike; one the model cannot be offered is left out, said at the start.
 pub fn join(servers: &mut Servers, registry: &mut Registry) {
     let mut left_out = Vec::new();
     for server in servers.running() {
         for info in &server.tools {
-            let tool = McpTool::new(&server.name, info, server.caller());
-            let name = tool.spec.name.clone();
-            if registry.add(Arc::new(tool), &[]).is_err() {
+            let added = McpTool::new(&server.name, info, server.caller()).and_then(|tool| {
+                let taken = fill(&TEXT.taken, &[("name", &tool.spec.name)]);
+                registry.add(Arc::new(tool), &[]).map_err(|_| taken)
+            });
+            if let Err(why) = added {
                 let vars = [
                     ("server", server.name.as_str()),
                     ("tool", &info.name),
-                    ("name", &name),
+                    ("why", &why),
                 ];
                 left_out.push((server.name.clone(), fill(&TEXT.left_out, &vars)));
             }
@@ -72,18 +76,19 @@ pub fn join(servers: &mut Servers, registry: &mut Registry) {
 }
 
 impl McpTool {
-    fn new(server: &str, info: &ToolInfo, caller: Caller) -> Self {
-        Self {
+    /// `Err` says why the model cannot be offered it.
+    fn new(server: &str, info: &ToolInfo, caller: Caller) -> Result<Self, String> {
+        Ok(Self {
             spec: Spec {
                 name: name(server, &info.name),
                 description: info.description.clone(),
-                parameters: parameters(&info.input_schema),
+                parameters: schema::parameters(&info.input_schema)?,
             },
             server: server.to_owned(),
             tool: info.name.clone(),
             read_only: info.annotations.read_only,
             caller,
-        }
+        })
     }
 }
 
@@ -106,23 +111,6 @@ fn name(server: &str, tool: &str) -> String {
         .take(room)
         .collect();
     format!("{server}__{tool}")
-}
-
-/// The server's schema of the arguments as an object schema, which is all a chat request takes.
-// CEILING: the schema goes out as the server wrote it, so one a vendor refuses fails every
-// request. Upgrade: check each against what the vendors take and leave out a tool that fails.
-fn parameters(schema: &Value) -> Value {
-    let mut schema = match schema {
-        Value::Object(_) => schema.clone(),
-        _ => json!({}),
-    };
-    // A tool without arguments may say no more than that; some vendors refuse an object schema
-    // without `type` or `properties`.
-    if let Some(object) = schema.as_object_mut() {
-        object.entry("type").or_insert_with(|| json!("object"));
-        object.entry("properties").or_insert_with(|| json!({}));
-    }
-    schema
 }
 
 impl Tool for McpTool {
@@ -167,6 +155,8 @@ impl Tool for McpTool {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::config::settings::default_rules;
     use crate::mcp::server::playing;
@@ -187,7 +177,7 @@ mod tests {
                 json!({"content": [{"type": "text", "text": format!("{}: {said}", params["name"])}]})
             })
         });
-        McpTool::new("fake", &info("echo", json!({"type": "object"})), caller)
+        McpTool::new("fake", &info("echo", json!({"type": "object"})), caller).unwrap()
     }
 
     #[test]
@@ -197,20 +187,6 @@ mod tests {
         let long = name("server", &"x".repeat(100));
         assert_eq!(long.len(), limits::get().mcp.name_chars.value);
         assert!(long.starts_with("server__xxx"), "{long}");
-    }
-
-    #[test]
-    fn a_schema_goes_out_as_written_with_what_an_object_schema_needs() {
-        let full =
-            json!({"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]});
-        assert_eq!(parameters(&full), full);
-        assert_eq!(
-            parameters(&Value::Null),
-            json!({"type": "object", "properties": {}})
-        );
-        let bare = parameters(&json!({"additionalProperties": false}));
-        assert_eq!(bare["type"], "object");
-        assert_eq!(bare["additionalProperties"], false);
     }
 
     #[tokio::test]
@@ -226,7 +202,7 @@ mod tests {
     #[tokio::test]
     async fn a_server_that_does_not_answer_fails_the_call_naming_it() {
         let caller = playing(|_, _| None);
-        let tool = McpTool::new("slow", &info("wait", Value::Null), caller);
+        let tool = McpTool::new("slow", &info("wait", Value::Null), caller).unwrap();
         let out = Project::new().run(&tool, json!({})).await;
         assert!(out.is_error);
         assert!(
@@ -256,7 +232,7 @@ mod tests {
         let look: ToolInfo =
             serde_json::from_value(json!({"name": "look", "annotations": {"readOnlyHint": true}}))
                 .unwrap();
-        let tool = McpTool::new("fake", &look, playing(|_, _| None));
+        let tool = McpTool::new("fake", &look, playing(|_, _| None)).unwrap();
         let check = Project::new().check(&tool, &json!({})).unwrap();
         assert!(
             check

@@ -1,0 +1,14 @@
+# How the schema of a server's tool is read before the tool is offered (src/mcp/schema.rs).
+# Where a JSON Schema holds others: under `named` a map of them, under `held` one or a list.
+named = ["properties", "patternProperties", "$defs", "definitions"]
+held = ["items", "prefixItems", "additionalProperties", "anyOf", "oneOf", "allOf", "not"]
+# Of those, the ones every vendor takes a plain true or false for.
+plain = ["additionalProperties"]
+# Where null is a value; anywhere else it is a keyword the server's language wrote for "none".
+null = ["default", "const", "example"]
+
+# Why a tool is left out, in `left_out` of data/tools/mcp.toml.
+[text]
+not_object = "its arguments are not an object"
+not_schema = "`{at}` in its schema is not a schema"
+elsewhere = "its schema refers to {to}, which is not part of it"

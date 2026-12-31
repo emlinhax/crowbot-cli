@@ -8,6 +8,7 @@ pub mod discover;
 mod http;
 pub mod protocol;
 mod rpc;
+pub mod schema;
 pub mod server;
 
 use futures_util::future::join_all;

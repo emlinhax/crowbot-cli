@@ -7,5 +7,7 @@ media = "[{kind} ({mime}) not shown: only text is passed on]"
 resource = "[resource {uri} not shown: only text is passed on]"
 link = "[link {name}: {uri}]"
 other = "[{kind} content not shown: only text is passed on]"
-# Said once when the session starts, of a tool whose name, made to fit, another tool has.
-left_out = "MCP server {server}'s tool {tool} is left out: {name} is another tool's name already."
+# Said once when the session starts, of a tool the model is not offered; {why} is `taken`, of a name
+# that, made to fit, another tool has, or one of data/mcp_schema.toml's.
+left_out = "MCP server {server}'s tool {tool} is left out: {why}."
+taken = "{name} is another tool's name already"

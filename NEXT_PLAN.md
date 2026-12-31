@@ -1115,7 +1115,7 @@ its own way, and this is ours. Two rules hold throughout: a call that may have c
 never made twice, and an unchanged tool list goes out as the same bytes, so the vendor's cache of
 the prompt holds.
 - [x] 24.1 each server found in other apps is asked about on its own
-- [ ] 24.2 a schema the vendors refuse is repaired where that loses nothing (an array without
+- [x] 24.2 a schema the vendors refuse is repaired where that loses nothing (an array without
       `items`, a property that is just `true`), else its tool is left out and said once; a tool the
       `tools` setting excludes is never mentioned
 - [ ] 24.3 the run takes the tools once per request from a holder, no behaviour change; a subagent
