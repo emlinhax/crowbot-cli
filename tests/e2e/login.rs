@@ -1,5 +1,5 @@
 use crate::Sandbox;
-use crate::fake_crowbot::{Fake, PairPoll, Reply};
+use crate::fake_crowbot::{DEVICE_KEY, Fake, PairPoll, Reply};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pairing_saves_a_device_key_that_chat_then_uses() {
@@ -26,6 +26,28 @@ async fn pairing_saves_a_device_key_that_chat_then_uses() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_paired_machine_keeps_its_key_until_crowbot_refuses_it() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    let login = || sandbox.run(&fake.url, &["login"], None);
+    login()
+        .await
+        .success()
+        .stdout_has("Logged in with device key");
+
+    let again = login().await;
+    again
+        .success()
+        .stdout_has("Already logged in with device key …9999");
+    again.stdout_has("run `crowbot logout` first");
+    assert_eq!(fake.hits("/api/pair/start"), 1);
+
+    fake.revoke(DEVICE_KEY);
+    login().await;
+    assert_eq!(fake.hits("/api/pair/start"), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn pairing_waits_out_a_passing_error_and_stops_at_a_final_one() {
     let fake = Fake::start().await;
     let blip = PairPoll::Error {
@@ -38,7 +60,7 @@ async fn pairing_waits_out_a_passing_error_and_stops_at_a_final_one() {
     run.success().stdout_has("Logged in with device key");
     assert_eq!(fake.hits("/api/pair/dev1"), 2);
 
-    let fake = Fake::start().await;
+    let (fake, sandbox) = (Fake::start().await, Sandbox::default());
     fake.pair_polls([PairPoll::Error {
         status: 401,
         kind: "invalid_api_key",

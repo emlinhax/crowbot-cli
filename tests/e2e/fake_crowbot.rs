@@ -206,6 +206,11 @@ impl Fake {
         self.inner.lock().unwrap().pair_polls.extend(polls);
     }
 
+    /// The key `secret` is refused from now on, as after a revoke on another machine.
+    pub fn revoke(&self, secret: &'static str) {
+        self.inner.lock().unwrap().revoked.push(secret);
+    }
+
     /// What `/api/me` answers from now on, as crowbot words it.
     pub fn set_me(&self, me: Value) {
         self.inner.lock().unwrap().me = Some(me);
@@ -522,6 +527,8 @@ async fn pair_poll(State(inner): State<Shared>, Path(code): Path<String>) -> Res
         None => {}
     }
     inner.pair_collected = true;
+    // Each pairing mints a key; the fake's one spelling of it is a new, live one.
+    inner.revoked.retain(|key| *key != DEVICE_KEY);
     axum::Json(json!({"status": "ready", "api_key": DEVICE_KEY})).into_response()
 }
 

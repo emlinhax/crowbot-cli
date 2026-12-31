@@ -9,7 +9,8 @@ use crate::api::error::said;
 use crate::api::pair::{self, Started};
 use crate::app::App;
 use crate::auth::{self, KeyKind};
-use crate::commands::login::logged_in;
+use crate::commands::Scope;
+use crate::commands::login::{kept, logged_in};
 use crate::config::paths::Paths;
 use crate::frontend::tui::boxed::{self, boxed};
 use crate::frontend::tui::card::{self, Card, Next};
@@ -61,9 +62,13 @@ pub fn run(app: &App, job: Job) -> BoxFuture<'_, Done> {
     Box::pin(async move {
         let done = match job {
             Job::Start => {
-                return match pair::start(&app.api).await {
-                    Ok(started) => Done::Started(started),
-                    Err(e) => Done::Failed(said(&e.into())),
+                return match auth::paired(&app.api, &app.paths).await {
+                    Ok(Some(done)) => Done::LoggedIn(kept(&done, Scope::Session)),
+                    Err(e) => Done::Failed(said(&e)),
+                    Ok(None) => match pair::start(&app.api).await {
+                        Ok(started) => Done::Started(started),
+                        Err(e) => Done::Failed(said(&e.into())),
+                    },
                 };
             }
             Job::Wait(started) => auth::pair(&app.api, &app.paths, &started).await,

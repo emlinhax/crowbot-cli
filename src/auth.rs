@@ -227,6 +227,31 @@ pub async fn sign_up(api: &Api, paths: &Paths) -> anyhow::Result<SignedUp> {
     })
 }
 
+/// This machine's own key, when crowbot still takes it, with this process switched to it: pairing
+/// again would only mint another. `None` when there is none or it no longer works.
+pub async fn paired(api: &Api, paths: &Paths) -> anyhow::Result<Option<LoggedIn>> {
+    // One that cannot be read is replaced, as pairing always has.
+    let Ok(Some(Key {
+        secret,
+        origin: Origin::File { kind, hint },
+    })) = stored(paths)
+    else {
+        return Ok(None);
+    };
+    if kind != KeyKind::Device {
+        return Ok(None);
+    }
+    match account::me(&api.with_key(secret.clone())).await {
+        Ok(me) if me.may("api") => {
+            api.set_key(Some(secret));
+            Ok(Some(LoggedIn { kind, hint, me }))
+        }
+        Ok(_) => Ok(None),
+        Err(e) if e.info.kind == "invalid_api_key" => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Pairs this machine once the user has the code `started` gives: opens the page, waits for the
 /// approval, and keeps the device key.
 // CEILING: each pairing mints a key and logout leaves it live (crowbot refuses to revoke the key
@@ -294,6 +319,41 @@ mod tests {
         assert!(stored(&paths).unwrap().is_none());
         // What is left is whatever the environment holds.
         assert_eq!(api.has_key(), from_env().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_machines_key_is_kept_while_crowbot_takes_it() {
+        use axum::http::{HeaderMap, StatusCode};
+        let base = crate::testing::serve(|_| {
+            let me = |headers: HeaderMap| async move {
+                match headers["authorization"].to_str().unwrap() {
+                    "Bearer crow_good" => (StatusCode::OK, "{}"),
+                    "Bearer crow_down" => (StatusCode::BAD_GATEWAY, "{}"),
+                    _ => (
+                        StatusCode::UNAUTHORIZED,
+                        r#"{"error": {"message": "no", "type": "invalid_api_key"}}"#,
+                    ),
+                }
+            };
+            axum::Router::new().route("/api/me", axum::routing::get(me))
+        })
+        .await;
+        let home = tempfile::tempdir().unwrap();
+        let paths = Paths::at(home.path().into(), home.path().into());
+        let http = crate::io::http::Http::new(std::time::Duration::from_secs(5)).unwrap();
+        let api = Api::redirected(http, "another", &base);
+        assert!(paired(&api, &paths).await.unwrap().is_none(), "none stored");
+        save(&paths, "crow_revoked", KeyKind::Device).unwrap();
+        assert!(paired(&api, &paths).await.unwrap().is_none());
+        save(&paths, "4192083755612094", KeyKind::Account).unwrap();
+        assert!(paired(&api, &paths).await.unwrap().is_none());
+        // Whether it still works is not known, so no second key is made.
+        save(&paths, "crow_down", KeyKind::Device).unwrap();
+        assert!(paired(&api, &paths).await.is_err());
+        save(&paths, "crow_good", KeyKind::Device).unwrap();
+        let kept = paired(&api, &paths).await.unwrap().unwrap();
+        assert_eq!((kept.kind, kept.hint.as_str()), (KeyKind::Device, "…good"));
+        assert!(account::me(&api).await.is_ok(), "the process now uses it");
     }
 
     #[test]

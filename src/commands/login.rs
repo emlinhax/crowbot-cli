@@ -19,6 +19,7 @@ static TEXT: LazyLock<Text> = data::load!("commands/login.toml", "text");
 struct Text {
     pair: String,
     logged_in: String,
+    kept: String,
     status: String,
     from_env: String,
     env_note: String,
@@ -63,6 +64,9 @@ impl Command for Login {
 }
 
 async fn pair_here(app: &App) -> anyhow::Result<String> {
+    if let Some(done) = auth::paired(&app.api, &app.paths).await? {
+        return Ok(kept(&done, Scope::Cli));
+    }
     let started = pair::start(&app.api).await?;
     let url = pair::page();
     let code = started.user_code.as_str();
@@ -77,12 +81,22 @@ async fn pair_here(app: &App) -> anyhow::Result<String> {
 
 /// What a successful login says, on the command line and in a session alike.
 pub fn logged_in(done: &LoggedIn) -> String {
+    say(&TEXT.logged_in, done, "")
+}
+
+/// What a login says when this machine's key still works, so nothing was paired.
+pub fn kept(done: &LoggedIn, scope: Scope) -> String {
+    say(&TEXT.kept, done, &scope.invoke("logout"))
+}
+
+fn say(text: &str, done: &LoggedIn, logout: &str) -> String {
     let mut out = fill(
-        &TEXT.logged_in,
+        text,
         &[
             ("what", what(done.kind)),
             ("hint", &done.hint),
             ("standing", &account::standing(&done.me)),
+            ("logout", logout),
         ],
     );
     out.push_str(env_note());
@@ -135,6 +149,9 @@ mod tests {
         let out = logged_in(&done);
         assert!(out.starts_with("Logged in with device key …9999. Balance $12.30."));
         assert!(out.contains("cannot spend"));
-        assert!(!out.contains('{'), "{out}");
+        let kept = kept(&done, Scope::Session);
+        assert!(kept.starts_with("Already logged in with device key …9999."));
+        assert!(kept.contains("run `/logout` first"), "{kept}");
+        assert!(![out, kept].concat().contains('{'));
     }
 }
