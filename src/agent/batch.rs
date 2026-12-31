@@ -2,6 +2,7 @@
 //! in order), then run together, with results kept in call order.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures_util::future::join_all;
@@ -31,6 +32,8 @@ struct Cleared {
     tool: Arc<dyn AnyTool>,
     args: Value,
     asks: Vec<Ask>,
+    /// Where it was checked, and so where it runs.
+    cwd: PathBuf,
 }
 
 /// Why a call does not run: what the model is told, and whether the run stops there.
@@ -153,7 +156,7 @@ async fn settle<'a>(
                 ..result(call, Output::error(refused.why))
             },
             Ok(cleared) => {
-                let tcx = tool_cx(run, &call.id);
+                let tcx = tool_cx(run, &call.id, cleared.cwd);
                 let out = if cleared.tool.stops_on_cancel() {
                     cleared.tool.run(cleared.args, &tcx).await
                 } else {
@@ -222,7 +225,8 @@ async fn clear<'a>(
             DoomLoop::Ask => asks.push(Ask::new(catalog::DOOM_LOOP.name, call.name.clone())),
         }
     }
-    let tcx = tool_cx(run, &call.id);
+    let project = || cx.app.paths.project.clone();
+    let tcx = tool_cx(run, &call.id, shared.cwd().unwrap_or_else(project));
     let check = tool.check(&args, &tcx).map_err(|refusal| match refusal {
         Refusal::InvalidArgs(error) => Refused::new(
             "invalid_arguments",
@@ -247,6 +251,7 @@ async fn clear<'a>(
         tool: tool.clone(),
         args,
         asks,
+        cwd: tcx.cwd.clone(),
     };
     match decision {
         Decision::Allow => Ok(cleared(asks)),
@@ -294,12 +299,13 @@ async fn clear<'a>(
     }
 }
 
-fn tool_cx<'a>(run: &'a Run<'a>, call_id: &'a str) -> ToolCx<'a> {
+fn tool_cx<'a>(run: &'a Run<'a>, call_id: &'a str, cwd: PathBuf) -> ToolCx<'a> {
     ToolCx {
         app: run.cx.app,
         shared: run.shared,
         emit: run.cx.emit,
         call_id,
+        cwd,
         plan_file: &run.plan_file,
         cancel: run.cancel.clone(),
         run: Some(run),

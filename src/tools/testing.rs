@@ -30,6 +30,10 @@ impl Project {
             shared: &self.shared,
             emit: &|_| {},
             call_id: "test",
+            cwd: self
+                .shared
+                .cwd()
+                .unwrap_or_else(|| self.app.paths.project.clone()),
             plan_file: "/nowhere/plan.md",
             cancel: tokio_util::sync::CancellationToken::new(),
             run: None,

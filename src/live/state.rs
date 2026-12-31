@@ -143,7 +143,8 @@ impl Shared {
         *self.reminded.lock().unwrap() = None;
     }
 
-    /// The directory bash runs in, when the model `cd`'d somewhere that should stick.
+    /// Where the last bash call left the shell, when that is not the project; a call starts at its
+    /// `ToolCx::cwd`.
     pub fn cwd(&self) -> Option<PathBuf> {
         self.cwd.lock().unwrap().clone()
     }

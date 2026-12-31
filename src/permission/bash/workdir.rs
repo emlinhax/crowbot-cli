@@ -1,5 +1,5 @@
-//! Where a command line runs: a command that names the project as its directory is read as if it
-//! named nothing (data/workdir.toml), so `cd <project> && cargo test` asks about `cargo test`.
+//! Where a command line runs: a command that names the folder the shell is already in is read as
+//! if it named nothing (data/workdir.toml), so `cd <project> && cargo test` asks about `cargo test`.
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -24,9 +24,9 @@ struct Strip {
     keep: usize,
 }
 
-/// `command` (one command of a split line) as the gate should read it, or `None` when naming the
-/// project was all it did.
-pub fn strip(command: &str, project: &Path) -> Option<String> {
+/// `command` (one command of a split line) as the gate should read it, or `None` when naming where
+/// the shell already is was all it did.
+pub fn strip(command: &str, here: &Path) -> Option<String> {
     let words = words(command);
     let form = FILE.strip.iter().find(|form| {
         form.words.len() <= words.len()
@@ -35,7 +35,7 @@ pub fn strip(command: &str, project: &Path) -> Option<String> {
                 .iter()
                 .zip(&words)
                 .all(|(want, (got, _))| match want.as_str() {
-                    "{dir}" => is_project(got, project),
+                    "{dir}" => is_here(got, here),
                     want => want == got,
                 })
     });
@@ -55,8 +55,8 @@ pub fn moves(command: &str) -> bool {
         .is_some_and(|(first, _)| FILE.moves.contains(first))
 }
 
-fn is_project(dir: &str, project: &Path) -> bool {
-    matches!(dir, "." | "./") || Path::new(dir) == project
+fn is_here(dir: &str, here: &Path) -> bool {
+    matches!(dir, "." | "./") || Path::new(dir) == here
 }
 
 /// Each word with its quotes removed, and the byte offset just past it.

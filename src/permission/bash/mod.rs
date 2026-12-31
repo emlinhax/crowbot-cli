@@ -12,8 +12,9 @@ use std::path::Path;
 use crate::permission::catalog;
 use crate::permission::gate::Ask;
 
-/// `read` gives what reading one named file asks for, or `None` when it cannot be resolved.
-pub fn asks(command: &str, project: &Path, read: &dyn Fn(&str) -> Option<Vec<Ask>>) -> Vec<Ask> {
+/// `here` is where the shell starts, and `read` gives what reading one file named from there asks
+/// for, or `None` when it cannot be resolved.
+pub fn asks(command: &str, here: &Path, read: &dyn Fn(&str) -> Option<Vec<Ask>>) -> Vec<Ask> {
     let split = split::split(command);
     // A reader (`grep -n x src/a.rs`) asks as the read tool would of each file it names, so the
     // read rules, secrets included, hold for it; past a `cd` its files are elsewhere.
@@ -21,7 +22,7 @@ pub fn asks(command: &str, project: &Path, read: &dyn Fn(&str) -> Option<Vec<Ask
     let mut commands = Vec::new();
     let mut moved = false;
     for command in &split.commands {
-        let Some(command) = workdir::strip(command, project) else {
+        let Some(command) = workdir::strip(command, here) else {
             continue;
         };
         moved |= workdir::moves(&command);

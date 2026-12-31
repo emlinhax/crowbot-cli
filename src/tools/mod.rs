@@ -221,6 +221,9 @@ pub struct ToolCx<'a> {
     pub shared: &'a Shared,
     pub emit: &'a (dyn Fn(AgentEvent) + Send + Sync),
     pub call_id: &'a str,
+    /// Where a shell command starts: where the last one left the shell, else the project. Read
+    /// when the call is checked, and the call runs there whatever ran in between.
+    pub cwd: std::path::PathBuf,
     /// The only file PLAN mode may write.
     pub plan_file: &'a str,
     /// Fires when the user interrupts; long-running tools stop on it.

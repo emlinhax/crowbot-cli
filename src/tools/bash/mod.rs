@@ -72,10 +72,10 @@ impl Tool for Bash {
         }
         // A shell reader asks as the read tool does of each file it names.
         let read = |file: &str| {
-            let target = target::resolve(&cx.app.paths, file).ok()?;
+            let target = target::resolve_from(&cx.app.paths, &cx.cwd, file).ok()?;
             Some(target::asks(permission::catalog::READ.name, &target))
         };
-        let asks = permission::bash::asks(&args.command, &cx.app.paths.project, &read);
+        let asks = permission::bash::asks(&args.command, &cx.cwd, &read);
         Ok(Check::new(asks).with_preview(format!("$ {}", args.command.trim())))
     }
 
@@ -93,18 +93,13 @@ impl Tool for Bash {
                 .timeout
                 .unwrap_or(limits.bash_timeout_secs.value)
                 .clamp(1, limits.bash_max_timeout_secs.value);
-            // Where the last call left the shell (a `cd` that stuck), else the project root.
-            let cwd = cx
-                .shared
-                .cwd()
-                .unwrap_or_else(|| cx.app.paths.project.clone());
             let mut sink = Sink::new(cx.app.paths.tmp_dir());
             let ended = proc::run(
                 &ShellCommand {
                     program,
                     args: &self.shell.args,
                     command: &args.command,
-                    cwd: &cwd,
+                    cwd: &cx.cwd,
                     env: &self.shell.env,
                     timeout: Duration::from_secs(secs),
                     drain: limits.bash_drain_ms.ms(),
@@ -120,7 +115,7 @@ impl Tool for Bash {
                 )
             })?;
             // A leading `cd` carries to the next call, so the model need not repeat it.
-            if let Some(next) = next_cwd(&args.command, &cwd) {
+            if let Some(next) = next_cwd(&args.command, &cx.cwd, &cx.app.paths.project) {
                 cx.shared.set_cwd(next);
             }
             Ok(self.report(&sink, ended, secs, &cx.app.paths.tmp_dir()))
@@ -211,7 +206,7 @@ impl Bash {
 /// Where a `cd` as the command's first statement leaves the shell, so the next call starts there.
 /// CEILING: only a leading, unquoted `cd <dir>`; a `cd` later in the command, or a path with spaces
 /// or shell expansion, is not tracked — the model just repeats it, as it did before.
-fn next_cwd(command: &str, current: &Path) -> Option<PathBuf> {
+fn next_cwd(command: &str, current: &Path, project: &Path) -> Option<PathBuf> {
     let first = permission::bash::split::split(command)
         .commands
         .into_iter()
@@ -229,6 +224,11 @@ fn next_cwd(command: &str, current: &Path) -> Option<PathBuf> {
         false => current.join(target),
     };
     let path = crate::io::fs::canonical(&joined);
+    // Back in the project, it is the project as the model's environment spells it.
+    let path = match path == crate::io::fs::canonical(project) {
+        true => project.to_path_buf(),
+        false => path,
+    };
     crate::io::fs::is_dir(&path).then_some(path)
 }
 
@@ -256,14 +256,21 @@ mod tests {
         let canon = crate::io::fs::canonical(&sub);
         // Absolute and relative `cd` both land on the subdir.
         assert_eq!(
-            next_cwd(&format!("cd {} && ls", sub.display()), root.path()),
+            next_cwd(
+                &format!("cd {} && ls", sub.display()),
+                root.path(),
+                root.path()
+            ),
             Some(canon.clone())
         );
-        assert_eq!(next_cwd("cd sub && ls -la", root.path()), Some(canon));
+        assert_eq!(
+            next_cwd("cd sub && ls -la", root.path(), root.path()),
+            Some(canon)
+        );
         // No `cd`, a missing dir, or a non-plain `cd` leave it unchanged.
-        assert_eq!(next_cwd("objdump -d x", root.path()), None);
-        assert_eq!(next_cwd("cd nope && x", root.path()), None);
-        assert_eq!(next_cwd("cd -", root.path()), None);
+        assert_eq!(next_cwd("objdump -d x", root.path(), root.path()), None);
+        assert_eq!(next_cwd("cd nope && x", root.path(), root.path()), None);
+        assert_eq!(next_cwd("cd -", root.path(), root.path()), None);
     }
 
     #[test]
@@ -276,6 +283,24 @@ mod tests {
         );
         assert_eq!(found[0].patterns, ["git log -3", "cargo test"]);
         assert!(asks(&project, &format!("cd '{dir}'")).is_empty());
+    }
+
+    #[test]
+    fn a_shell_that_moved_is_read_from_where_it_is() {
+        let project = Project::new();
+        let root = project.app.paths.project.clone();
+        project.write("sub/a.rs", "");
+        project.shared.set_cwd(root.join("sub"));
+        let one = |permission: &str, pattern: &str| [Ask::new(permission, pattern)];
+        assert_eq!(asks(&project, "cat a.rs"), one("read", "sub/a.rs"));
+        assert_eq!(asks(&project, "cat ../b.rs"), one("read", "b.rs"));
+        let back = format!("cd {} && cat a.rs", root.display());
+        assert_eq!(
+            asks(&project, &back)[0].patterns.last().unwrap(),
+            "cat a.rs",
+            "the project is elsewhere from here, so a.rs is not sub/a.rs"
+        );
+        assert_eq!(next_cwd(&back, &root.join("sub"), &root), Some(root));
     }
 
     #[test]

@@ -1079,7 +1079,9 @@ logout the "guest" calls still go out logged in. The rest are small, and most of
 - [x] 23.5 an edit keeps each line's own CRLF or LF; the fuzzy match has a budget, and running out
       is no match, never an ambiguous one that looks unique
 - [x] 23.6 a refusal says whether a rule or the mode's lock refused
-- [ ] 23.7 bash follows every `cd` it can read, not just a leading one
+- [ ] 23.7 a file a command names is asked about where the shell is, not in the project (a hole found
+      on the way: `cd` runs unasked, and the next call's `cat` was then read as a project file's);
+      bash follows every `cd` it can read, not just a leading one
 - [ ] 23.8 grep takes `literal` and `multiline`
 - [ ] 23.9 `wl-copy` on Wayland; `login` keeps a stored key that still works; typing filters
       `/resume`; `update --check`

@@ -1144,4 +1144,34 @@ mod tests {
         h.run(&session, |_, _| {}).await;
         assert_eq!([told(4), told(5)], [false, false]);
     }
+
+    /// `cd` is an inspection, so it runs unasked, and the shell stays where it went.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_file_named_after_an_earlier_cd_is_asked_about_where_it_is() {
+        let elsewhere = tempfile::tempdir().unwrap();
+        let bash = |command: String| {
+            let call = [("c1", "bash", json!({ "command": command }))];
+            reply("", &call, "tool_calls")
+        };
+        let h = Harness::new(vec![
+            bash(format!("cd {}", elsewhere.path().display())),
+            bash("cat secret.txt".into()),
+            text("read it"),
+        ])
+        .await;
+        let secret = elsewhere.path().join("secret.txt");
+        crate::io::fs::write_atomic(&secret, b"sesame", crate::io::fs::Access::Shared).unwrap();
+        let asked = Mutex::new(Vec::new());
+        h.run(&shared("manual"), |event, shared| {
+            if let AgentEvent::Prompt { id, prompt, .. } = event {
+                asked.lock().unwrap().push(format!("{prompt:?}"));
+                shared.prompts.answer(*id, Reply::No { feedback: None });
+            }
+        })
+        .await;
+        let asked = asked.into_inner().unwrap();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].contains("external_directory"), "{asked:?}");
+    }
 }
