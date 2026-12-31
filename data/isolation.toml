@@ -1,0 +1,14 @@
+user_only = "[isolation] is only allowed in the user config."
+invalid = "Isolation requires an absolute Docker executable outside the project and a local image name or digest. No host fallback."
+oversize = "The isolated project copy exceeded the configured file or byte limit. Narrow the project or update its ignore rules."
+background = "Background jobs are disabled in isolated mode. Use a bounded foreground command."
+shadow = "Docker isolation disables host Git snapshots; undo rewinds conversation only."
+shell = "Docker /bin/sh"
+note = "Each command runs in a fresh, network-disabled Linux container using /bin/sh. Only a filtered copy of project files is present. No dotfiles, Git metadata, background jobs, persistent working directory or shell changes. Use normal file tools to edit the actual project."
+failed = "Isolated check could not finish; do not assume verification passed."
+# An allowlist keeps new tools from silently adding a host process launch path.
+tools = ["read", "write", "edit", "fs", "bash", "glob", "grep", "symbols", "todowrite", "question", "plan_exit", "task", "finish"]
+# The daemon only receives the staged copy, never the project or Crowbot home.
+args = ["run", "--rm", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65534:65534", "--pids-limit=128", "--memory=1g", "--cpus=2", "--tmpfs=/tmp:rw,exec,nosuid,nodev,size=768m,mode=1777", "--env=HOME=/tmp", "--workdir=/tmp", "--entrypoint=timeout"]
+# A container-side deadline survives even if the client or terminal dies.
+script = '''mkdir work && cp -R /input/. work/ && chmod -R u+rwX work && cd work && exec /bin/sh -c "$1"'''

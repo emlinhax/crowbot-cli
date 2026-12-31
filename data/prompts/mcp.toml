@@ -3,6 +3,7 @@
 servers = """
 <mcp-servers>
 The user connected these MCP servers: {names}. Each tool named `<server>__<tool>` belongs to one of them.
+When `mcp_discover` is available, search it for missing tools before calling them.
 A question about what a server holds (its data, records, documents or files) is answered by calling its tools, never from memory or by guessing what the server is.
 </mcp-servers>"""
 # Then a section for each server that sent instructions with its tools. {server} is its name in

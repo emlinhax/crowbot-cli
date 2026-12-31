@@ -20,6 +20,10 @@ reason = "error envelopes are well under 1 KiB, and only their start is shown"
 value = 200
 reason = "a server's own words past this crowd a one-line notice"
 
+[http.fetch_profiles]
+value = 3
+reason = "preserve the browser client's existing attempt limit within one fetch timeout"
+
 [http.fetch_timeout_secs]
 value = 30
 reason = "a page or forum call slower than this is not worth waiting for"
@@ -124,6 +128,38 @@ reason = "a reply cut off with prompt and output this close to the window ran ou
 value = 4
 reason = "a rough count with no tokenizer: English and code average about four bytes a token"
 
+[context.tool_window_pct]
+value = 25
+reason = "budget a quarter of the available input for tool outputs, leaving space for conversation and reasoning"
+
+[context.tail_window_pct]
+value = 20
+reason = "keep recent messages after compaction without immediately filling a small model window"
+
+[context.keep_tool_turns]
+value = 2
+reason = "prefer the last two tool turns before considering older relevant results; only the newest is exempt from the byte budget"
+
+[context.mask_min_bytes]
+value = 512
+reason = "small earlier results cost little and may still matter; only larger ones are stubbed"
+
+[context.tool_results_budget_bytes]
+value = 200000
+reason = "roughly 50k tokens of tool results; past this, older large results within the recent turns are stubbed too, while the newest turn's results stay"
+
+[context.relevant_bytes]
+value = 32768
+reason = "retain a few older referenced files, active tasks or recent failures without letting them crowd out fresh results"
+
+[mcp.discovery_threshold]
+value = 20
+reason = "small catalogs need no discovery turn; above this size only keep this many recently discovered MCP schemas on the wire"
+
+[mcp.discovery_results]
+value = 6
+reason = "one page should expose a handful of candidate schemas without displacing the entire previous selection"
+
 [mcp.start_secs]
 value = 30
 reason = "a server started through npx may fetch its package first; past this it is not coming"
@@ -172,6 +208,10 @@ reason = "paths given to one git call, well under Windows' 32,767-character comm
 value = 3
 reason = "the same call three times in a row is a loop, not persistence (opencode's threshold)"
 
+[agent.memory_bytes]
+value = 8192
+reason = "project notes ride on every request when enabled, so keep them smaller than the instructions"
+
 [agent.instructions_bytes]
 value = 32768
 reason = "a project's AGENTS.md is a few KiB; more would crowd every request it rides on"
@@ -192,6 +232,30 @@ reason = "a project's session folder is named from its path; this keeps the name
 value = 50
 reason = "/resume lists this many of a project's sessions, newest first; older ones are rarely the one"
 
+[tools.isolation_bytes]
+value = 134217728
+reason = "bound each temporary isolated input tree to 128 MiB before starting the container"
+
+[tools.isolation_files]
+value = 20000
+reason = "stop large generated trees exhausting local disk metadata during isolated staging"
+
+[tools.capture_bytes]
+value = 8388608
+reason = "bound each helper pipe and structured response before decoding, while allowing complete large search results"
+
+[tools.lsp_servers]
+value = 3
+reason = "reuse workspace indexes across queries without retaining a heavyweight process per language"
+
+[tools.lsp_timeout_secs]
+value = 30
+reason = "allow time for a cold workspace index but do not hold the turn indefinitely"
+
+[tools.lsp_message_bytes]
+value = 8388608
+reason = "bound framed language server messages before allocating their buffers"
+
 [tools.max_lines]
 value = 2000
 reason = "about what a model can use from one read; more is noise that costs input tokens"
@@ -207,6 +271,30 @@ reason = "one minified line would otherwise use the whole budget"
 [tools.max_results]
 value = 100
 reason = "more matches than this means the search should be narrower"
+
+[tools.symbol_file_bytes]
+value = 1048576
+reason = "skip large generated sources and bound each UTF-8 scan to a MiB"
+
+[tools.symbol_watch_ms]
+value = 2000
+reason = "rotate bounded content checks over indexed files to catch same-size edits without constant disk activity"
+
+[tools.symbol_index_projects]
+value = 8
+reason = "reuse recent project and subtree indexes without retaining every visited root"
+
+[tools.pattern_cache_entries]
+value = 32
+reason = "reuse repeated glob and grep patterns while bounding compiled matcher retention"
+
+[tools.symbol_index_files]
+value = 10000
+reason = "bound cached file metadata in large workspaces; narrow path for a deeper search"
+
+[tools.symbol_index_entries]
+value = 50000
+reason = "bound declaration storage and sorting work for one index"
 
 [tools.grep_context_max]
 value = 10
@@ -260,6 +348,10 @@ reason = "the longest a model may ask to wait on one command"
 value = 2000
 reason = "once the command and all it started are ended, its pipes close; only one that escaped the tree keeps them open this long"
 
+[tools.bash_stop_ms]
+value = 5000
+reason = "how long `bash_job` kill waits for a background command to end before saying it is still stopping"
+
 [tools.bash_memory_bytes]
 value = 262144
 reason = "held in memory before spilling to a file; a few max_bytes, since cleaning shrinks it"
@@ -272,13 +364,37 @@ reason = "a spill the model can page through; a command printing forever stops f
 value = 7
 reason = "a spill is read in the turn that made it; older ones only fill the disk"
 
-[tools.webfetch_max_bytes]
+[tools.obscura_timeout_secs]
+value = 45
+reason = "obscura navigation is capped by http.fetch_timeout_secs; a little longer covers startup and Markdown rendering before the process is killed"
+
+[tools.obscura_max_bytes]
 value = 5242880
 reason = "larger pages are rarely text a model can use"
+
+[tools.zword_timeout_secs]
+value = 180
+reason = "zword builds its index on first use and a large binary can take minutes; past this it is stuck"
 
 [tools.decompile_timeout_secs]
 value = 120
 reason = "kuna decompiles a function in well under a second; two minutes covers a huge binary or a slow mode before something is wrong"
+
+[tools.ast_grep_timeout_secs]
+value = 60
+reason = "ast-grep parses files as it walks them; a minute covers a large repository before a stuck parser is stopped"
+
+[tools.github_search_results]
+value = 10
+reason = "a page of search hits is enough to judge or narrow a query, while keeping one result from crowding the next turn"
+
+[tools.github_search_timeout_secs]
+value = 30
+reason = "GitHub search answers in a second or two; half a minute covers a slow connection before the call is wasted"
+
+[tools.github_search_excerpt_chars]
+value = 240
+reason = "one code fragment or result description; enough to recognize a hit without turning search into a read"
 
 [update.check_interval_secs]
 value = 86400
@@ -287,6 +403,10 @@ reason = "a day: releases come a few times a week, and a check costs a request t
 [update.download_timeout_secs]
 value = 300
 reason = "a release binary is about 16 MB; five minutes allows a slow link without hanging forever"
+
+[forums.response_bytes]
+value = 8388608
+reason = "reject oversized forum API replies before buffering and parsing unbounded XML or JSON"
 
 [forums.page_size]
 value = 20
@@ -307,6 +427,10 @@ reason = "how alike the middle of a block must be when only its first and last l
 [edit.size_tolerance_pct]
 value = 25
 reason = "a fuzzy match this much longer or shorter than the text it replaces is a different block"
+
+[edit.match_max_cells]
+value = 50000000
+reason = "edit-distance cells all matching may spend on one edit; past this a fuzzy match is refused instead of stalling the turn"
 
 [edit.similarity_max_chars]
 value = 20000

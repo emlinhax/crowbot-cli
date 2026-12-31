@@ -79,6 +79,12 @@ impl NextTurn {
         }
     }
 
+    /// The MCP servers once they have started, so the prompt names them and their instructions.
+    pub fn set_servers(&mut self, paths: &Paths, servers: Vec<crate::mcp::Connected>) {
+        self.servers = servers;
+        self.reload(paths);
+    }
+
     /// The effort the model is sent: the one asked for, when the model takes it.
     pub fn effort(&self) -> Option<&str> {
         self.choice.model().effort(self.asked.as_deref())

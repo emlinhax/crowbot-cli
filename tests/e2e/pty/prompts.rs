@@ -106,7 +106,7 @@ fn task_fetching(fake: &Fake, after: &[Reply]) {
             "task",
             r#"{"description": "fetch the page", "prompt": "fetch it", "subagent_type": "explore"}"#,
         ),
-        Reply::call("webfetch", r#"{"url": "{base}/web/ok"}"#),
+        Reply::call("obscura", r#"{"url": "{base}/web/ok"}"#),
     ];
     replies.extend(after.iter().map(|r| match r {
         Reply::Text(t) => Reply::text(t),
@@ -124,7 +124,7 @@ async fn a_subagents_permission_card_is_answered_in_the_session() {
     );
     in_session(&fake, Sandbox::default(), Some(ENV_KEY), |s| {
         s.submit("fetch it for me");
-        s.wait_for("╭ webfetch");
+        s.wait_for("╭ obscura");
         s.send("1");
         s.wait_for("Parent: done.");
         assert!(!s.contents().contains("CHILD: fetched"), "{}", s.contents());
@@ -174,7 +174,7 @@ async fn turning_down_a_subagents_call_stops_the_run() {
         task_fetching(&fake, &[Reply::text("never")]);
         in_session(&fake, Sandbox::default(), Some(ENV_KEY), move |s| {
             s.submit("fetch it for me");
-            s.wait_for("╭ webfetch");
+            s.wait_for("╭ obscura");
             s.send(decline);
             s.wait_for("The user turned down one of the subagent's calls");
         })

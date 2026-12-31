@@ -1,0 +1,13 @@
+name = "context"
+summary = "Inspect context use, compaction and request sizes (CLI: latest saved branch)"
+usage = "context"
+
+[text]
+body = '''**Context** · {tail} messages retained, {summarised} summarised. Auto-compaction threshold: {threshold}%.
+
+Last recorded input since compaction: {input} tokens. Live window used: {window}.
+
+{profile}'''
+profile = "Last profiled request (approximate bytes): system {system}, tool schemas {schemas}, messages {messages} including {tools} tool-result bytes. Tool-result bytes omitted: {saved}."
+empty = "No request size recorded yet."
+unknown = "n/a"

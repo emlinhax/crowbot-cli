@@ -1,4 +1,4 @@
-# What webfetch tells the model when a page does not arrive; {placeholders} are filled in. Pages
+# What obscura tells the model when a page does not arrive; {placeholders} are filled in. Pages
 # that need a real browser say so plainly, so the model stops rather than retrying.
 failed = "Could not fetch {url}: {error}"
 status = "{url} answered HTTP {status}."
@@ -8,3 +8,5 @@ browser = "{url} asks for an interactive Cloudflare check that needs a real brow
 slow = "{url} took too long to answer."
 redirect = "{url} redirects to {location}; fetch that URL if it is what you want."
 invalid = "{url} is not an http(s) URL."
+partial = "[Partial page: processed only the first {kept} of {total} bytes.]"
+partial_unknown = "[Partial page: processed only the first {kept} bytes; total size unknown.]"

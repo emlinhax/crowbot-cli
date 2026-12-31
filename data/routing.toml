@@ -1,0 +1,60 @@
+# Only preset rules name models. Profiles assign a tier to recognised tasks, never a price
+# or model id. Unrecognised requests skip task and tier rules; manual skips both entirely.
+manual = "manual"
+compact = "compact"
+
+# A compact request wins over an agent kind, then the first matching whole word in the prompt.
+[[task]]
+id = "explore"
+agents = ["explore"]
+words = ["explore", "locate", "find", "search", "list", "explain", "inspect", "summarize", "summarise"]
+
+[[task]]
+id = "docs"
+words = ["docs", "documentation", "document", "readme", "changelog", "docstrings"]
+
+[[task]]
+id = "test"
+words = ["test", "tests", "testing", "coverage", "verify", "lint"]
+
+[[task]]
+id = "code"
+words = ["implement", "build", "add", "create", "edit", "update", "rename", "code"]
+
+[[task]]
+id = "refactor"
+words = ["refactor", "restructure", "migrate", "rewrite", "optimize", "optimise"]
+
+[[task]]
+id = "debug"
+words = ["debug", "fix", "diagnose", "troubleshoot", "bug", "crash", "regression", "failure", "failing"]
+
+[[task]]
+id = "review"
+words = ["review", "audit", "security", "critique"]
+
+[[task]]
+id = "plan"
+words = ["plan", "design", "architecture", "architect", "reason", "analyze", "analyse"]
+
+[profile.economy]
+fast = ["compact", "explore", "docs", "test", "code", "refactor", "debug", "review", "plan"]
+
+[profile.balanced]
+fast = ["compact", "explore", "docs"]
+standard = ["test", "code", "refactor"]
+strong = ["debug", "review", "plan"]
+
+[profile.performance]
+fast = ["compact", "explore"]
+standard = ["docs", "test"]
+strong = ["code", "refactor", "debug", "review", "plan"]
+
+[profile.quality]
+strong = ["compact", "explore", "docs", "test", "code", "refactor", "debug", "review", "plan"]
+
+[labels]
+routing = "{description} [routing: {profile}]"
+disabled = "{description} [manual: task and tier rules disabled]"
+task = "task {ids}"
+tier = "tier {ids}"

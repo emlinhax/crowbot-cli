@@ -47,7 +47,7 @@ fn start(
 ) -> String {
     let mut s = Session::start_as(sandbox, url, Some(ENV_KEY), &[]);
     if let Some(answer) = answer {
-        s.wait_for("Use them in crowbot?");
+        s.wait_for("Use fake in crowbot?");
         s.send(answer);
     }
     s.wait_bar(" · ");
@@ -76,7 +76,7 @@ async fn a_server_another_app_lists_is_asked_about_once_and_then_used() {
     })
     .await
     .unwrap();
-    assert!(!later.contains("Use them in crowbot?"), "{later}");
+    assert!(!later.contains("Use fake in crowbot?"), "{later}");
     // A run that cannot ask uses what was chosen.
     sandbox
         .run(&fake.url, &["-p", "hi"], Some(ENV_KEY))
@@ -99,7 +99,7 @@ async fn a_declined_server_is_not_asked_about_again_until_what_it_runs_changes()
         };
         start(&sandbox, &url, Some("n\r"), none);
         let later = start(&sandbox, &url, None, none);
-        assert!(!later.contains("Use them in crowbot?"), "{later}");
+        assert!(!later.contains("Use fake in crowbot?"), "{later}");
         cursor_lists_fake(&sandbox, &["--log", "heard.txt"]);
         start(&sandbox, &url, Some("n\r"), |_| {});
     })

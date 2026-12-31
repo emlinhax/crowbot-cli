@@ -49,14 +49,14 @@ pub fn get(id: &str) -> Option<&'static Kind> {
 /// frontend's: never `task` at the depth limit, so it is never offered a call it could not make.
 pub fn tools(kind: &Kind, registry: &Registry, depth: usize) -> Registry {
     let deepest = depth >= limits::get().subagent.max_depth.value;
-    let named: Vec<&str> = match kind.tools.iter().any(|t| t == "*") {
-        true => registry.each_name().collect(),
-        false => kind.tools.iter().map(String::as_str).collect(),
+    let named: Vec<String> = match kind.tools.iter().any(|t| t == "*") {
+        true => registry.each_name(),
+        false => kind.tools.clone(),
     };
-    let names: Vec<&str> = named
+    let names: Vec<String> = named
         .into_iter()
         .filter(|name| !kind.except.iter().any(|e| e == name))
-        .filter(|name| !(deepest && *name == crate::tools::TASK))
+        .filter(|name| !(deepest && name == crate::tools::TASK))
         .collect();
     registry.subset(&names)
 }
@@ -85,11 +85,12 @@ mod tests {
     fn general_gets_every_tool_but_handing_over_the_plan_and_starting_another() {
         let registry = Registry::builtin(None);
         let general = tools(get("general").unwrap(), &registry, 1);
-        let want: Vec<&str> = registry
+        let want: Vec<String> = registry
             .each_name()
-            .filter(|n| ![crate::tools::PLAN_EXIT, crate::tools::TASK].contains(n))
+            .into_iter()
+            .filter(|n| ![crate::tools::PLAN_EXIT, crate::tools::TASK].contains(&n.as_str()))
             .collect();
-        assert_eq!(general.each_name().collect::<Vec<_>>(), want);
+        assert_eq!(general.each_name(), want);
     }
 
     #[test]

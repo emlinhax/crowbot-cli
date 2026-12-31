@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{Check, Output, Refusal, Spec, Tool, ToolCx};
-use crate::agent::child::{self, Done};
+use crate::agent::child::{self, Done, StartError};
 use crate::agent::kinds::{self, Kind};
 use crate::data;
 use crate::live::event::Outcome;
@@ -47,6 +47,8 @@ struct Text {
     failed: String,
     rejected: String,
     no_run: String,
+    invalid_task: String,
+    unavailable: String,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +56,7 @@ pub struct Args {
     description: String,
     prompt: String,
     subagent_type: String,
+    task_id: Option<String>,
 }
 
 pub struct Task;
@@ -82,7 +85,13 @@ impl Tool for Task {
         Box::pin(async move {
             let run = cx.run.ok_or_else(|| TEXT.no_run.clone())?;
             let kind = kind(&args.subagent_type).map_err(|e| e.to_string())?;
-            let done = child::run_child(run, cx.call_id, kind, args.prompt).await;
+            let done =
+                child::run_child(run, cx.call_id, kind, args.prompt, args.task_id.as_deref())
+                    .await
+                    .map_err(|error| match error {
+                        StartError::Invalid => TEXT.invalid_task.clone(),
+                        StartError::Unavailable => TEXT.unavailable.clone(),
+                    })?;
             let out = said(&done).with_usage(done.usage);
             Ok(out.with_details(json!({
                 "agent": kind.id,
@@ -112,6 +121,7 @@ fn said(done: &Done) -> Output {
     let answer = done.answer.clone();
     match done.ended.outcome {
         Outcome::Done => Output::ok(answer.unwrap_or_else(|| TEXT.no_answer.clone())),
+        Outcome::BudgetLimit => Output::error(crate::live::budget::refused().to_owned()),
         Outcome::TurnLimit => {
             let turns = done.ended.turns.to_string();
             let answer = answer.unwrap_or_default();

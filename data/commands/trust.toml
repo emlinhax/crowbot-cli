@@ -1,0 +1,10 @@
+name = "trust"
+summary = "Inspect, grant or revoke trust for the current project folder"
+usage = "trust [status|allow|revoke]"
+scope = ["cli"]
+
+[text]
+status = "Project: {project}\nTrusted: {trusted}"
+terminal = "Granting trust requires an interactive terminal."
+question = "Trust {project}? This allows project settings, including future changes, to run commands and start servers without asking. Language servers and enabled automatic checks can run project code."
+changed = "Restart any open sessions here to reload their settings."

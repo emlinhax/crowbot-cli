@@ -1,3 +1,4 @@
+{"type":"start","v":1}
 {"index":0,"kind":"tool_call","name":"task","text":"{\"description\": \"look\", \"prompt\": \"find it\", \"subagent_type\": \"explore\"}","type":"delta"}
 {"message":{"effort":null,"error":null,"finish":"tool_calls","model":"deepseek-v4.1-flash","parts":[{"arguments":"{\"description\": \"look\", \"prompt\": \"find it\", \"subagent_type\": \"explore\"}","id":"c1","name":"task","type":"tool_call"}],"request_id":"req_fake","usage":{"cached":0,"cost_micros":4,"input":100,"output":10,"reasoning":0}},"type":"message_end"}
 {"arguments":"{\"description\": \"look\", \"prompt\": \"find it\", \"subagent_type\": \"explore\"}","call_id":"c1","name":"task","type":"tool_start"}

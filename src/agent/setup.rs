@@ -31,8 +31,10 @@ pub struct Setup {
     pub gone: Option<String>,
     /// The project's files before each prompt changed them, for /undo.
     pub shadow: Shadow,
-    /// The MCP servers config.toml names, started.
+    /// The MCP servers config.toml names, started (or empty while they start).
     pub mcp: Servers,
+    /// Set when the frontend chose not to wait for MCP startup before drawing its first screen.
+    pub mcp_starting: Option<tokio::task::JoinHandle<Servers>>,
 }
 
 /// A session that goes on from a file.
@@ -53,14 +55,33 @@ pub struct Going {
 }
 
 impl Setup {
-    pub async fn load(app: &App, from: Option<Continue<'_>>) -> anyhow::Result<Self> {
-        // CEILING: a slow server holds the first screen for up to `mcp.start_secs`. Upgrade:
-        // start servers behind the welcome screen and hold only the first request for them.
-        let (catalog, shadow, mut mcp) = tokio::join!(
-            models::load(&app.api, &app.paths, false),
-            Shadow::open(&app.paths),
-            Servers::start(&app.settings, &app.paths, &app.http),
-        );
+    /// Loads the session; `defer_mcp` returns at once with `mcp_starting` running so the TUI can
+    /// draw its welcome screen while servers start. Headless runs wait, since their first request
+    /// needs the tools.
+    pub async fn load(
+        app: &App,
+        from: Option<Continue<'_>>,
+        defer_mcp: bool,
+    ) -> anyhow::Result<Self> {
+        let (catalog, shadow, mut mcp, mcp_starting) = if app.settings.isolation.is_some() {
+            let catalog = models::load(&app.api, &app.paths, false).await;
+            let shadow = Shadow::none(crate::io::proc::isolation::DATA.shadow.clone());
+            (catalog, shadow, Servers::empty(), None)
+        } else if defer_mcp {
+            let starting = Servers::spawn(&app.settings, &app.paths, &app.http);
+            let (catalog, shadow) = tokio::join!(
+                models::load(&app.api, &app.paths, false),
+                Shadow::open(&app.paths),
+            );
+            (catalog, shadow, Servers::empty(), Some(starting))
+        } else {
+            let (catalog, shadow, mcp) = tokio::join!(
+                models::load(&app.api, &app.paths, false),
+                Shadow::open(&app.paths),
+                Servers::start(&app.settings, &app.paths, &app.http),
+            );
+            (catalog, shadow, mcp, None)
+        };
         let (transcript, resumed) = match &from {
             Some(from) => {
                 let (transcript, resumed) = Transcript::open(from.path)?;
@@ -71,8 +92,10 @@ impl Setup {
         let recorded = resumed.as_ref().and_then(|r| r.state.as_ref());
         let mode_too = from.as_ref().is_some_and(|f| f.mode);
         let going = going_on(app, &catalog, recorded, mode_too)?;
-        let mut tools = Registry::builtin(app.settings.shell.as_deref());
-        crate::tools::mcp::join(&mut mcp, &mut tools);
+        let tools = Registry::configured(&app.settings);
+        if mcp_starting.is_none() {
+            crate::tools::mcp::join(&mut mcp, &tools);
+        }
         Ok(Self {
             catalog,
             choice: going.choice,
@@ -84,6 +107,7 @@ impl Setup {
             gone: going.gone,
             shadow,
             mcp,
+            mcp_starting,
         })
     }
 }

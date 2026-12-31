@@ -1,0 +1,16 @@
+name = "cache"
+summary = "Inspect cache usage, prune or clear local caches, or rebuild project symbols"
+usage = "cache [status|clear|prune|rebuild]"
+
+[text]
+body = '''**Provider cache** · {cached} of {input} recorded input tokens cached ({rate} hit rate); {uncached} uncached.
+
+**Local cache** · model catalog: {models} bytes; decompile: {decompile} answers ({bytes} bytes). Linked caches and Zword stores are excluded.
+**Project symbols** · {symbols} declarations in {files} file entries, in this process only. Narrower roots may overlap.
+**Maintenance** · enabled: {enabled}; prune after {days} days or above {size} MiB, oldest first.'''
+unknown = "n/a"
+disabled = "Local cache maintenance is disabled in settings."
+denied = "Rebuilding the symbol index requires search permission for this project."
+unavailable = "Cannot rebuild the index in a linked or unavailable project directory."
+removed = "Removed {removed} local cache files; skipped {skipped} entries. Dropped this project's in-memory symbol indexes. Zword stores are unchanged."
+rebuilt = "Rebuilt the in-memory project index: {symbols} declarations in {files} files (skipped {skipped}; partial: {partial}). This index lasts only for this process. Model and decompiler caches refresh on demand, not during rebuild."

@@ -1,8 +1,9 @@
 //! One frame: the conversation, the card or the editor, the bar and what floats over them.
 
 use super::Tui;
+use crate::commands::Scope;
 use crate::config::limits;
-use crate::frontend::tui::{bar, layout, queue, ui};
+use crate::frontend::tui::{bar, layout, progress, queue, ui};
 use crate::io::{clock, term};
 use crate::text::styled::{Line, Style};
 use std::time::Instant;
@@ -17,6 +18,19 @@ impl<'a> Tui<'a> {
         let mut live = Vec::new();
         if running {
             live.push(self.status(now, width));
+        } else if let Some(restore) = &self.restore {
+            let elapsed = now.duration_since(restore.started).as_millis();
+            let frames = if self.braille {
+                &ui::get().spinner
+            } else {
+                &ui::get().status.plain
+            };
+            let frame = progress::frame(frames, elapsed, limits::get().tui.spinner_ms.value);
+            let command = Scope::Session.invoke(if restore.again { "retry" } else { "undo" });
+            live.push(Line::styled(
+                format!("{frame} {command}"),
+                Style::fg(&mode.color),
+            ));
         }
         live.extend(queue::render(&self.queue, width));
         if let Some(at) = self.last_ctrl_c

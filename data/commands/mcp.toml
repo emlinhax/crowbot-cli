@@ -1,0 +1,12 @@
+name = "mcp"
+summary = "List MCP servers and session status without starting or contacting them"
+usage = "mcp"
+
+[text]
+empty = "No MCP servers configured."
+row = "- `{name}`: {state}"
+running = "running, {count} tools"
+enabled = "enabled (not probed)"
+off = "disabled"
+stopped = "stopped"
+failed = "failed (details hidden)"

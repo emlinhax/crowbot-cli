@@ -41,7 +41,10 @@ crowbot --json "..."             # headless, one JSON event per line (fields sta
 crowbot models [--refresh]       # live models, prices and limits
 crowbot presets [new <name>]     # presets and what each picks; `new` writes one to edit
 crowbot forums                   # forums the agent can browse (add, log in, list)
-crowbot update                   # the newest release, now
+crowbot update [--check]         # the newest release, now; --check only reports
+crowbot doctor                   # check paths, config, auth, shell, tools, MCP and updates
+crowbot stats [--turns]          # profile this project's latest saved session, offline
+crowbot tasks                    # show its last successful task list
 crowbot install / uninstall      # put crowbot on your PATH, or take it off
 crowbot help                     # every command
 ```
@@ -106,10 +109,59 @@ model, effort and mode it last used (a headless run keeps the mode it is given).
 In a git work tree, crowbot snapshots the files before a prompt's first change into a shadow git
 under `~/.crowbot/snapshots/` (the project's `.gitignore` applies; its own `.git` is never
 touched), so `/undo` and `/retry` put back what that prompt changed; a file edited since is left
-alone. Outside one, they take back the conversation only. When a request nears the model's window
+alone. The terminal stays responsive while files are restored. You can edit a draft, but sending
+and session switching wait. `/retry` sends only after restore finishes; quitting waits for the
+worker and suppresses the retry. Outside Git, undo rewinds only the conversation.
+
+When a request nears the model's window
 (`compaction.threshold_pct`), or crowbot refuses one as too long, earlier turns are summarised by
-the model and sent ahead of the last ones (`compaction.keep_tokens`), word for word; `/compact`
-does it by hand.
+the model and sent ahead of the recent turns (`compaction.keep_tokens`); `/compact` does it by hand.
+Normal requests can omit older tool output. After reserving space for the reply, system prompt
+and schemas, crowbot scales the tool budget (up to 200,000 bytes) and recent tail to the selected
+model's window. Up to 32 KiB of older results can be retained for referenced paths, recent errors
+and tasks. The newest tool turn is protected from masking. A complete re-read of one file may
+show only changes from a verbatim read still in the request. Deltas never depend on other deltas.
+Summaries and the saved log retain the original output.
+
+Session and snapshot directories now use a hash of the project path. Older session files are
+still listed when their recorded folder matches. Old shadow snapshot stores aren't migrated.
+
+Find a session ID in `/history`, switch away from it, then run `/archive save <id>`. This hides
+it from `/history`, `/resume` and `--continue` without moving or deleting any logs. `/archive list`
+shows hidden IDs and `/archive restore <id>` makes one visible again. The CLI equivalent is
+`crowbot archive`. Archiving isn't access control and doesn't stop another open process.
+
+`/stats --turns` shows recorded token usage, estimated cost and chat times by reply. Totals
+include summary and subagent usage on the saved branch, not discarded branches. Request sizes
+are estimated bytes, not billed tokens. Tool times may overlap. Old logs lack timing data.
+
+`/checkpoint save review` bookmarks the saved conversation. `/checkpoint resume review` opens
+that point in a new session, keeping the current permission mode. It needs the original log,
+never restores files or replays commands, and leaves the original session available. Check `/tasks`
+then use `/tasks continue` to send a new prompt for unfinished work. Checkpoint names use ASCII
+letters, digits, `_` or `-` and must be unique within the project.
+
+The `symbols` tool maps declarations in Rust, Python, JavaScript and TypeScript. Give `query`
+for a case-insensitive name search and `path` to narrow it. Results are file and line locations,
+not resolved references. The in-memory index reuses files with unchanged size and modification
+time, respects ignore files and skips sources over 1 MiB. A background worker rotates through
+already indexed files every two seconds, checking up to 1 MiB per root per tick for changes that
+preserve size and timestamps. A full rotation can take several ticks. `/cache rebuild` refreshes
+the current process's index immediately. New files are discovered on the next search.
+
+For semantic lookups, `lsp` reuses up to three local language servers in explicitly trusted projects.
+It opens the current file contents for each query and discards failed or interrupted connections.
+It supports definitions, type definitions, references, hover, signatures, implementations,
+diagnostics, document/workspace symbols, direct incoming/outgoing calls, code action titles and
+rename previews. Positions use 1-based UTF-16 columns. For a rename, have the agent read the
+file, request `rename_preview`, then pass its `preview_id` and the same path to `rename_apply`.
+Review the scrollable diff and confirm explicitly, even in AUTO. Only a complete single-file
+identifier rename can be applied. The preview is single-use; changed files, ambiguous ranges,
+versioned edits, annotations and file operations are refused. Multi-file renames stay preview-only.
+Crowbot never runs returned commands. The server itself can run project code, and a cold index
+can give incomplete results.
+Install the appropriate server on PATH; `data/tools/lsp.toml` maps extensions to servers for Rust,
+Python, JS/TS, Go, C/C++, Java, C#, Lua, PHP, Bash, JSON and YAML. PLAN and explore omit this tool.
 
 The model can hand a self-contained job to a subagent with the `task` tool: `explore` reads and
 searches and changes nothing, `general` has the same tools as the session. Kinds are files in
@@ -119,7 +171,14 @@ session's preset picks for its kind (Presets, below). Its reply is the tool's re
 its latest call while it works), its cost is the session's, and its edits are the prompt's for
 `/undo`. Its conversation is saved beside the session's, in a folder named for it, so `/resume`
 lists sessions only. `--json` wraps a subagent's events in `{"type":"child","call_id":…}`; add up
-cost from `message_end` events at any depth, or from the task's `tool_end` usage, not both.
+cost from `message_end` and `compaction_end` events at any depth, or from the task's `tool_end`
+usage, not both. To resume, ask the agent to pass a saved ID from `/agents` or the previous call
+ID as `task_id` with the same kind and parent. Only new usage is charged to the new call. An OS
+lock prevents concurrent writers; the `.lock` file stays, but the lock releases on process exit.
+While the agent works, `/agents` also shows live numeric IDs, states, turns and tool calls.
+`/agents stop <number>` requests cancellation of just that child, not the parent or siblings.
+The live number is not the saved ID used for resume. Independent neighboring calls may run together; conflicting calls
+are checked again after earlier groups finish.
 
 | Key | Does |
 |---|---|
@@ -148,10 +207,24 @@ Inside the session, `/help` lists the commands:
 | `/new` (or `/clear`) | a fresh conversation in a new session file; the last one stays saved |
 | `/models`, `/effort [level]`, `/mode [id]` | model (or preset), reasoning effort or permission mode for the rest of the session |
 | `/presets [new <name>]` | the presets with their rules, to pick one; `new` writes one to edit |
-| `/resume` | go on with an earlier session in this project |
+| `/resume` | go on with an earlier session in this project; type to filter |
 | `/undo`, `/retry` | take back the last prompt and what followed it, files too; `/retry` then sends it again |
 | `/compact [focus]` | summarise earlier turns now, keeping `focus` in mind |
 | `/status` | account and balance, model, mode, context use, what `/undo` restores, MCP servers, cost so far, session file |
+| `/doctor` | check paths, config, auth, shell, local tools, MCP and update state |
+| `/stats [--turns]` | show usage, approximate request sizes, tool output omitted and timings |
+| `/dashboard`, `/context`, `/budget` | inspect the saved branch, request sizes and spending controls |
+| `/jobs [list]`, `/jobs output <id>`, `/jobs kill <id>` | manage background shell jobs in this session only |
+| `/agents`, `/agents stop <number>`, `/mcp` | show saved and live agents, stop one live child, or inspect server status |
+| `/archive list`, `/archive save <id>`, `/archive restore <id>` | hide or restore a project session in discovery without deleting its log |
+| `/permissions [<permission> <target...>]` | show rule counts or check one raw target, e.g. `/permissions edit src/lib.rs`; a tool can require more checks |
+| `/settings`, `/export` | inspect redacted settings or print usage/count metadata as JSON, not conversation text |
+| `/history [query]`, `/review`, `/diff` | search recent IDs and first prompts, list recorded changes, or display saved patches (not a live Git diff) |
+| `/cache [status\|clear\|prune\|rebuild]` | inspect provider and local caches or maintain local data |
+| `/memory`, `/verify` | manage local notes or preview project checks |
+| `/benchmark [suite]` | run offline synthetic benchmarks |
+| `/tasks [continue]` | show saved progress or ask the agent to continue the open tasks |
+| `/checkpoint list`, `/checkpoint save <name>`, `/checkpoint resume <name>` | list, save or fork conversation bookmarks |
 | `/account` | balance and plan, the last `account.usage_days` of spend by model, balance fallback on or off, the account's keys (revoke any but this session's own). A machine's own key sees all of it but changes none: only the account number may, in the chat |
 | `/copy` | the last reply to the clipboard, as markdown |
 | `/init` | crowbot studies the project and writes its `AGENTS.md` |
@@ -204,6 +277,12 @@ names a model crowbot does not serve, is listed with why and refused when chosen
 prompt names the preset, so it stays the same across the requests; a model that caches loses its
 cached prefix whenever a rule switches to another.
 
+Optional preset routing: put `routing = "balanced"` above the first `[[rule]]`. Other strategies
+are `manual` (default), `economy`, `performance` and `quality`. Add `when = { task = ["compact"] }`
+or `when = { tier = ["fast"] }` to a rule. `data/routing.toml` maps compaction, agent kinds and
+whole words in the latest prompt to tasks and tiers (`fast`, `standard`, `strong`). Unknown tasks
+skip those rules. Only preset models are eligible; tiers do not guarantee a price.
+
 ## MCP servers
 
 crowbot can use the tools of MCP servers: programs it starts and speaks to over stdin and stdout,
@@ -243,19 +322,31 @@ crowbot asks.
 A later layer changes one key of a server, or turns it off with `enabled = false`. Servers start
 with the session, all at once, each within `mcp.start_secs`; one that does not is named once with
 what it printed, and the run goes on. A project's servers start only once the folder is trusted;
-until then they are listed without their `env` values. No server sees `CROWBOT_API_KEY`
-(`data/hidden_env.toml`).
+until then they are listed without their `env` values. Child process launchers strip inherited
+`CROWBOT_API_KEY`, `CROWBOT_SMOKE_KEY`, `GITHUB_TOKEN` and `GH_TOKEN` (`data/hidden_env.toml`).
+Explicit per-child environment settings can supply values. This is not a sandbox: other variables,
+files and network access are not isolated.
+
+With more than 20 MCP entries visible in the current mode, the model gets `mcp_discover`
+instead of every schema. This searches local names and descriptions, loading up to six schemas
+per page for the next turn. The 20 most recently discovered stay available. Servers still start
+and list their capabilities up front. Discovery never grants permission to execute a tool.
 
 Their tools follow crowbot's own as `<server>__<tool>`, described as the server describes them,
-and ask like bash: MANUAL asks (`permission = "mcp"`, `pattern = "github__*"`,
-`action = "allow"` lets a server's tools run), AUTO runs them, and PLAN refuses them unless the
-server marks a tool read-only (`readOnlyHint`), as `/undo` snapshots before any it does not. The
-model is sent the text of an answer; images, audio and binary resources are named, not sent. A
-call past its limit, or interrupted, is cancelled at the server. A server that stops fails its
-calls at once and is said once; it is not started again. `/status` lists every server, how many
-tools it offers, and whether it stopped. What a server says of how to use its tools joins the
-system prompt under its name, up to `mcp.instructions_chars`. Resources, prompts, OAuth logins
-and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp src/tools/mcp`).
+static resources as `<server>__resource_<name>` and prompt templates as
+`<server>__prompt_<name>`. Tools ask like bash: MANUAL asks (`permission = "mcp"`,
+`pattern = "github__*"`, `action = "allow"` lets a server's tools run), AUTO runs them, and PLAN
+refuses mutating tools unless the server marks a tool read-only (`readOnlyHint`); resources and
+prompts are read-only, and `/undo` snapshots before any call that may change files. The model is
+sent the text of an answer; images, audio and binary resources are named, not sent. A call past
+its limit, or interrupted, is cancelled at the server. After a disconnect crowbot may retry once
+if it knows the request was unsent or can still verify the tool is read-only. An uncertain write
+is not replayed: check the server's state before trying again. Malformed tool schemas are skipped
+with a notice. `/status` lists every server, how many tools it
+offers, and whether it stopped. What a server says of how to use its tools joins the system
+prompt under its name, up to `mcp.instructions_chars`. Sampling, roots, resource templates,
+OAuth logins and the legacy SSE transport are not supported yet
+(`grep -rn CEILING: src/mcp src/tools/mcp`).
 
 ## Environment
 
@@ -266,6 +357,8 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 | `CROWBOT_NO_UPDATE` | turns the daily self-update off, as `auto_update = false` does |
 | `CROWBOT_API_URL`, `CROWBOT_CHAT_URL` | point crowbot's API and its chat site elsewhere (`data/endpoints.toml`) |
 | `CROWBOT_RELEASES_URL` | where the updater lists releases (GitHub's API by default) |
+| `CROWBOT_GITHUB_URL` | where `github_search` reaches GitHub's search API (GitHub's API by default) |
+| `GITHUB_TOKEN`, `GH_TOKEN` | a GitHub token for `github_search`; code search needs one, and a token raises the rate limit |
 
 ## Layout
 
@@ -274,7 +367,7 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 | `data/` | Every number, prompt, catalog, key, word and colour, embedded with `include_str!`; one file (or folder) per concern, each opening with what it holds. Change behaviour here first. |
 | `data/limits.toml` | Every limit, each with its reason. |
 | `data/endpoints.toml` | crowbot's origins and endpoints, and the variables that override them. |
-| `src/io/` | The only code that touches the network, files, processes, terminal or clock; `clippy.toml` bans the raw calls elsewhere. crowbot's API goes through reqwest, the rest of the web (webfetch, forums) through cffetch. |
+| `src/io/` | The only code that touches the network, files, processes, terminal or clock; `clippy.toml` bans the raw calls elsewhere. crowbot's API uses reqwest. Without the Obscura binary, pages stream through wreq with cffetch's browser profiles and detectors. Forum requests use separate clients with explicit cookies. |
 | `src/api/` | crowbot's endpoints, errors, streaming chat, retries, pairing and signup. |
 | `src/agent/` | The run loop, tool batches, what the model is sent, subagents (`child.rs`, kinds in `kinds.rs`), and the session setup both frontends share. |
 | `src/live/` | What a run shares with its tools and frontend while it is going: events, prompts, state, files read. |
@@ -311,15 +404,95 @@ and remembers a yes in `~/.crowbot/trusted.json`; a headless run ignores those s
 note on stderr). Permanent allowances go in `~/.crowbot/config.toml`, e.g. `permission = "bash"`,
 `pattern = "cargo *"`, `action = "allow"`.
 
-A `verify` command (e.g. `verify = "make test"`) runs when a run that changed files would end; a
-failure is handed back for the model to fix, capped so it cannot loop. It is off unless set, and
-only your own or a trusted folder's config may set what crowbot auto-runs.
+## Local controls
+
+`crowbot trust status` checks this folder. `crowbot trust allow` requires confirmation at an
+interactive terminal. Only grant it after inspecting the project: trust covers future changes to
+its config, not just language servers. `crowbot trust revoke` removes the grant. Restart open
+sessions to reload settings.
+
+`/verify` previews checks without running them. To opt in, set `verify = "auto"` at the **top**
+of your config and trust the project. The first matching root profile in `data/verify.toml` wins
+(Rust, JavaScript/TypeScript, Python, Go, CMake or .NET). An explicit command such as
+`verify = "make test"` still works. After a successful potentially modifying tool call, including
+a child's, a failed check goes back to the model for a bounded repair attempt. This does not need
+Git and is not a filesystem diff. A failing command that changed files can be missed.
+
+Project memory is off by default. `/memory add Use LF` stores a local note under
+`~/.crowbot/memory/`. Run `/memory review` or `/memory list`, then `/memory on` to include the
+reviewed notes as untrusted data in interactive and headless prompts. `/memory remove 1`, adding
+notes, or `/memory off` revokes approval. `/memory clear` deletes the notes. Restart other active
+sessions after changes. Notes are plain text; common credential patterns are rejected, but the
+filter cannot catch every secret. Never put credentials there.
+
+Example `~/.crowbot/config.toml` sections:
+
+```toml
+[budget]
+enabled = true                    # off by default
+max_cost_per_task_usd = 0.50
+max_cost_per_session_usd = 5.00
+max_turns_per_task = 100
+max_tool_calls_per_task = 250
+warning_percent = 80
+on_limit = "pause"                 # or "stop"
+
+[cache]
+enabled = true                    # explicit maintenance only
+max_size_mb = 1024
+retention_days = 14
+```
+
+`/budget` shows live task counters; `crowbot budget` uses the latest session log. One task is a
+root run including queued follow-ups, children and automatic summaries. Manual `/compact` starts
+its own task. With limits enabled, model requests within that run are serialized so usage settles
+before the next one starts. A batch over the call limit is refused as a whole. `pause` ends the
+run; send a new prompt explicitly to continue with fresh task counters. `stop` blocks that open
+conversation until reopened. The saved session limit still applies across restarts and undo.
+These are local estimates from reported usage, **not a billing guarantee**: a request can cross
+the threshold, and unreported usage, unsaved work or separate processes may be missing. JSON
+streams report `budget` events and a blocked run ends with `budget_limit` and nonzero status.
+
+`/cache status` distinguishes the provider's recorded input-cache hits from local files. `prune`
+removes old or excess model catalog and decompiler cache files, oldest first. `clear` removes
+recognized files in those caches. Both discard the project's in-memory symbol indexes, not
+sessions, Zword stores or provider caches. No automatic pruning runs.
+
+### Optional Docker isolation
+
+To isolate agent shell commands and configured verification, put this section in the **user**
+config only. Its presence enables isolation; remove the section and restart to disable it.
+
+```toml
+[isolation]
+docker = 'C:\Program Files\Docker\Docker\resources\bin\docker.exe'
+image = 'my-local-build-image:trusted'
+```
+
+Use an absolute Docker CLI path outside the project (for example `/usr/bin/docker` on Linux) and
+a trusted, already installed Linux image containing `timeout`, `/bin/sh`, `mkdir`, `cp`, `chmod`
+and your toolchain. Crowbot uses the local Docker socket or Windows named pipe, not a remote
+context. It does not pull images or fall back to a host shell. `/settings` shows whether isolation
+is selected. `/verify` only previews a check.
+
+Each command starts in a fresh disposable copy inside a non-root container with no network,
+dropped capabilities, a read-only root filesystem and bounded temporary storage, CPU, memory and
+process count. Only a staged input directory is mounted, read-only. Inputs are non-hidden,
+non-ignored regular files allowed by both read and search rules. Links and Crowbot home are
+excluded. Staging stops above 20,000 files or 128 MiB. **Any allowed file can be read by the
+command**; keep secrets out of the inputs. Shell writes and `cd` do not persist. Dependencies
+and tools must be in the image or eligible inputs. Verification sees the same filtered copy.
+
+This isolates shell execution, **not the entire CLI**. Native file tools still operate on the
+host under the usual permission rules, and model requests still use the network. MCP, language
+servers, external analysis and web tools, background jobs and host Git snapshots are disabled
+in this mode. Undo is conversation-only. Docker and its daemon remain part of the trust boundary.
 
 ## Checks
 
 GNU make (see the Makefile's first line).
 
-webfetch goes through cffetch, which builds BoringSSL from source: a build needs CMake and
+The wreq/cffetch web transport builds BoringSSL from source: a build needs CMake and
 libclang (`LIBCLANG_PATH` = LLVM's `bin` if not found), plus NASM on Windows
 (`winget install Kitware.CMake LLVM.LLVM NASM.NASM`); CI installs them in `.github/actions/setup`.
 TLS: rustls for crowbot's API, BoringSSL for the web.
@@ -329,13 +502,17 @@ TLS: rustls for crowbot's API, BoringSSL for the web.
 | `make lint` | `cargo fmt --check`, `clippy -D warnings` (includes the io-wrapper rule) |
 | `make test` | unit, snapshot, renderer and data-integrity tests |
 | `make e2e` | binary vs fake crowbot, including PTY sessions and the battery's runner |
+| `make benchmark` | offline release benchmarks; select one with `make benchmark-context`, `-search`, `-startup`, `-mcp`, `-symbols`, `-session`, `-render`, `-serialize` or `-output` |
 | `make golden` | rewrite failing goldens and snapshots |
 | `make smoke` | real API round trip, needs `CROWBOT_SMOKE_KEY` (costs a fraction of a cent) |
 | `make battery-setup` | clone the battery's repos into `bench/cache/`, install their dependencies, check every planted bug fails its check (runs the repos' code) |
 | `make battery` | every task against the real model into `bench/runs/<stamp>/`; needs `CROWBOT_SMOKE_KEY`, stops at `cap_micros`; `TASKS=a,b REPEATS=1` runs a pilot |
 | `make build` | static release binary |
 
-When to run each: AGENTS.md.
+`crowbot benchmark` emits JSON lines with counters and median nanoseconds after a warm-up.
+These are synthetic workloads, not API costs or end-to-end latency. Startup measures in-process
+setup; cold symbols means a fresh declaration index, not a flushed OS cache. The Make targets
+use Cargo offline and require dependencies to be cached. When to run each: AGENTS.md.
 
 ## Releases
 

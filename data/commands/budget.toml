@@ -1,0 +1,29 @@
+name = "budget"
+summary = "Show local spending estimates and task limits (CLI: latest saved session)"
+usage = "budget"
+
+[text]
+body = '''**Budget** · enforcement {enabled} · warn at {percent}% · {action} on limit
+
+Session: {spent} of {cap} ({left} remaining), including recorded usage before undo.
+Task limits: {task_cap}, {turn_cap} model turns, {tool_cap} tool calls.
+{task}
+
+Estimates use reported usage at listed rates, not invoices. A request can cross the limit.'''
+task = "Current or last task: {spent} ({left} remaining), {turns} turns, {tools} tool calls."
+no_task = "Task counters are live only."
+on = "on"
+off = "off"
+pause = "pause"
+stop = "stop"
+
+[notice]
+warning = "Budget warning: {resource} reached {percent}% or more of the configured limit."
+paused = "Budget paused: {resource}. Send a new prompt to start a new task. Session spending does not reset."
+stopped = "Budget stopped: {resource}. This conversation is blocked until reopened."
+exhausted = "Session spending limit reached. Review your budget settings before continuing this session."
+refused = "Not executed: shared budget limit reached."
+session = "session spending"
+task = "task spending"
+turns = "model turns"
+tools = "tool calls"

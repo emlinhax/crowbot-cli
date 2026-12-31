@@ -3,11 +3,12 @@
 # release's SHA256SUMS, then `crowbot install` (into ~/.local/bin). Run it as
 #   curl -fsSL https://github.com/emlinhax/crowbot-cli/releases/latest/download/install.sh | sh
 # CROWBOT_DOWNLOAD_URL fetches the files from elsewhere instead.
-# CEILING: the checksums come from the same release; the signature is not checked here, as that
-# needs minisign on the machine. The installed crowbot checks it on every update.
+# CEILING: verifying the release signature needs minisign on the machine; when it is missing the
+# script says so and prints the pinned key (data/release.toml [signature] keys) instead of failing.
 set -eu
 
 base=${CROWBOT_DOWNLOAD_URL:-https://github.com/emlinhax/crowbot-cli/releases/latest/download}
+release_key=RWSNmPrBe2CCfeQes8FVEwo92i2aTq+AFUHjHwv8gMG7Wl4CuSfgXABQ
 
 say() { printf 'crowbot: %s\n' "$*" >&2; }
 
@@ -45,6 +46,19 @@ trap 'exit 130' INT TERM
 say "downloading $file"
 fetch "$base/$file" "$tmp/$file"
 fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS"
+if ! fetch "$base/SHA256SUMS.minisig" "$tmp/SHA256SUMS.minisig" 2>/dev/null; then
+  rm -f "$tmp/SHA256SUMS.minisig"
+fi
+if command -v minisign >/dev/null 2>&1; then
+  if [ ! -s "$tmp/SHA256SUMS.minisig" ] ||
+    ! minisign -V -q -P "$release_key" -m "$tmp/SHA256SUMS" -x "$tmp/SHA256SUMS.minisig"; then
+    say "SHA256SUMS signature check failed; nothing was installed"
+    exit 1
+  fi
+else
+  say "minisign not found; SHA256SUMS signature was not verified."
+  say "Pinned release key: $release_key"
+fi
 
 want=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
 if command -v sha256sum >/dev/null 2>&1; then

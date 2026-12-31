@@ -1,6 +1,9 @@
 //! The run loop's test harness: a local fake chat endpoint that replays scripted replies, and a
 //! project to run in. Shared by every test that drives a run.
 
+#[path = "../../tests/common/fake_stream.rs"]
+mod fake_stream;
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -46,20 +49,11 @@ pub fn refusal(status: u16, kind: &str) -> String {
 
 /// `reply`, as though the request had sent `input` tokens.
 pub fn reply_sized(text: &str, calls: &[(&str, &str, Value)], finish: &str, input: u64) -> String {
-    let mut frames = Vec::new();
-    if !text.is_empty() {
-        frames.push(json!({"choices": [{"index": 0, "delta": {"content": text}}]}));
-    }
-    for (i, (id, name, args)) in calls.iter().enumerate() {
-        frames.push(json!({"choices": [{"index": 0, "delta": {"tool_calls": [
-            {"index": i, "id": id, "type": "function",
-             "function": {"name": name, "arguments": args.to_string()}}]}}]}));
-    }
-    frames.push(json!({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]}));
-    frames.push(json!({"choices": [], "usage": {"prompt_tokens": input, "completion_tokens": 2}}));
-    let mut body: String = frames.iter().map(|f| format!("data: {f}\n\n")).collect();
-    body.push_str("data: [DONE]\n\n");
-    body
+    let calls: Vec<(String, String, String)> = calls
+        .iter()
+        .map(|(id, name, args)| ((*id).to_owned(), (*name).to_owned(), args.to_string()))
+        .collect();
+    fake_stream::stream(Some(text), &calls, finish, input, 2)
 }
 
 pub fn text(t: &str) -> String {
@@ -178,7 +172,7 @@ impl Harness {
         shared: &Shared,
         on: impl Fn(&AgentEvent, &Shared) + Send + Sync,
     ) -> (Ended, Transcript, Vec<Value>) {
-        let registry = Registry::builtin(self.app.settings.shell.as_deref());
+        let registry = Registry::configured(&self.app.settings);
         let events = Mutex::new(Vec::new());
         let emit = |event: AgentEvent| {
             on(&event, shared);

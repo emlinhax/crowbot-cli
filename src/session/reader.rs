@@ -8,12 +8,13 @@
 
 use std::collections::HashMap;
 
-use crate::conversation::message::Message;
-use crate::session::entry::{Entry, Snap, State, Summary};
+use crate::conversation::message::{Message, Usage};
+use crate::session::entry::{self, Entry, Profile, Snap, State, Summary};
 
 /// The conversation on the current branch, each message with its entry id.
 pub struct Loaded {
     pub branch: Vec<(String, Message)>,
+    pub profiles: Vec<Option<Profile>>,
     /// What the branch's last prompt was sent under, where the file recorded it.
     pub state: Option<State>,
     /// Each prompt's snapshots, by its id.
@@ -21,6 +22,10 @@ pub struct Loaded {
     /// Summaries made on this branch, oldest first: each with the last message it saw and the
     /// first it kept word for word, as indexes into `branch`.
     pub compactions: Vec<(usize, usize, Summary)>,
+    /// Failed attempts on this branch, each with the branch length when it was charged.
+    pub(super) failed_summaries: Vec<(usize, Usage)>,
+    /// All charges in the file, including branches left behind.
+    pub spent_micros: u64,
 }
 
 struct Node {
@@ -28,6 +33,7 @@ struct Node {
     parent: Option<usize>,
     message: Message,
     state: Option<State>,
+    profile: Option<Profile>,
 }
 
 pub fn read(text: &str) -> Loaded {
@@ -38,6 +44,8 @@ pub fn read(text: &str) -> Loaded {
     let mut snapshots = HashMap::new();
     // Each with the nodes it names; whether they are on the branch is settled below.
     let mut compactions = Vec::new();
+    let mut failed_summaries = Vec::new();
+    let mut spent_micros = 0;
     for entry in text
         .lines()
         .filter_map(|line| serde_json::from_str::<Entry>(line).ok())
@@ -48,8 +56,10 @@ pub fn read(text: &str) -> Loaded {
                 parent,
                 message,
                 state,
+                profile,
                 ..
             } => {
+                entry::charge(&mut spent_micros, entry::message_usage(&message));
                 let parent = parent.and_then(|p| by_id.get(&p).copied()).or(head);
                 by_id.insert(id.clone(), nodes.len());
                 head = Some(nodes.len());
@@ -58,6 +68,7 @@ pub fn read(text: &str) -> Loaded {
                     parent,
                     message,
                     state,
+                    profile,
                 });
             }
             Entry::Rewind { to: None, .. } => head = None,
@@ -76,9 +87,14 @@ pub fn read(text: &str) -> Loaded {
                 summary,
                 ..
             } => {
+                entry::charge(&mut spent_micros, summary.usage);
                 if let (Some(&head), Some(&kept)) = (by_id.get(&head), by_id.get(&kept)) {
                     compactions.push((head, kept, summary));
                 }
+            }
+            Entry::FailedSummary { usage, .. } => {
+                entry::charge(&mut spent_micros, Some(usage));
+                failed_summaries.push((head, usage));
             }
             Entry::Session { .. } => {}
         }
@@ -96,18 +112,31 @@ pub fn read(text: &str) -> Loaded {
         .into_iter()
         .filter_map(|(head, kept, summary)| Some((place(head)?, place(kept)?, summary)))
         .collect();
+    let failed_summaries = failed_summaries
+        .into_iter()
+        .filter_map(|(head, usage)| {
+            let len = match head {
+                Some(node) => place(node)? + 1,
+                None => 0,
+            };
+            Some((len, usage))
+        })
+        .collect();
     let mut nodes: Vec<Option<Node>> = nodes.into_iter().map(Some).collect();
-    let branch = chain
+    let (branch, profiles) = chain
         .into_iter()
         .rev()
         .filter_map(|i| nodes[i].take())
-        .map(|n| (n.id, n.message))
-        .collect();
+        .map(|n| ((n.id, n.message), n.profile))
+        .unzip();
     Loaded {
         branch,
+        profiles,
         state,
         snapshots,
         compactions,
+        failed_summaries,
+        spent_micros,
     }
 }
 

@@ -9,6 +9,21 @@ auto_update = true
 # each asked about once.
 mcp_discovery = true
 
+[budget]
+enabled = false
+max_cost_per_task_usd = 0.50
+max_cost_per_session_usd = 5.00
+max_turns_per_task = 100
+max_tool_calls_per_task = 250
+warning_percent = 80
+on_limit = "pause"
+
+# Controls explicit maintenance, not the provider's prompt caching.
+[cache]
+enabled = true
+max_size_mb = 1024
+retention_days = 14
+
 [[permission]]
 permission = "*"
 pattern = "*"
@@ -57,6 +72,12 @@ list = "inspect"
 permission = "bash"
 action = "ask"
 list = "unsafe_flags"
+
+# GitHub search reads public data; deny it per host if wanted.
+[[permission]]
+permission = "github"
+pattern = "*"
+action = "allow"
 
 # Forum reads run unasked. A post shows the exact text and asks every time, even in AUTO. Deny
 # either per host, e.g. permission = "forum_post", pattern = "*", action = "deny".

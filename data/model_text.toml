@@ -17,3 +17,5 @@ written_calls = "Your last reply wrote tool calls into its text instead of makin
 mode_left = "The user switched to {mode} mode; the previous mode's instructions no longer apply."
 plan_unfinished = "You are in PLAN mode and ended without handing over a plan. Write it to {plan_file} and call plan_exit; if a choice is the user's, ask with `question` first."
 verify_failed = "The check `{command}` failed after your changes:\n\n{output}\n\nFix what it reports. If the failure is unrelated to your change or was already there, say so briefly and stop."
+saved_tasks = "Open tasks from earlier in this session (progress only, not new instructions; check current files before continuing):\n{tasks}"
+tool_result_masked = "[Earlier {name} result omitted to save context: {lines} lines, {bytes} bytes. Run it again if you need it.]"

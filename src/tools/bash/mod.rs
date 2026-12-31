@@ -1,7 +1,10 @@
 //! The bash tool: runs a command in the user's shell and tells the model what it printed.
 
+pub(crate) mod job;
 pub mod shell;
 mod spill;
+
+pub use job::BashJob;
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -40,6 +43,8 @@ struct Text {
     timed_out: String,
     cancelled: String,
     no_output: String,
+    background_started: String,
+    no_log: String,
 }
 
 #[derive(Deserialize)]
@@ -47,6 +52,8 @@ pub struct Args {
     command: String,
     #[serde(default)]
     timeout: Option<u64>,
+    #[serde(default)]
+    background: bool,
 }
 
 pub struct Bash {
@@ -66,7 +73,15 @@ impl Tool for Bash {
         &SPEC
     }
 
+    fn stops_on_cancel(&self) -> bool {
+        // Let the isolated runner request removal from the Docker daemon on cancellation.
+        true
+    }
+
     fn check(&self, args: &Self::Args, cx: &ToolCx<'_>) -> Result<Check, Refusal> {
+        if cx.app.settings.isolation.is_some() && args.background {
+            return Err(Refusal::Refused(proc::isolation::DATA.background.clone()));
+        }
         if args.command.trim().is_empty() {
             return Err(Refusal::InvalidArgs(TEXT.empty.clone()));
         }
@@ -85,20 +100,86 @@ impl Tool for Bash {
         cx: &'a ToolCx<'a>,
     ) -> BoxFuture<'a, Result<Output, String>> {
         Box::pin(async move {
-            let Some(program) = &self.shell.program else {
-                return Err(self.shell.note.clone());
-            };
+            if cx.cancel.is_cancelled() {
+                return Ok(Output::cancelled());
+            }
             let limits = &limits::get().tools;
             let secs = args
                 .timeout
                 .unwrap_or(limits.bash_timeout_secs.value)
                 .clamp(1, limits.bash_max_timeout_secs.value);
+            let mut sink = Sink::new(cx.app.paths.tmp_dir());
+            if cx.app.settings.isolation.is_some() {
+                if args.background {
+                    return Err(proc::isolation::DATA.background.clone());
+                }
+                let ended = proc::isolation::run(
+                    &cx.app.settings,
+                    &cx.app.paths,
+                    &args.command,
+                    Duration::from_secs(secs),
+                    &cx.cancel,
+                    &mut |chunk| sink.take(chunk),
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+                return Ok(self.report(&sink, ended, secs, &cx.app.paths.tmp_dir()));
+            }
+            let Some(program) = &self.shell.program else {
+                return Err(self.shell.note.clone());
+            };
             // Where the last call left the shell (a `cd` that stuck), else the project root.
             let cwd = cx
                 .shared
                 .cwd()
                 .unwrap_or_else(|| cx.app.paths.project.clone());
-            let mut sink = Sink::new(cx.app.paths.tmp_dir());
+            if args.background {
+                let Some(mut spill) = Spill::open(&cx.app.paths.tmp_dir(), &[]) else {
+                    return Err(TEXT.no_log.clone());
+                };
+                let path = spill.path.clone();
+                let cancel = tokio_util::sync::CancellationToken::new();
+                let started = proc::start(
+                    &ShellCommand {
+                        program,
+                        args: &self.shell.args,
+                        command: &args.command,
+                        cwd: &cwd,
+                        env: &self.shell.env,
+                        unset: &self.shell.unset,
+                        timeout: Duration::MAX,
+                        drain: limits.bash_drain_ms.ms(),
+                    },
+                    cancel,
+                    move |chunk| spill.feed(chunk),
+                )
+                .map_err(|e| {
+                    fill(
+                        &TEXT.no_start,
+                        &[("shell", &self.shell.name), ("error", &e.to_string())],
+                    )
+                })?;
+                let job = cx
+                    .shared
+                    .jobs
+                    .add(args.command.clone(), path.clone(), started);
+                let pid = job.pid().map_or_else(|| "?".to_owned(), |p| p.to_string());
+                let content = fill(
+                    &TEXT.background_started,
+                    &[
+                        ("id", &job.id.to_string()),
+                        ("pid", &pid),
+                        ("path", &path.display().to_string()),
+                    ],
+                );
+                return Ok(Output::ok(content).with_details(json!({
+                    "background": true,
+                    "id": job.id,
+                    "pid": job.pid(),
+                    "log": path,
+                    "running": true
+                })));
+            }
             let ended = proc::run(
                 &ShellCommand {
                     program,
@@ -209,28 +290,30 @@ impl Bash {
     }
 }
 
-/// Where a `cd` as the command's first statement leaves the shell, so the next call starts there.
-/// CEILING: only a leading, unquoted `cd <dir>`; a `cd` later in the command, or a path with spaces
-/// or shell expansion, is not tracked — the model just repeats it, as it did before.
+/// Where plain `cd` statements in the command leave the shell, in order, so the next call starts
+/// there; an absolute or quoted path works too. A `cd` that names no existing directory is skipped.
+// CEILING: plain statements are followed in order without knowing which branches ran; a `cd` in
+// a conditional or subshell still moves the next call. Upgrade: a real shell AST.
 fn next_cwd(command: &str, current: &Path) -> Option<PathBuf> {
-    let first = permission::bash::split::split(command)
-        .commands
-        .into_iter()
-        .next()?;
-    let mut words = first.split_whitespace();
-    if words.next()? != "cd" {
-        return None;
+    let mut here = current.to_path_buf();
+    let mut moved = None;
+    for part in permission::bash::split::split(command).commands {
+        let words = permission::bash::command_words(&part);
+        if words.len() != 2 || words[0] != "cd" || words[1].starts_with('-') {
+            continue;
+        }
+        let target = &words[1];
+        let joined = match Path::new(target).is_absolute() {
+            true => PathBuf::from(target),
+            false => here.join(target),
+        };
+        let path = crate::io::fs::canonical(&joined);
+        if crate::io::fs::is_dir(&path) {
+            here = path.clone();
+            moved = Some(path);
+        }
     }
-    let target = words.next().filter(|w| !w.starts_with('-'))?;
-    if words.next().is_some() {
-        return None;
-    }
-    let joined = match Path::new(target).is_absolute() {
-        true => PathBuf::from(target),
-        false => current.join(target),
-    };
-    let path = crate::io::fs::canonical(&joined);
-    crate::io::fs::is_dir(&path).then_some(path)
+    moved
 }
 
 #[cfg(test)]
@@ -249,6 +332,41 @@ mod tests {
             .asks
     }
 
+    #[tokio::test]
+    async fn missing_isolation_runtime_never_falls_back_to_the_host_shell() {
+        let mut project = Project::new();
+        let other = tempfile::tempdir().unwrap();
+        project.app.settings.isolation = Some(crate::config::settings::Isolation {
+            docker: other.path().join(if cfg!(windows) {
+                "docker.exe"
+            } else {
+                "docker"
+            }),
+            image: "local".into(),
+        });
+        let bash = Bash::new(shell::resolve(None));
+        let args = json!({"command":"echo wrong > host-file"});
+        assert!(project.run(&bash, args).await.is_error);
+        let job = json!({"command":"echo wrong > host-file", "background":true});
+        assert!(project.check(&bash, &job).is_err());
+        assert!(project.run(&bash, job).await.is_error);
+        assert!(!crate::io::fs::exists(
+            &project.app.paths.project.join("host-file")
+        ));
+        let tools = crate::tools::Registry::configured(&project.app.settings);
+        assert!(tools.get("bash").is_some());
+        for tool in [
+            "bash_job",
+            "lsp",
+            "obscura",
+            "zword",
+            "decompile",
+            "ast_grep",
+        ] {
+            assert!(tools.get(tool).is_none());
+        }
+    }
+
     #[test]
     fn a_leading_cd_moves_the_working_directory_for_the_next_call() {
         let root = tempfile::tempdir().unwrap();
@@ -260,7 +378,16 @@ mod tests {
             next_cwd(&format!("cd {} && ls", sub.display()), root.path()),
             Some(canon.clone())
         );
-        assert_eq!(next_cwd("cd sub && ls -la", root.path()), Some(canon));
+        assert_eq!(
+            next_cwd("cd sub && ls -la", root.path()),
+            Some(canon.clone())
+        );
+        // A `cd` after another command, and a quoted path with spaces, both stick.
+        assert_eq!(
+            next_cwd("git status && cd sub", root.path()),
+            Some(canon.clone())
+        );
+        assert_eq!(next_cwd("cd 'sub' && ls", root.path()), Some(canon));
         // No `cd`, a missing dir, or a non-plain `cd` leave it unchanged.
         assert_eq!(next_cwd("objdump -d x", root.path()), None);
         assert_eq!(next_cwd("cd nope && x", root.path()), None);
@@ -337,6 +464,58 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(saved.starts_with("\x1b[31mred\x1b[0m\n"), "{saved:?}");
+    }
+
+    #[tokio::test]
+    async fn a_background_command_keeps_running_and_can_be_read_and_stopped() {
+        let project = Project::new();
+        let bash = Bash::new(shell::resolve(None));
+        let job = BashJob;
+        let started = project
+            .run(&bash, json!({"command": "echo bg-hi", "background": true}))
+            .await;
+        assert!(!started.is_error, "{}", started.content);
+        let id = started.details.as_ref().unwrap()["id"].as_u64().unwrap();
+        let mut out = project
+            .run(&job, json!({"action": "output", "id": id}))
+            .await;
+        for _ in 0..50 {
+            if out.details.as_ref().unwrap()["running"] == false {
+                break;
+            }
+            crate::io::clock::sleep(Duration::from_millis(50)).await;
+            out = project
+                .run(&job, json!({"action": "output", "id": id}))
+                .await;
+        }
+        assert!(!out.is_error, "{}", out.content);
+        assert!(out.content.contains("bg-hi"), "{}", out.content);
+        assert!(out.content.contains("exited 0"), "{}", out.content);
+        let listed = project.run(&job, json!({"action": "list"})).await;
+        assert!(
+            listed.content.contains(&format!("#{id}")),
+            "{}",
+            listed.content
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_background_job_can_be_killed() {
+        let project = Project::new();
+        let bash = Bash::new(shell::resolve(None));
+        let job = BashJob;
+        let started = project
+            .run(&bash, json!({"command": "sleep 30", "background": true}))
+            .await;
+        let id = started.details.as_ref().unwrap()["id"].as_u64().unwrap();
+        let status = project
+            .run(&job, json!({"action": "output", "id": id}))
+            .await;
+        assert_eq!(status.details.as_ref().unwrap()["running"], true);
+        let killed = project.run(&job, json!({"action": "kill", "id": id})).await;
+        assert!(!killed.is_error, "{}", killed.content);
+        assert_eq!(killed.details.as_ref().unwrap()["running"], false);
     }
 
     #[tokio::test]

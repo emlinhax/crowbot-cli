@@ -1,0 +1,19 @@
+name = "permissions"
+summary = "Inspect permission counts or check one target without displaying it"
+usage = "permissions [<permission> <target...>]"
+
+[text]
+
+body = '''**Permissions** · {mode}
+
+Loaded rules: {allow} allow, {ask} ask, {deny} deny. Last match wins; patterns are hidden.
+
+Mode locks: {locks}. Mode decisions: ask → {on_ask}, deny → {on_deny}.
+
+Permissions: {names}.'''
+check = '''**Permissions** · {mode} · `{permission}`
+
+Rule action: {action}. Mode lock: {lock}. Verdict: {verdict}.
+
+This checks one raw target only. A tool call may need additional permissions.'''
+none = "none"

@@ -57,15 +57,43 @@ title_join = " · "
 body = "summary"
 summary = { count = "paths", one = "{n} path", many = "{n} paths" }
 
-[webfetch]
+[obscura]
 body = "head"
 max_lines = 3
+
+[github_search]
+title = ["kind", "query"]
+title_join = " · "
+body = "none"
+
+[lsp]
+title = ["operation", "path"]
+title_join = " · "
+body = "head"
+max_lines = 3
+
+[symbols]
+title = ["query", "path"]
+title_join = " · "
+body = "summary"
+summary = { count = "matches", one = "{n} declaration", many = "{n} declarations" }
+
+[ast_grep]
+title = ["pattern", "path"]
+title_join = " · "
+body = "none"
 
 [decompile]
 title = ["binary", "function"]
 title_join = " "
 body = "head"
 max_lines = 6
+
+[zword]
+title = ["command", "target"]
+title_join = " · "
+body = "head"
+max_lines = 8
 
 [todowrite]
 title = []

@@ -51,18 +51,28 @@ impl Policy<'_> {
         let mut asking = false;
         for ask in asks {
             for pattern in &ask.patterns {
+                let from_rules = rule::evaluate(self.rules, &ask.permission, pattern);
+                let from_lock = rule::last_match(self.lock, &ask.permission, pattern);
                 // A lock can tighten the rules but never lift one of their denies.
-                let action = match (
-                    rule::evaluate(self.rules, &ask.permission, pattern),
-                    rule::last_match(self.lock, &ask.permission, pattern),
-                ) {
+                let action = match (from_rules, from_lock) {
                     (Action::Deny, _) => Action::Deny,
                     (_, Some(lock)) => lock,
                     (from_rules, None) => from_rules,
                 };
                 match action {
                     Action::Deny => {
-                        denied.get_or_insert_with(|| format!("{} {pattern}", ask.permission));
+                        if denied.is_none() {
+                            let why = match (from_rules, from_lock) {
+                                (Action::Deny, Some(Action::Deny)) => {
+                                    "both a permission rule and the mode lock"
+                                }
+                                (Action::Deny, _) => "a permission rule",
+                                (_, Some(Action::Deny)) => "the mode lock",
+                                _ => "the permission policy",
+                            };
+                            denied =
+                                Some(format!("{} {pattern} (denied by {why})", ask.permission));
+                        }
                     }
                     Action::Ask => asking = true,
                     Action::Allow => {}
@@ -77,7 +87,9 @@ impl Policy<'_> {
         match verdict {
             Action::Allow => Decision::Allow,
             Action::Ask => Decision::Ask,
-            Action::Deny => Decision::Deny(denied.unwrap_or_else(|| describe(asks))),
+            Action::Deny => Decision::Deny(
+                denied.unwrap_or_else(|| format!("{} (denied by the mode)", describe(asks))),
+            ),
         }
     }
 }
@@ -123,11 +135,11 @@ mod tests {
         };
         assert_eq!(
             policy.decide(&[Ask::new("bash", "ls")]),
-            Decision::Deny("bash ls".into())
+            Decision::Deny("bash ls (denied by the mode lock)".into())
         );
         assert_eq!(
             policy.decide(&[Ask::new("bash", "rm x")]),
-            Decision::Deny("bash rm x".into())
+            Decision::Deny("bash rm x (denied by a permission rule)".into())
         );
     }
 
@@ -142,7 +154,11 @@ mod tests {
             deny: Action::Allow,
         };
         for (verdicts, ls, rm) in [
-            (&STRICT, Decision::Ask, Decision::Deny("bash rm x".into())),
+            (
+                &STRICT,
+                Decision::Ask,
+                Decision::Deny("bash rm x (denied by a permission rule)".into()),
+            ),
             (&lenient, Decision::Allow, Decision::Allow),
         ] {
             let policy = Policy {
@@ -172,6 +188,9 @@ mod tests {
             Decision::Allow
         );
         let both = [Ask::new("edit", "/p/s1.md"), Ask::new("edit", "src/a.rs")];
-        assert_eq!(policy.decide(&both), Decision::Deny("edit src/a.rs".into()));
+        assert_eq!(
+            policy.decide(&both),
+            Decision::Deny("edit src/a.rs (denied by the mode lock)".into())
+        );
     }
 }

@@ -305,6 +305,10 @@ fn posted(value: &Value) -> Posted {
 }
 
 #[cfg(test)]
+#[path = "../../tests/common/fake_mobiquo.rs"]
+mod fake_mobiquo;
+
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
     use std::sync::Mutex;
@@ -415,14 +419,7 @@ mod tests {
                         )
                     }
                 }
-                "login" => format!(
-                    "<methodResponse><params><param><value><struct>\
-                       <member><name>result</name><value><boolean>1</boolean></value></member>\
-                       <member><name>user_id</name><value><string>5</string></value></member>\
-                       <member><name>username</name><value><base64>{}</base64></value>\
-                     </struct></value></param></params></methodResponse>",
-                    b64("crow"),
-                ),
+                "login" => fake_mobiquo::login_response(Some("crow")),
                 _ => unreachable!("fake got {method}"),
             };
             Response::builder()

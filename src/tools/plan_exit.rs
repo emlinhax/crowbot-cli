@@ -1,5 +1,5 @@
-//! Hands PLAN mode's finished plan to the user. Always registered, so the tool list (and the
-//! vendor's cache of it) does not change with the mode; outside PLAN it refuses.
+//! Hands PLAN mode's finished plan to the user. Other modes leave it out of their tool lists
+//! (data/modes/*.toml `hidden_tools`); outside PLAN it also refuses if called from history.
 
 use std::sync::LazyLock;
 

@@ -1,0 +1,19 @@
+[text]
+overview = "Indexed {symbols} declarations in {files} source files."
+none = "No matching declarations."
+more = "[Showing {max} of {count} declarations; narrow query or path.]"
+partial = "[Index limit reached; narrow path to search the rest.]"
+skipped = "[Skipped {count} oversized, binary or unreadable source files.]"
+
+# One declaration per line. Capture the keyword, then the name; other groups must not capture.
+[[language]]
+extensions = ["rs"]
+pattern = '^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|unsafe|const|extern(?:\s+"[^"]*")?)\s+)*(fn|struct|enum|union|trait|type|mod|static|const|macro_rules!)\s+(?:mut\s+)?(?:r#)?([\p{XID_Start}_]\p{XID_Continue}*)'
+
+[[language]]
+extensions = ["py", "pyi", "pyw"]
+pattern = '^\s*(?:async\s+)?(def|class)\s+([\p{XID_Start}_]\p{XID_Continue}*)'
+
+[[language]]
+extensions = ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"]
+pattern = '^\s*(?:(?:export|default|declare|abstract|async|const)\s+)*(function|class|interface|type|enum|namespace|const|let|var)(?:\s*\*\s*|\s+)([$\p{XID_Start}_][$\p{XID_Continue}]*)'

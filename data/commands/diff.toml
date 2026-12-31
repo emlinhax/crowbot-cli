@@ -1,0 +1,7 @@
+name = "diff"
+summary = "Show recorded edit patches and file operations (CLI: latest saved branch)"
+usage = "diff"
+
+patch = '''```diff
+{diff}
+```'''

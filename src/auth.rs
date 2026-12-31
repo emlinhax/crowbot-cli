@@ -240,11 +240,30 @@ pub async fn sign_up(api: &Api, paths: &Paths) -> anyhow::Result<SignedUp> {
     })
 }
 
+/// A still-valid key this machine already stores, reused rather than minting another through
+/// pairing: only a device key is reused, so pairing an account number still moves to a device.
+pub async fn reusable(api: &Api, paths: &Paths) -> Option<LoggedIn> {
+    let key = stored(paths).ok().flatten()?;
+    let Origin::File {
+        kind: KeyKind::Device,
+        hint,
+    } = &key.origin
+    else {
+        return None;
+    };
+    let me = account::me(&api.with_key(key.secret)).await.ok()?;
+    Some(LoggedIn {
+        kind: KeyKind::Device,
+        hint: hint.clone(),
+        me,
+    })
+}
+
 /// Pairs this machine once the user has the code `started` gives: opens the page, waits for the
 /// approval, and keeps the device key.
 // CEILING: each pairing mints a key and logout leaves it live (crowbot refuses to revoke the key
-// that asks), so re-pairing one machine fills the account's 25 live keys. Upgrade: a crowbot
-// route that revokes the asking key, called by logout.
+// that asks), so pairing after a logout or a revoked key adds another live key. Upgrade: a
+// crowbot route that revokes the asking key, called by logout.
 pub async fn pair(api: &Api, paths: &Paths, started: &Started) -> anyhow::Result<LoggedIn> {
     io::proc::open_url(&pair::page());
     let key = pair::wait(api, started).await?;
@@ -333,7 +352,9 @@ mod tests {
     }
 
     #[test]
-    fn no_program_crowbot_starts_inherits_its_key() {
-        assert!(hidden_env().iter().any(|v| v == ENV_VAR));
+    fn subprocesses_do_not_inherit_crowbot_or_github_credentials() {
+        for name in [ENV_VAR, "CROWBOT_SMOKE_KEY", "GITHUB_TOKEN", "GH_TOKEN"] {
+            assert!(hidden_env().iter().any(|v| v == name), "missing {name}");
+        }
     }
 }

@@ -6,7 +6,7 @@
 use serde_json::Value;
 
 use super::TEXT;
-use crate::mcp::protocol::CallResult;
+use crate::mcp::protocol::{CallResult, PromptResult, ResourceResult};
 use crate::text::template::fill;
 use crate::tools::Output;
 
@@ -28,6 +28,52 @@ pub fn output(result: CallResult) -> Output {
     let mut out = Output::head(&text);
     out.is_error = result.is_error;
     out
+}
+
+/// A resource read's contents: text is kept, anything binary is named by URI.
+pub fn resource(result: ResourceResult) -> Output {
+    let mut text = result
+        .contents
+        .iter()
+        .map(|item| match item["text"].as_str() {
+            Some(text) => text.to_owned(),
+            None => fill(
+                &TEXT.resource,
+                &[("uri", item["uri"].as_str().unwrap_or_default())],
+            ),
+        })
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        );
+    if text.trim().is_empty() {
+        text = TEXT.no_output.clone();
+    }
+    Output::head(&text)
+}
+
+/// A prompt's messages, with their roles, using the same content handling as tool replies.
+pub fn prompt(result: PromptResult) -> Output {
+    let mut text = result
+        .messages
+        .iter()
+        .map(|message| {
+            let content = part(&message.content);
+            fill(
+                &TEXT.prompt_message,
+                &[("role", &message.role), ("text", &content)],
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        );
+    if text.trim().is_empty() {
+        text = TEXT.no_output.clone();
+    }
+    Output::head(&text)
 }
 
 fn part(item: &Value) -> String {
@@ -97,6 +143,29 @@ mod tests {
         assert_eq!(answer(json!({"content": []})).content, TEXT.no_output);
         let structured = answer(json!({"content": [], "structuredContent": {"n": 1}}));
         assert_eq!(structured.content, r#"{"n":1}"#);
+    }
+
+    #[test]
+    fn resources_and_prompts_render_text_and_name_binary_or_unknown_parts() {
+        let read = resource(
+            serde_json::from_value(json!({"contents": [
+                {"uri": "file:///a.txt", "text": "hello"},
+                {"uri": "file:///b.bin", "blob": "AAA"}
+            ]}))
+            .unwrap(),
+        );
+        assert_eq!(read.content.lines().next(), Some("hello"));
+        assert!(read.content.contains("file:///b.bin"), "{}", read.content);
+        let got = prompt(
+            serde_json::from_value(json!({"messages": [
+                {"role": "user", "content": {"type": "text", "text": "do it"}},
+                {"role": "assistant", "content": {"type": "image", "mimeType": "image/png"}}
+            ]}))
+            .unwrap(),
+        );
+        assert!(got.content.contains("user: do it"), "{}", got.content);
+        assert!(got.content.contains("assistant: [image"), "{}", got.content);
+        assert!(!got.content.contains("AAA"));
     }
 
     #[test]

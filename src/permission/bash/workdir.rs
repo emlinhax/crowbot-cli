@@ -60,7 +60,7 @@ fn is_project(dir: &str, project: &Path) -> bool {
 }
 
 /// Each word with its quotes removed, and the byte offset just past it.
-fn words(command: &str) -> Vec<(String, usize)> {
+pub(super) fn words(command: &str) -> Vec<(String, usize)> {
     let mut out = Vec::new();
     let mut word = String::new();
     let mut quote: Option<char> = None;

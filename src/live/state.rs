@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::api::account::Me;
 use crate::conversation::message::Part;
 use crate::live::files::Files;
+use crate::live::jobs::Jobs;
 use crate::live::prompt::Prompts;
 use crate::mode::Mode;
 
@@ -37,11 +38,17 @@ pub struct Shared {
     account: Arc<Mutex<Option<Me>>>,
     /// The mode the model was last told about.
     reminded: Mutex<Option<&'static Mode>>,
+    /// Bytes per token measured from the last reply's usage, for cutting the compaction tail.
+    bytes_per_token: Arc<Mutex<Option<f64>>>,
     /// A `cd` the model made that should carry to the next bash call; `None` is the project dir.
     cwd: Mutex<Option<PathBuf>>,
     /// Whether the model has been handed the opening orientation (dir listing, git) this session.
     oriented: Mutex<bool>,
     pub files: Files,
+    /// Shell commands left running in the background, by id; shared with subagents.
+    pub jobs: Arc<Jobs>,
+    pub agents: Arc<super::agents::Agents>,
+    pub budget: Arc<super::budget::Meter>,
 }
 
 impl Shared {
@@ -55,9 +62,13 @@ impl Shared {
             mode: Arc::new(Mutex::new(mode)),
             account: Arc::default(),
             reminded: Mutex::default(),
+            bytes_per_token: Arc::default(),
             cwd: Mutex::default(),
             oriented: Mutex::new(false),
             files: Files::default(),
+            jobs: Arc::new(Jobs::default()),
+            agents: Arc::default(),
+            budget: Arc::default(),
         }
     }
 
@@ -75,10 +86,14 @@ impl Shared {
             mode: Arc::clone(&self.mode),
             account: Arc::clone(&self.account),
             reminded: Mutex::new(Some(self.mode())),
+            bytes_per_token: Arc::clone(&self.bytes_per_token),
             cwd: Mutex::new(self.cwd.lock().unwrap().clone()),
             // A subagent gets its own task, not the top-level orientation.
             oriented: Mutex::new(true),
             files: self.files.sharing_locks(),
+            jobs: Arc::clone(&self.jobs),
+            agents: Arc::clone(&self.agents),
+            budget: Arc::clone(&self.budget),
         }
     }
 
@@ -117,6 +132,10 @@ impl Shared {
         *self.account.lock().unwrap() = Some(me);
     }
 
+    pub fn clear_account(&self) {
+        *self.account.lock().unwrap() = None;
+    }
+
     /// What to tell the model about the mode now: all of it when it changed since the model was
     /// last told, else the line a mode repeats, if it has one.
     pub fn take_reminder(&self) -> Option<Reminder> {
@@ -153,6 +172,24 @@ impl Shared {
         *self.cwd.lock().unwrap() = Some(dir);
     }
 
+    /// Records bytes sent against the prompt tokens the reply reports, so the next compaction
+    /// tail estimate uses this model's own ratio. A ratio outside 1–8 bytes per token is a
+    /// stand-in server's fixed count or a broken report, not a tokenizer, and is ignored.
+    pub fn calibrate(&self, bytes: usize, tokens: u64) {
+        if bytes == 0 || tokens == 0 {
+            return;
+        }
+        let ratio = bytes as f64 / tokens as f64;
+        if (1.0..=8.0).contains(&ratio) {
+            *self.bytes_per_token.lock().unwrap() = Some(ratio);
+        }
+    }
+
+    /// Measured bytes per token, if a reply has reported usage yet.
+    pub fn bytes_per_token(&self) -> Option<f64> {
+        *self.bytes_per_token.lock().unwrap()
+    }
+
     /// True the first time only, so the opening orientation is handed over once per conversation.
     pub fn orient_once(&self) -> bool {
         !std::mem::replace(&mut self.oriented.lock().unwrap(), true)
@@ -166,6 +203,7 @@ impl Shared {
         self.steer.lock().unwrap().clear();
         self.follow.lock().unwrap().clear();
         self.files.forget_all();
+        self.jobs.clear();
     }
 
     /// Delivered after the current tool calls finish.

@@ -1,0 +1,90 @@
+[text]
+untrusted = "Language servers can run project code. This project has not been explicitly trusted; use symbols or grep instead."
+outside = "lsp only opens files inside the project."
+unsupported = "No language server is configured for {path}. Use symbols or grep."
+missing = "{program} is not on PATH. Use symbols or grep, or ask the user to install the server."
+preview = "Run {command} in the project and open {path}. The server may index other files and run project code."
+position = "Provide a valid 1-based line and UTF-16 column in this file."
+query = "workspace_symbols requires a nonempty query."
+new_name = "Only rename_preview accepts new_name. Provide a short ASCII identifier starting with a letter or underscore, followed by letters, digits or underscores."
+replacement = "{path}:{line}:{column}-{end_line}:{end_column} => {text}"
+ready = "\npreview_id: {id} (rename_apply requires a prior read and user confirmation)"
+apply_args = "Only rename_apply accepts preview_id. Provide just operation, the same path and the ID from rename_preview."
+stale = "Rename preview unavailable, changed or stale. Read the file and request a fresh rename_preview."
+applied = "Applied the previewed rename to {path}."
+source = "Expected a regular UTF-8 source file up to {bytes} bytes."
+failed = "{program} failed: {error}"
+timeout = "Language server timed out after {secs}s. The server may still have been indexing or may not support this request."
+no_results = "No results from the language server."
+no_diagnostics = "The server reported no diagnostics for this file."
+more = "[Showing the first {max} results.]"
+location = "{path}:{line}:{column}"
+entry = "{location}: {text}"
+diagnostic = "{severity}: {message}"
+severities = ["error", "warning", "information", "hint"]
+unknown_severity = "diagnostic"
+
+[protocol]
+header = "Invalid or oversized LSP Content-Length header."
+closed = "The server closed stdout before replying. Check that the language server and its runtime are installed."
+size = "LSP message exceeds the configured byte limit."
+invalid = "Invalid language server response."
+unknown_method = "Method not supported by this read-only client."
+encoding = "The server did not select UTF-16 positions."
+
+[[servers]]
+program = "rust-analyzer"
+languages = { rs = "rust" }
+options = { checkOnSave = false, cargo = { buildScripts = { enable = false } }, procMacro = { enable = false } }
+# A cold server can answer before it has loaded the Rust workspace.
+wait_for_quiescence = true
+
+[[servers]]
+program = "pyright-langserver"
+args = ["--stdio"]
+languages = { py = "python", pyi = "python" }
+
+[[servers]]
+program = "typescript-language-server"
+args = ["--stdio"]
+languages = { ts = "typescript", mts = "typescript", cts = "typescript", tsx = "typescriptreact", js = "javascript", mjs = "javascript", cjs = "javascript", jsx = "javascriptreact" }
+
+[[servers]]
+program = "gopls"
+languages = { go = "go" }
+
+[[servers]]
+program = "clangd"
+languages = { c = "c", h = "c", cc = "cpp", cpp = "cpp", cxx = "cpp", hpp = "cpp", hh = "cpp", hxx = "cpp" }
+
+[[servers]]
+program = "jdtls"
+languages = { java = "java" }
+
+[[servers]]
+program = "csharp-ls"
+languages = { cs = "csharp" }
+
+[[servers]]
+program = "lua-language-server"
+languages = { lua = "lua" }
+
+[[servers]]
+program = "intelephense"
+args = ["--stdio"]
+languages = { php = "php" }
+
+[[servers]]
+program = "bash-language-server"
+args = ["start"]
+languages = { sh = "shellscript", bash = "shellscript" }
+
+[[servers]]
+program = "vscode-json-language-server"
+args = ["--stdio"]
+languages = { json = "json", jsonc = "jsonc" }
+
+[[servers]]
+program = "yaml-language-server"
+args = ["--stdio"]
+languages = { yaml = "yaml", yml = "yaml" }

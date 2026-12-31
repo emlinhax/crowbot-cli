@@ -1,8 +1,8 @@
-description = "webfetch through the real cffetch client: a readable page reaches the model as markdown"
+description = "obscura fetches a readable page and it reaches the model as markdown"
 args = ["--mode", "auto", "-p", "read the docs"]
 
 [[reply]]
-calls = [{ name = "webfetch", arguments = '{"url": "{base}/web/ok"}' }]
+calls = [{ name = "obscura", arguments = '{"url": "{base}/web/ok"}' }]
 
 [[reply]]
 text = 'Done.'

@@ -1,3 +1,4 @@
+{"type":"start","v":1}
 {"type":"delta","kind":"reasoning","text":"The user greets me."}
 {"type":"delta","kind":"text","text":"Hello "}
 {"type":"delta","kind":"text","text":"there!"}

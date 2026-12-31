@@ -1,6 +1,6 @@
 //! What a run reports as it goes. `--json` prints each as one line; tags and field names are
-//! stable, and changes are additions (tests/golden/json pins them).
-//! CEILING: no version in the stream; a breaking change adds a leading `{"type":"start","v":N}`.
+//! stable, and changes are additions (tests/golden/json pins them). The stream opens with
+//! `{"type":"start","v":1}`; a breaking change bumps `v`.
 
 use serde::Serialize;
 
@@ -22,6 +22,7 @@ pub enum Outcome {
     Rejected,
     /// A subagent hit its turn limit in data/limits.toml.
     TurnLimit,
+    BudgetLimit,
 }
 
 /// How a run ended, and after how many model turns.
@@ -34,6 +35,10 @@ pub struct Ended {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
+    /// Opens a `--json` stream with the event format's version.
+    Start {
+        v: u32,
+    },
     /// Every tool call in a `MessageEnd` gets one `ToolStart` and one `ToolEnd`, refused ones
     /// included, in call order.
     ToolStart {
@@ -80,6 +85,10 @@ pub enum AgentEvent {
     Mcp {
         server: String,
         note: String,
+    },
+    Budget {
+        note: String,
+        blocked: bool,
     },
     /// Snapshots for /undo stopped working; the session goes on without them.
     SnapshotOff {

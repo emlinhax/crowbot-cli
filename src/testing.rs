@@ -1,7 +1,6 @@
 //! What in-crate tests share: a local server for a fake service, and a model to run with.
-//! CEILING: crowbot is bin-only, so tests/e2e keeps its own twins of the run harness's SSE turns
-//! (agent/run.rs) and the fake forum's replies (forums/mobiquo.rs); the upgrade is a `src/lib.rs`
-//! or a test-support crate once a third copy appears.
+//! Wire-shape fakes used by both unit and e2e tests live in tests/common and are included by
+//! path, so there is one copy of the SSE frames and the forum login reply.
 
 use axum::Router;
 

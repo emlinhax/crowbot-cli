@@ -1,15 +1,85 @@
 //! File search, embedded from ripgrep's crates so nothing needs downloading. Honors .gitignore.
-//! `glob` and `grep` run off the async threads themselves.
+//! Searches run off the async threads.
 
-use std::collections::HashSet;
+pub(crate) mod cache;
+pub mod symbols;
+
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use globset::{GlobBuilder, GlobMatcher};
-use grep_regex::RegexMatcherBuilder;
+use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContext, SinkMatch};
 use ignore::WalkBuilder;
+
+use crate::config::limits;
+
+// Small LRU tables. Neither compilation nor a project's index lock holds the table lock.
+struct Recent<K, V>(Mutex<VecDeque<(K, Arc<V>)>>);
+
+impl<K: Eq, V> Recent<K, V> {
+    const fn new() -> Self {
+        Self(Mutex::new(VecDeque::new()))
+    }
+
+    fn get(&self, key: &K) -> Option<Arc<V>> {
+        let mut rows = self.0.lock().unwrap();
+        let at = rows.iter().position(|(k, _)| k == key)?;
+        let row = rows.remove(at)?;
+        let value = row.1.clone();
+        rows.push_front(row);
+        Some(value)
+    }
+
+    fn insert(&self, key: K, value: V, max: usize) -> Arc<V> {
+        let mut rows = self.0.lock().unwrap();
+        // Another worker may have filled this key while we were compiling it.
+        if let Some((_, value)) = rows.iter().find(|(k, _)| k == &key) {
+            return value.clone();
+        }
+        let value = Arc::new(value);
+        rows.push_front((key, value.clone()));
+        rows.truncate(max);
+        value
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct Pattern {
+    text: String,
+    ignore_case: bool,
+    literal: bool,
+    multiline: bool,
+}
+
+static REGEXES: Recent<Pattern, RegexMatcher> = Recent::new();
+static GLOBS: Recent<String, GlobMatcher> = Recent::new();
+
+fn regex(query: &Grep) -> Result<Arc<RegexMatcher>, String> {
+    let key = Pattern {
+        text: query.pattern.clone(),
+        ignore_case: query.ignore_case,
+        literal: query.literal,
+        multiline: query.multiline,
+    };
+    if let Some(hit) = REGEXES.get(&key) {
+        return Ok(hit);
+    }
+    let matcher = RegexMatcherBuilder::new()
+        .case_insensitive(key.ignore_case)
+        .fixed_strings(key.literal)
+        .multi_line(key.multiline)
+        .build(&key.text)
+        .map_err(|e| e.to_string())?;
+    Ok(REGEXES.insert(
+        key,
+        matcher,
+        limits::get().tools.pattern_cache_entries.value,
+    ))
+}
 
 pub struct Found {
     pub path: PathBuf,
@@ -141,16 +211,17 @@ pub struct Grep {
     pub pattern: String,
     pub glob: Option<String>,
     pub ignore_case: bool,
+    /// Treat the pattern as literal text rather than a regular expression.
+    pub literal: bool,
+    /// Let a match span lines (and let `^`/`$` match line edges).
+    pub multiline: bool,
     pub report: Report,
     /// Stop after this many matching lines (`Lines`) or files (`Files`, `Counts`).
     pub max: usize,
 }
 
 fn grep_in(query: &Grep) -> Result<(Vec<FileHits>, bool), String> {
-    let matcher = RegexMatcherBuilder::new()
-        .case_insensitive(query.ignore_case)
-        .build(&query.pattern)
-        .map_err(|e| e.to_string())?;
+    let matcher = regex(query)?;
     let filter = query.glob.as_deref().map(compile).transpose()?;
     let context = match query.report {
         Report::Lines { context } => context,
@@ -159,6 +230,7 @@ fn grep_in(query: &Grep) -> Result<(Vec<FileHits>, bool), String> {
     let mut searcher = SearcherBuilder::new()
         .binary_detection(BinaryDetection::quit(b'\x00'))
         .line_number(true)
+        .multi_line(query.multiline)
         .before_context(context)
         .after_context(context)
         .build();
@@ -187,7 +259,7 @@ fn grep_in(query: &Grep) -> Result<(Vec<FileHits>, bool), String> {
             matched: 0,
             room: query.max.saturating_sub(lines),
         };
-        let _ = searcher.search_path(&matcher, path, &mut sink);
+        let _ = searcher.search_path(matcher.as_ref(), path, &mut sink);
         if sink.matched == 0 {
             continue;
         }
@@ -250,12 +322,21 @@ impl Sink for Collect {
     }
 }
 
-fn compile(pattern: &str) -> Result<GlobMatcher, String> {
-    GlobBuilder::new(pattern)
+fn compile(pattern: &str) -> Result<Arc<GlobMatcher>, String> {
+    let key = pattern.to_owned();
+    if let Some(hit) = GLOBS.get(&key) {
+        return Ok(hit);
+    }
+    let matcher = GlobBuilder::new(pattern)
         .literal_separator(true)
         .build()
-        .map(|g| g.compile_matcher())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
+        .compile_matcher();
+    Ok(GLOBS.insert(
+        key,
+        matcher,
+        limits::get().tools.pattern_cache_entries.value,
+    ))
 }
 
 fn relative_slashes(root: &Path, path: &Path) -> String {
@@ -265,6 +346,46 @@ fn relative_slashes(root: &Path, path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_keeps_only_the_most_recent_keys() {
+        let cache = Recent::new();
+        cache.insert("a", 1, 2);
+        cache.insert("b", 2, 2);
+        let first = cache.get(&"a").unwrap();
+        cache.insert("c", 3, 2);
+        assert!(cache.get(&"b").is_none());
+        assert!(Arc::ptr_eq(&first, &cache.insert("a", 4, 2)));
+    }
+
+    #[test]
+    fn regex_key_includes_every_matching_option() {
+        let mut query = Grep {
+            roots: vec![],
+            pattern: "^RUN.*".into(),
+            glob: None,
+            ignore_case: false,
+            literal: false,
+            multiline: false,
+            report: Report::Files,
+            max: 1,
+        };
+        let first = regex(&query).unwrap();
+        assert!(Arc::ptr_eq(&first, &regex(&query).unwrap()));
+        query.ignore_case = true;
+        let folded = regex(&query).unwrap();
+        assert!(!Arc::ptr_eq(&first, &folded));
+        query.literal = true;
+        let literal = regex(&query).unwrap();
+        assert!(!Arc::ptr_eq(&folded, &literal));
+        query.multiline = true;
+        assert!(!Arc::ptr_eq(&literal, &regex(&query).unwrap()));
+        assert!(compile("[").is_err());
+        assert!(Arc::ptr_eq(
+            &compile("*.rs").unwrap(),
+            &compile("*.rs").unwrap()
+        ));
+    }
 
     fn tree() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -341,6 +462,8 @@ mod tests {
             pattern: r"\brun\b".into(),
             glob: Some("*.rs".into()),
             ignore_case: false,
+            literal: false,
+            multiline: false,
             report: Report::Lines { context: 0 },
             max: 10,
         };
@@ -373,6 +496,8 @@ mod tests {
             pattern: "run".into(),
             glob: Some("main.rs".into()),
             ignore_case: false,
+            literal: false,
+            multiline: false,
             report,
             max: 10,
         };

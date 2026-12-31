@@ -1,6 +1,8 @@
 //! Applying a batch of edits to a file's text: each found in the original, then all replaced at
 //! once, keeping the file's line endings and BOM.
 
+use std::collections::{HashMap, VecDeque};
+
 use serde::Deserialize;
 
 use super::TEXT;
@@ -27,7 +29,7 @@ pub struct Applied {
 pub fn apply(original: &str, edits: &[EditSpec]) -> Result<Applied, String> {
     let bom = original.starts_with('\u{feff}');
     let body = original.strip_prefix('\u{feff}').unwrap_or(original);
-    let crlf = body.contains("\r\n");
+    let endings = line_endings(body);
     let content = body.replace("\r\n", "\n");
 
     let mut replacements = Vec::new();
@@ -107,11 +109,7 @@ pub fn apply(original: &str, edits: &[EditSpec]) -> Result<Applied, String> {
     if text == content {
         return Err(TEXT.no_change.clone());
     }
-    // CEILING: a file mixing CRLF and LF comes back all CRLF; per-line endings would need
-    // tracking each line's terminator through the replacement.
-    if crlf {
-        text = text.replace('\n', "\r\n");
-    }
+    text = restore_endings(&text, endings);
     if bom {
         text.insert(0, '\u{feff}');
     }
@@ -120,6 +118,55 @@ pub fn apply(original: &str, edits: &[EditSpec]) -> Result<Applied, String> {
         replacements: count,
         loose,
     })
+}
+
+/// Each original line's terminator, by line text, in order; and the one most lines use.
+struct Endings {
+    by_line: HashMap<String, VecDeque<&'static str>>,
+    common: &'static str,
+}
+
+fn line_endings(body: &str) -> Endings {
+    let (mut crlf, mut lf) = (0usize, 0usize);
+    let mut by_line: HashMap<String, VecDeque<&'static str>> = HashMap::new();
+    for line in body.split_inclusive('\n') {
+        let (text, ending) = if let Some(text) = line.strip_suffix("\r\n") {
+            crlf += 1;
+            (text, "\r\n")
+        } else if let Some(text) = line.strip_suffix('\n') {
+            lf += 1;
+            (text, "\n")
+        } else {
+            continue;
+        };
+        by_line
+            .entry(text.to_owned())
+            .or_default()
+            .push_back(ending);
+    }
+    Endings {
+        by_line,
+        common: if crlf >= lf { "\r\n" } else { "\n" },
+    }
+}
+
+/// Puts back each line's original terminator; lines an edit added take the file's common one.
+fn restore_endings(text: &str, mut endings: Endings) -> String {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut out = String::with_capacity(text.len() + text.len() / 8);
+    for (i, line) in lines.iter().enumerate() {
+        out.push_str(line);
+        if i == lines.len() - 1 {
+            break;
+        }
+        let ending = endings
+            .by_line
+            .get_mut(*line)
+            .and_then(VecDeque::pop_front)
+            .unwrap_or(endings.common);
+        out.push_str(ending);
+    }
+    out
 }
 
 /// A block that matched at another indent than the model wrote: the written indent becomes the
@@ -194,6 +241,22 @@ mod tests {
                 Err(why) => assert!(holds, "{name}: {why}"),
             }
         }
+    }
+
+    #[test]
+    fn mixed_line_endings_stay_as_they_were() {
+        let original = "one\r\ntwo\nthree\r\nfour\n";
+        let out = apply(
+            original,
+            &[EditSpec {
+                old_text: "two".into(),
+                new_text: "TWO\nNEW".into(),
+                replace_all: false,
+            }],
+        )
+        .unwrap();
+        // Untouched lines keep their own terminator; lines an edit added take the common one.
+        assert_eq!(out.text, "one\r\nTWO\r\nNEW\r\nthree\r\nfour\n");
     }
 
     #[test]

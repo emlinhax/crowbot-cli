@@ -1,0 +1,294 @@
+# What the native zword tool says, and the one-call commands and options it offers.
+# Options are passed to zword as their CLI flags; `kind` decides the JSON schema type.
+
+[text]
+no_zword = "zword is not on PATH. Get a prebuilt release from https://github.com/sai2fast/zword/releases and put zword on PATH, then retry; or use the decompile tool meanwhile."
+failed = "zword could not run `{command}` on {target}: {error}"
+no_output = "zword returned nothing for {target}; check the path and that zword supports it."
+too_large = "The JSON result ({total} bytes) exceeds the output budget. Use zword with a smaller `limit` or `max_bytes` where available, or narrow the request."
+partial = "[Partial analysis: only the beginning of {total} output bytes was captured.]"
+unknown_command = "unknown zword command `{command}`; choose one of: {commands}."
+needs_value = "`{command}` needs `value` ({value})."
+takes_no_value = "`{command}` takes no `value`."
+unknown_flag = "`{command}` has no option `{flag}`."
+bad_flag = "`{flag}` has the wrong type; expected {expected}."
+bad_choice = "`{flag}` must be one of: {choices}."
+needs_flag = "`{command}` needs the option `{flag}`."
+expected_bool = "true or false"
+expected_text = "text"
+expected_number = "a non-negative whole number"
+expected_choice = "one of its choices"
+expected_repeat = "a list of text"
+
+[flag.detail]
+cli = "--detail"
+kind = "choice"
+choices = ["brief", "full"]
+description = "brief leaves out provenance and index details; full adds index summaries, coverage, extents, evidence and explanatory notes (default brief)."
+
+[flag.offset]
+cli = "--offset"
+kind = "uint"
+description = "First row, pseudocode line or written range to return (default 0)."
+
+[flag.limit]
+cli = "--limit"
+kind = "uint"
+description = "Rows to return per page (commands set their own default)."
+
+[flag.max_bytes]
+cli = "--max-bytes"
+kind = "uint"
+description = "Pseudocode bytes to return before paging (decompile; up to 1048576)."
+
+[flag.count]
+cli = "--count"
+kind = "uint"
+description = "Instructions to decode, from 1 to 64 (instructions-at; default 16)."
+
+[flag.cursor]
+cli = "--cursor"
+kind = "text"
+description = "Opaque paging cursor returned by a previous search call."
+
+[flag.text]
+cli = "--text"
+kind = "bool"
+description = "Print only the pseudocode text instead of the JSON result (decompile)."
+
+[flag.evidence]
+cli = "--evidence"
+kind = "bool"
+description = "Return source bytes per line and a control address for conditional lines (decompile)."
+
+[flag.contains]
+cli = "--contains"
+kind = "bool"
+description = "Match part of a name instead of the exact name (find-function)."
+
+[flag.ignore_case]
+cli = "--ignore-case"
+kind = "bool"
+description = "Match without regard to case."
+
+[flag.exact]
+cli = "--exact"
+kind = "bool"
+description = "Keep only strings equal to the text (find-string)."
+
+[flag.named_only]
+cli = "--named-only"
+kind = "bool"
+description = "List only functions that have a name (preview-function-inventory)."
+
+[flag.from]
+cli = "--from"
+kind = "text"
+description = "Start at this preferred address before applying the page offset (preview-function-inventory)."
+
+[flag.entry]
+cli = "--entry"
+kind = "bool"
+description = "Decompile the image's entry point instead of a named function (decompile)."
+
+[flag.assume_entry]
+cli = "--assume-entry"
+kind = "bool"
+description = "Treat an address as a function start without building the function index (decompile)."
+
+[flag.export]
+cli = "--export"
+kind = "text"
+description = "Decompile the PE export with this exact case-sensitive name (decompile)."
+
+[flag.arg]
+cli = "--arg"
+kind = "uint"
+description = "Argument position, from 1 (caller-args)."
+
+[flag.args]
+cli = "--arg"
+kind = "repeat"
+description = "Argument by the image's calling convention, repeated in order: an integer, str:TEXT, wstr:TEXT, hex:0011ff or buf:N (emulate; at most 16)."
+
+[flag.pe_detail]
+cli = "--pe-detail"
+kind = "bool"
+description = "Print every PE header field instead of the summary (inspect)."
+
+[flag.image]
+cli = "--image"
+kind = "text"
+description = "Image inside a dyld shared cache: index, install name, basename or unique substring."
+
+[flag.kext]
+cli = "--kext"
+kind = "text"
+description = "Kernelcache only: the bundle identifier of the kext to analyze, or com.apple.kernel."
+
+[flag.max_instructions]
+cli = "--max-instructions"
+kind = "uint"
+description = "Instructions the emulator may execute at most, from 1 to 50000000 (emulate; default 1000000)."
+
+[flag.max_depth]
+cli = "--max-depth"
+kind = "uint"
+description = "Emulated call depth, from 0 to 64; 0 emulates no callee (emulate; default 16)."
+
+# Ordered as the description lists them; `decompile` first as the usual starting point.
+[[command]]
+id = "decompile"
+cli = "decompile"
+description = "Decompile a whole function to C pseudocode, or the entry point with `entry` or a PE export with `export`."
+flags = ["detail", "offset", "max_bytes", "text", "evidence", "assume_entry", "entry", "export", "image", "kext"]
+[command.value]
+name = "function"
+description = "A name or a 0x address inside the function; omit with `entry` or `export`."
+required = false
+
+[[command]]
+id = "find-function"
+cli = "find-function"
+description = "Find a function, import or named address by name."
+flags = ["detail", "contains", "ignore_case", "offset", "limit", "image", "kext"]
+[command.value]
+name = "name"
+description = "Raw or demangled name; exact unless `contains` is set."
+required = true
+
+[[command]]
+id = "function-at"
+cli = "function-at"
+description = "Find the function that contains an address."
+flags = ["detail", "image", "kext"]
+[command.value]
+name = "address"
+description = "A hexadecimal address anywhere inside a function."
+required = true
+
+[[command]]
+id = "xrefs"
+cli = "xrefs"
+description = "List references to a function, import or address."
+flags = ["detail", "offset", "limit", "image", "kext"]
+[command.value]
+name = "function"
+description = "A name, or a 0x address anywhere inside the function."
+required = true
+
+[[command]]
+id = "callers"
+cli = "callers"
+description = "List the functions that call a function, jump to it or branch into it."
+flags = ["detail", "offset", "limit", "image", "kext"]
+[command.value]
+name = "function"
+description = "A name, or a 0x address anywhere inside the function."
+required = true
+
+[[command]]
+id = "callees"
+cli = "callees"
+description = "List the functions and imports a function calls, jumps to or branches into."
+flags = ["detail", "offset", "limit", "image", "kext"]
+[command.value]
+name = "function"
+description = "A name, or a 0x address anywhere inside the function."
+required = true
+
+[[command]]
+id = "caller-args"
+cli = "caller-args"
+description = "Show what each direct caller passes as argument N of a function."
+flags = ["detail", "arg", "offset", "limit", "image", "kext"]
+required_flags = ["arg"]
+[command.value]
+name = "function"
+description = "A name, or a 0x address anywhere inside the function."
+required = true
+
+[[command]]
+id = "find-string"
+cli = "find-string"
+description = "Find strings and the functions that reference them."
+flags = ["detail", "ignore_case", "exact", "offset", "limit", "image", "kext"]
+[command.value]
+name = "text"
+description = "Text the string must contain."
+required = true
+
+[[command]]
+id = "search-bytes"
+cli = "search-bytes"
+description = "Find a byte pattern: hex bytes, ?? for any byte and ? for any nibble."
+flags = ["detail", "cursor", "limit", "image", "kext"]
+[command.value]
+name = "pattern"
+description = "Hex bytes, for example 48 8b ?? 05 4?."
+required = true
+
+[[command]]
+id = "search-const"
+cli = "search-const"
+description = "Find a constant in code (immediates, addresses, built values) and data."
+flags = ["detail", "cursor", "limit", "image", "kext"]
+[command.value]
+name = "value"
+description = "Decimal or 0x hexadecimal value, negative allowed."
+required = false
+
+[[command]]
+id = "search-insns"
+cli = "search-insns"
+description = "Find an instruction sequence, for example 'mov r64, imm; call ->malloc'."
+flags = ["detail", "cursor", "limit", "image", "kext"]
+[command.value]
+name = "pattern"
+description = "Instructions separated by ;, each a mnemonic and operand constraints."
+required = true
+
+[[command]]
+id = "metadata"
+cli = "metadata"
+description = "Objective-C and Swift metadata of a Mach-O image: classes, methods, selectors, protocols and Swift types."
+flags = ["offset", "limit", "image", "kext"]
+
+[[command]]
+id = "function-coverage"
+cli = "function-coverage"
+description = "Report executable bytes attributed to the bounded function index."
+flags = ["image", "kext"]
+
+[[command]]
+id = "preview-function-inventory"
+cli = "preview-function-inventory"
+description = "List discovered functions from a private copy without publishing a snapshot or index; target is a path."
+flags = ["offset", "limit", "from", "named_only"]
+
+[[command]]
+id = "instructions-at"
+cli = "instructions-at"
+description = "Decode a bounded sequence of instructions with their original bytes; target must be an imported binary_id."
+flags = ["count"]
+[command.value]
+name = "address"
+description = "A preferred file-backed virtual address at an instruction boundary."
+required = true
+
+[[command]]
+id = "emulate"
+cli = "emulate"
+description = "Run a function in zword's own emulator with arguments; report why it stopped, the return value, calls made and memory written."
+flags = ["detail", "args", "max_instructions", "max_depth", "offset", "limit", "image", "kext"]
+[command.value]
+name = "function"
+description = "A name, or a 0x address anywhere inside the function."
+required = true
+
+[[command]]
+id = "inspect"
+cli = "inspect"
+description = "Look inside an artifact or list its archive members without extracting: format, sections, entries and embedded metadata."
+store = false
+flags = ["offset", "limit", "pe_detail"]

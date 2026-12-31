@@ -64,7 +64,7 @@ pub async fn run(
         shadow,
         mcp,
         ..
-    } = Setup::load(app, from).await?;
+    } = Setup::load(app, from, false).await?;
     if let Some(gone) = gone {
         term::warn(&words::model_gone(&gone, choice.id()));
     }
@@ -86,6 +86,9 @@ pub async fn run(
         declined: Mutex::new(Vec::new()),
     };
     let emit = |event: AgentEvent| out.event(event);
+    if format == Format::Json {
+        emit(AgentEvent::Start { v: 1 });
+    }
     for (server, note) in mcp.notes() {
         emit(AgentEvent::Mcp {
             server: server.clone(),
@@ -175,7 +178,7 @@ impl Printer<'_> {
                 AgentEvent::ToolStart {
                     name, arguments, ..
                 } => self.note(&call_line(&words::get().print.child_call, name, arguments)),
-                AgentEvent::Mcp { note, .. } => self.warn(note),
+                AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note, .. } => self.warn(note),
                 _ => {}
             },
             AgentEvent::ToolEnd { result } if result.is_error => {
@@ -219,7 +222,7 @@ impl Printer<'_> {
                 words::get().retrying,
                 *delay_ms as f64 / 1000.0
             )),
-            AgentEvent::Mcp { note, .. } => self.warn(note),
+            AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note, .. } => self.warn(note),
             AgentEvent::Unsaved { path, error } => {
                 self.warn(&fill(
                     &words::get().unsaved,
@@ -278,7 +281,7 @@ impl Printer<'_> {
                 ExitCode::FAILURE
             }
             // Only a subagent hits a turn limit, and its task reports it.
-            Outcome::Rejected | Outcome::TurnLimit => ExitCode::FAILURE,
+            Outcome::Rejected | Outcome::TurnLimit | Outcome::BudgetLimit => ExitCode::FAILURE,
             Outcome::Done => {
                 if let Some(cut) = last.filter(|m| m.finish == Finish::Length) {
                     let window = self.catalog.get(&cut.model).map_or(0, |m| m.context_window);

@@ -12,11 +12,70 @@ use crate::{effort, io, mode};
 
 const DEFAULTS: &str = data::raw!("defaults.toml");
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Isolation {
+    pub docker: std::path::PathBuf,
+    pub image: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cache {
+    pub enabled: bool,
+    pub max_size_mb: usize,
+    pub retention_days: u64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OnLimit {
+    Pause,
+    Stop,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Budget {
+    pub enabled: bool,
+    #[serde(rename = "max_cost_per_task_usd", deserialize_with = "micros")]
+    pub task_micros: u64,
+    #[serde(rename = "max_cost_per_session_usd", deserialize_with = "micros")]
+    pub session_micros: u64,
+    pub max_turns_per_task: u64,
+    pub max_tool_calls_per_task: u64,
+    #[serde(deserialize_with = "percent")]
+    pub warning_percent: u8,
+    pub on_limit: OnLimit,
+}
+
+fn micros<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    let value = f64::deserialize(d)? * 1e6;
+    if !(0.0..u64::MAX as f64).contains(&value) {
+        return Err(serde::de::Error::custom(
+            "expected a finite nonnegative USD amount in range",
+        ));
+    }
+    Ok(value.round() as u64)
+}
+
+fn percent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let value = u8::deserialize(d)?;
+    if !(1..=100).contains(&value) {
+        return Err(serde::de::Error::custom(
+            "expected a percentage from 1 to 100",
+        ));
+    }
+    Ok(value)
+}
+
 /// Unknown keys are refused: a misspelled `[[permissions]]` would otherwise drop a deny rule
 /// without a word.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
+    /// Only the user configuration can select a container runtime.
+    pub isolation: Option<Isolation>,
     pub model: String,
     /// `None` leaves effort to the model's own default.
     #[serde(default)]
@@ -27,6 +86,8 @@ pub struct Settings {
     pub permission: Vec<Rule>,
     /// Whether a release build updates itself (see data/defaults.toml).
     pub auto_update: bool,
+    pub cache: Cache,
+    pub budget: Budget,
     /// A shell to run commands in, overriding the search in data/shells.toml.
     #[serde(default)]
     pub shell: Option<String>,
@@ -76,6 +137,12 @@ pub fn load(paths: &Paths, flags: &Overrides) -> anyhow::Result<Settings> {
     if !io::fs::same_file(&project, &user)
         && let Some(layer) = read_layer(&project)?
     {
+        anyhow::ensure!(
+            !layer.contains_key("isolation"),
+            "{}: {}",
+            project.display(),
+            crate::io::proc::isolation::DATA.user_only
+        );
         let (layer, left_out) = trust::admit(paths, &project, layer)?;
         untrusted = left_out;
         merge(&mut merged, layer);
@@ -89,6 +156,11 @@ pub fn load(paths: &Paths, flags: &Overrides) -> anyhow::Result<Settings> {
     merge(&mut merged, toml::Table::try_from(flags)?);
     let mut settings: Settings = toml::Value::Table(merged).try_into()?;
     settings.untrusted = untrusted;
+    if let Some(isolation) = &settings.isolation {
+        crate::io::proc::isolation::validate(isolation, paths)?;
+        settings.mcp.clear();
+        settings.mcp_discovery = false;
+    }
     if io::env::var("CROWBOT_NO_UPDATE").is_some() {
         settings.auto_update = false;
     }
@@ -185,6 +257,39 @@ mod tests {
     }
 
     #[test]
+    fn isolation_only_comes_from_the_user_and_disables_host_servers() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::at(root.path().join("home"), root.path().join("repo"));
+        let docker = root.path().join(if cfg!(windows) {
+            "docker.exe"
+        } else {
+            "docker"
+        });
+        let config = format!(
+            "[isolation]\ndocker = '{}'\nimage = 'example:local'\n[mcp.example]\ncommand = 'unused'",
+            docker.display()
+        );
+        io::fs::write_atomic(
+            &paths.user_config(),
+            config.as_bytes(),
+            io::fs::Access::Private,
+        )
+        .unwrap();
+        let settings = load(&paths, &Overrides::default()).unwrap();
+        assert_eq!(settings.isolation.unwrap().docker, docker);
+        assert!(!settings.mcp_discovery && settings.mcp.is_empty());
+        io::fs::write_atomic(
+            &paths.project_config(),
+            b"[isolation]\nimage = 'different'",
+            io::fs::Access::Shared,
+        )
+        .unwrap();
+        assert!(load(&paths, &Overrides::default()).is_err());
+        trust::trust(&paths).unwrap();
+        assert!(load(&paths, &Overrides::default()).is_err());
+    }
+
+    #[test]
     fn later_layers_win_tables_merge_and_rule_lists_append() {
         let mut base: toml::Table = toml::from_str(
             "model = 'a'\n[t]\nx = 1\ny = 2\n[[permission]]\npermission='bash'\npattern='*'\naction='ask'",
@@ -201,6 +306,43 @@ mod tests {
         assert_eq!(base["t"]["x"].as_integer(), Some(1));
         assert_eq!(base["t"]["y"].as_integer(), Some(3));
         assert_eq!(base["permission"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn budget_validates_amounts_and_untrusted_projects_cannot_disable_it() {
+        let home = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let paths = Paths::at(home.path().into(), project.path().into());
+        let write = |value: &str| {
+            io::fs::write_atomic(
+                &paths.user_config(),
+                format!("[budget]\nenabled=true\n{value}").as_bytes(),
+                io::fs::Access::Private,
+            )
+            .unwrap()
+        };
+        for bad in [
+            "warning_percent=101",
+            "warning_percent=0",
+            "max_cost_per_task_usd=nan",
+            "max_cost_per_session_usd=-1.0",
+            "on_limit='ignore'",
+        ] {
+            write(bad);
+            assert!(load(&paths, &Overrides::default()).is_err(), "{bad}");
+        }
+        write("max_cost_per_task_usd=0.001234\nmax_cost_per_session_usd=1");
+        io::fs::write_atomic(
+            &paths.project_config(),
+            b"[budget]\nenabled=false\n[cache]\nretention_days=0",
+            io::fs::Access::Private,
+        )
+        .unwrap();
+        let s = load(&paths, &Overrides::default()).unwrap();
+        assert!(s.budget.enabled);
+        assert_eq!(s.budget.task_micros, 1234);
+        assert_eq!(s.budget.session_micros, 1_000_000);
+        assert_eq!(s.cache.retention_days, 14);
     }
 
     #[test]

@@ -15,7 +15,7 @@ use crate::frontend::tui::{progress, ui, welcome};
 use crate::frontend::words;
 use crate::live::event::{AgentEvent, DeltaKind, Ended, Outcome};
 use crate::text::stream;
-use crate::text::styled::Line;
+use crate::text::styled::{Line, Style};
 use crate::text::template::fill;
 use render::{render, reply_lines, thinking_lines};
 
@@ -81,7 +81,15 @@ impl Entry {
             .as_ref()
             .is_none_or(|(w, d, _)| *w != width || *d != decor)
         {
-            self.drawn = Some((width, decor, render(&self.block, self.open, width, decor)));
+            // A Line flattens embedded newlines. Preserve literal previews line by line.
+            let lines = match &self.block {
+                Block::Notice { text, role } if text.contains('\n') => text
+                    .lines()
+                    .flat_map(|s| Line::styled(s, Style::fg(role)).wrap(width, &Line::default()))
+                    .collect(),
+                _ => render(&self.block, self.open, width, decor),
+            };
+            self.drawn = Some((width, decor, lines));
         }
         self.drawn
             .as_ref()
@@ -405,8 +413,10 @@ impl Feed {
             }
             // The session words what an MCP server's event says, as a notice.
             AgentEvent::Retry { .. }
+            | AgentEvent::Start { .. }
             | AgentEvent::Prompt { .. }
             | AgentEvent::SnapshotOff { .. }
+            | AgentEvent::Budget { .. }
             | AgentEvent::Mcp { .. } => {}
         }
     }
@@ -685,6 +695,26 @@ mod tests {
             .into_iter()
             .map(|(t, _)| t.trim_end().to_owned())
             .collect()
+    }
+
+    #[test]
+    fn a_confirmation_diff_scrolls_whole_as_literal_text_and_rewraps() {
+        let now = crate::io::clock::instant();
+        let mut feed = Feed::new();
+        let mut diff = String::from("--- a.ts\n+++ a.ts\n@@ -1 +1 @@\n");
+        diff.push_str(
+            &" **not bold** `literal`\n".repeat(limits::get().tui.prompt_body_lines.value),
+        );
+        diff.push_str("-old\n+long_identifier_at_the_end\n");
+        feed.notice(&diff, "strong");
+        assert_eq!(texts(&mut feed, now), diff.lines().collect::<Vec<_>>());
+        let total = feed.measure(12, now);
+        let tail: String = feed
+            .rows(total - 3, total)
+            .into_iter()
+            .map(|(line, _)| line.text())
+            .collect();
+        assert_eq!(tail, "+long_identifier_at_the_end");
     }
 
     #[test]

@@ -115,7 +115,8 @@ mod tests {
     #[test]
     fn an_alias_finds_its_command_once() {
         assert_eq!(names(&matches("/cle")), ["new"]);
-        assert_eq!(names(&matches("/ex")), ["quit"]);
+        assert_eq!(names(&matches("/ex")), ["export", "quit"]);
+        assert_eq!(names(&matches("/exi")), ["quit"]);
     }
 
     #[test]
@@ -157,7 +158,7 @@ mod tests {
         assert!(p.open("/mo").is_empty());
         assert_eq!(p.key(Action::Submit, "/mo"), Step::Ignored);
         // New text reopens it with the first match picked.
-        assert_eq!(p.key(Action::Submit, "/m"), Step::Run("mode".to_owned()));
+        assert_eq!(p.key(Action::Submit, "/m"), Step::Run("mcp".to_owned()));
     }
 
     #[test]

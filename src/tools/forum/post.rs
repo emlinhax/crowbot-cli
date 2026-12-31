@@ -82,11 +82,11 @@ impl Tool for Post {
             let forum = find(cx, &args.forum)?;
             let posted = match &args.topic {
                 Some(topic) => {
-                    mobiquo::reply(&cx.app.fetch, &forum, &args.section, topic, &args.body).await
+                    mobiquo::reply(cx.app.fetch()?, &forum, &args.section, topic, &args.body).await
                 }
                 None => {
                     let subject = args.subject.as_deref().unwrap_or("");
-                    mobiquo::new_topic(&cx.app.fetch, &forum, &args.section, subject, &args.body)
+                    mobiquo::new_topic(cx.app.fetch()?, &forum, &args.section, subject, &args.body)
                         .await
                 }
             }

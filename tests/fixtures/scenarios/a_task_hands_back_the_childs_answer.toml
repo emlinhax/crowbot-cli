@@ -18,7 +18,7 @@ stderr_contains = ["› task find the parser"]
 
 [[expect.tools]]
 index = 1
-names = ["read", "glob", "grep", "webfetch"]
+names = ["read", "glob", "grep", "ast_grep", "symbols", "obscura", "github_search"]
 
 [[expect.requests]]
 index = 1

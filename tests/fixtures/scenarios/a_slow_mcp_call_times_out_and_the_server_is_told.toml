@@ -17,4 +17,4 @@ files = { "heard.txt" = "initialize\nnotifications/initialized\ntools/list\ntool
 index = 1
 message = -1
 role = "tool"
-contains = "MCP server fake: it did not answer within 1s."
+contains = "MCP server fake: it did not answer within 1s. The tool may already have made changes. Crowbot did not retry it."

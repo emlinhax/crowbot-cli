@@ -102,7 +102,8 @@ impl Tool for Sections {
                 return Ok(Output::head(&render::forums(&list)));
             }
             let forum = find(cx, &args.forum)?;
-            let sections = mobiquo::sections(&cx.app.fetch, &forum)
+            let fetch = cx.app.fetch()?;
+            let sections = mobiquo::sections(fetch, &forum)
                 .await
                 .map_err(|e| format!("{e:#}"))?;
             let mut text = render::sections(&sections);
@@ -145,7 +146,8 @@ impl Tool for Topics {
         Box::pin(async move {
             let forum = find(cx, &args.forum)?;
             let page = page_of(&args.page);
-            let (fetch, forum) = (&cx.app.fetch, &forum);
+            let fetch = cx.app.fetch()?;
+            let (fetch, forum) = (fetch, &forum);
             Ok(read_each(
                 &args.section,
                 |section| fill(&TEXT.section_label, &[("id", section)]),
@@ -190,7 +192,8 @@ impl Tool for ThreadTool {
         Box::pin(async move {
             let forum = find(cx, &args.forum)?;
             let want = page_pref(&args.page);
-            let (fetch, forum) = (&cx.app.fetch, &forum);
+            let fetch = cx.app.fetch()?;
+            let (fetch, forum) = (fetch, &forum);
             Ok(read_each(
                 &args.topic,
                 |topic| fill(&TEXT.topic_label, &[("id", topic)]),
@@ -235,7 +238,8 @@ impl Tool for Search {
         Box::pin(async move {
             let forum = find(cx, &args.forum)?;
             let page = page_of(&args.page);
-            let (fetch, forum) = (&cx.app.fetch, &forum);
+            let fetch = cx.app.fetch()?;
+            let (fetch, forum) = (fetch, &forum);
             Ok(read_each(
                 &args.query,
                 |query| fill(&TEXT.query_label, &[("query", query)]),

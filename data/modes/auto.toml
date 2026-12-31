@@ -3,6 +3,8 @@ label = "AUTO"
 color = "mode_auto"
 order = 2
 summary = "Runs everything without asking, deny rules included"
+# plan_exit only works in PLAN; kept out of the request's tool list elsewhere.
+hidden_tools = ["plan_exit"]
 
 # What the agent does when the model repeats the same call: ask the user, or tell the model.
 doom_loop = "tell_model"

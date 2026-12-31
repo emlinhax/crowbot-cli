@@ -12,6 +12,14 @@ use std::path::Path;
 use crate::permission::catalog;
 use crate::permission::gate::Ask;
 
+/// Each word with its quotes removed, in order, as the permission checks read a command.
+pub(crate) fn command_words(command: &str) -> Vec<String> {
+    workdir::words(command)
+        .into_iter()
+        .map(|(w, _)| w)
+        .collect()
+}
+
 /// `read` gives what reading one named file asks for, or `None` when it cannot be resolved.
 pub fn asks(command: &str, project: &Path, read: &dyn Fn(&str) -> Option<Vec<Ask>>) -> Vec<Ask> {
     let split = split::split(command);

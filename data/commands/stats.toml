@@ -1,0 +1,18 @@
+name = "stats"
+summary = "Profile token use, cost, request sizes and tool times on this session's saved branch (CLI: latest session)"
+usage = "stats [--turns]"
+
+[text]
+empty = "No saved messages for this session yet."
+summary = '''Saved branch: {turns} replies, {calls} tool calls ({errors} errors or refusals).
+
+Recorded tokens including summaries and subagents: {input} input ({cached} cached, {uncached} uncached), {output} output. Estimated cost: {cost}.'''
+no_profile = "No profiled requests yet. Older sessions only report recorded usage."
+profile = '''Profiled replies: {count}, {elapsed} ms total in chat. Tool-result bytes omitted across requests: {saved}.
+
+Last request (approximate bytes): system {system}, schemas {schemas}, messages {messages} (including {results} tool-result bytes).'''
+tool = "- `{name}`: calls {calls}, {elapsed} ms summed, {bytes} result bytes"
+turn = "- Reply {turn} · {model}: {usage}; {elapsed}"
+usage = "{input} in, {cached} cached, {output} out, {cost}"
+missing = "not recorded"
+time = "{ms} ms"

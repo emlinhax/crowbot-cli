@@ -62,6 +62,7 @@ pub fn build(paths: &Paths, model: &str, servers: &[Connected], headless: bool) 
         forums(paths),
         mcp(servers),
         project(paths),
+        crate::commands::memory::prompt(paths),
         headless.then(|| HEADLESS.trim_end().to_owned()),
         Some(env.trim_end().to_owned()),
     ];

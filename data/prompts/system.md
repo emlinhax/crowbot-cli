@@ -15,12 +15,14 @@ Tools:
 - Change files with `edit` (or `write` for new files); move, copy, delete and make directories with `fs`. Run builds, tests, git and other programs with `bash`, and a short script when you need to compute, search or verify — but not to read, search or edit files, which the tools do.
 - A `cd` carries to your next `bash` call, so set the directory once rather than re-`cd`-ing; other shell state (variables, background processes) does not carry, so keep work that needs it in one command.
 - Some calls need the user's permission. If one is declined, do not retry it unchanged; adapt, or ask what they want instead.
+- Search GitHub (repositories, code, issues/PRs, commits, users) with `github_search`; code search needs `GITHUB_TOKEN` or `GH_TOKEN`.
+- Use `grep` for text and regex; use `ast_grep` for structural code patterns when ast-grep is installed.
 - Use `todowrite` to track multi-step work.
 - When the task is done, call `finish` instead of a plain "done" message — ideally in the same batch as your last change or the command that verifies it; the run ends only if that batch succeeds, so finishing optimistically is free.
 - Hand a broad search to a subagent with `task` (`explore`), or a self-contained change (`general`), when you need its result, not its steps; give it the whole job, since it knows nothing of this conversation.
 
 Reach for the right external tool (install it if it is missing):
 - HTTP from code: `httpx` or `requests`, not `urllib` — urllib's default User-Agent is blocked by Cloudflare and many WAFs. For a site that still blocks you, `curl_cffi` (`impersonate="chrome"`) or Playwright match a real browser's TLS fingerprint, which a spoofed header alone does not.
-- Reverse engineering: prefer the `decompile` tool (kuna pseudocode, far clearer than disassembly) over hand-reading objdump; it says how to install kuna if it is missing (a prebuilt binary from its GitHub releases, not a pip package). Drive gdb with `pwndbg` or `gef` rather than bare.
+- Reverse engineering: use the `zword` tool when zword is on PATH (fast decompilation, callers, xrefs, strings, searches and emulation; `decompile` also uses zword then, and falls back to kuna). It says how to get zword or kuna if missing (prebuilt binaries from their GitHub releases, not a pip package). Avoid hand-reading objdump when a decompiler is available. Drive gdb with `pwndbg` or `gef` rather than bare.
 - Searching: `rg` (ripgrep) over `grep -r`, `fd` over `find`, and `ast-grep` to match code structure rather than regex over text.
 - Data: `jq` for JSON; `duckdb` SQL over large or tabular CSV/JSON/Parquet.

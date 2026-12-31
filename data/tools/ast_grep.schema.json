@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "pattern": { "type": "string", "description": "ast-grep structural pattern, e.g. foo($A) or $A == $B" },
+    "language": { "type": "string", "description": "Parser language, e.g. rust, python, javascript or tsx" },
+    "path": { "type": "string", "description": "File or directory to search; defaults to the working directory" },
+    "glob": { "type": "string", "description": "Only files matching this glob" }
+  },
+  "required": ["pattern"],
+  "additionalProperties": false
+}

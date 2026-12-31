@@ -1,0 +1,11 @@
+name = "settings"
+summary = "Preview effective settings without exposing commands, credentials or patterns"
+usage = "settings"
+
+[text]
+body = '''**Settings** · model: {model} · mode: {mode} · effort: {effort}
+
+Auto-update: {update}. Custom shell set: {shell}. Docker isolation: {isolated}. Verification configured: {verify}.
+
+MCP discovery: {discovery}. Servers: {servers}. Permission rules: {rules}. Project settings withheld: {withheld}.'''
+default = "model default"

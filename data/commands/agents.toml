@@ -1,0 +1,27 @@
+name = "agents"
+summary = "List subagent kinds and saved runs; in a session, show or stop live tasks"
+usage = "agents [stop <id>]"
+
+[text]
+live = '''**Live subagents** · `/agents stop <id>`
+
+{rows}'''
+empty = "No live subagents."
+queued = "queued"
+running = "running"
+stopping = "stopping"
+requested = "Requested stop for subagent {id}."
+missing = "No live subagent {id}."
+session_only = "Stopping a subagent requires `/agents stop <id>` in its running session."
+body = '''**Subagent kinds**
+
+{kinds}
+
+**Saved task runs** · total: {total} · errors: {errors} · showing {shown} newest first
+
+{tasks}'''
+kind = "- `{id}`: {summary}"
+task = "- `{id}` · {kind} · {outcome} · turns: {turns}, calls: {calls}"
+unknown = "—"
+outcomes = ["done", "aborted", "failed", "rejected", "turn_limit", "budget_limit"]
+unavailable = "Could not read the saved branch."

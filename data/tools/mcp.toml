@@ -7,5 +7,8 @@ media = "[{kind} ({mime}) not shown: only text is passed on]"
 resource = "[resource {uri} not shown: only text is passed on]"
 link = "[link {name}: {uri}]"
 other = "[{kind} content not shown: only text is passed on]"
+prompt_message = "{role}: {text}"
+resource_description = "Read the MCP resource {name} ({uri}). {description}"
+prompt_description = "Get the MCP prompt {name}. {description}"
 # Said once when the session starts, of a tool whose name, made to fit, another tool has.
 left_out = "MCP server {server}'s tool {tool} is left out: {name} is another tool's name already."

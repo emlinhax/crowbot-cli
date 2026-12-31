@@ -59,6 +59,21 @@ pub struct Shell {
     pub unset: Vec<String>,
 }
 
+pub(crate) fn configured(settings: &crate::config::settings::Settings) -> Shell {
+    if let Some(isolated) = &settings.isolation {
+        let data = &io::proc::isolation::DATA;
+        return Shell {
+            name: data.shell.clone(),
+            program: io::proc::which(&isolated.docker.to_string_lossy()),
+            args: Vec::new(),
+            note: data.note.clone(),
+            env: Vec::new(),
+            unset: Vec::new(),
+        };
+    }
+    resolve(settings.shell.as_deref())
+}
+
 pub fn resolve(configured: Option<&str>) -> Shell {
     let os = if cfg!(windows) { Os::Windows } else { Os::Unix };
     let fallback = &CATALOG.fallback;

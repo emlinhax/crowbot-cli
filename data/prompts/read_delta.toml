@@ -1,0 +1,2 @@
+unchanged = '[Read output unchanged from the full result of call {id}.]'
+changed = '[Read delta from call {id}: keep the first {prefix} and last {suffix} lines. Replace the middle (removed: {removed}, added below: {added}). Renumber from 1.]'

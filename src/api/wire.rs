@@ -18,6 +18,8 @@ pub struct Request {
     pub stream_options: StreamOptions,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_choice: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -111,6 +113,7 @@ impl From<&Turn<'_>> for Request {
                 include_usage: true,
             },
             reasoning_effort: turn.effort().map(str::to_owned),
+            tool_choice: turn.tool_choice.map(str::to_owned),
         }
     }
 }
@@ -405,6 +408,29 @@ mod tests {
         let empty: Chunk =
             serde_json::from_str(r#"{"choices":null}"#).expect("a null choices must parse");
         assert!(empty.choices.is_empty());
+    }
+
+    #[test]
+    fn a_tool_choice_goes_out_only_when_set() {
+        let model = crate::testing::model(false);
+        let turn = Turn {
+            model: &model,
+            effort: None,
+            system: "s",
+            messages: &[],
+            tools: &[],
+            tool_choice: Some("none"),
+        };
+        let request: Request = (&turn).into();
+        let json = serde_json::to_value(&request).unwrap();
+        assert_eq!(json["tool_choice"], "none");
+        let turn = Turn {
+            tool_choice: None,
+            ..turn
+        };
+        let request: Request = (&turn).into();
+        let json = serde_json::to_value(&request).unwrap();
+        assert!(json.get("tool_choice").is_none());
     }
 
     #[test]

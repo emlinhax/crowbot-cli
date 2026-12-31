@@ -1,0 +1,8 @@
+name = "tasks"
+summary = "Show the saved task list (CLI: latest session); /tasks continue resumes unfinished work"
+usage = "tasks"
+
+[text]
+empty = "No saved task list on this branch."
+finished = "No open tasks to continue."
+resume = "Continue the unfinished tasks from this session. First check the current files and previous results; do not repeat completed actions. Update the task list as you go."

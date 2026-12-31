@@ -18,8 +18,6 @@ mod record;
 mod run;
 // The results line, shared with the analyzer so writer and reader cannot drift.
 mod setup;
-#[path = "../../src/battery/record.rs"]
-mod shape;
 
 use std::collections::BTreeSet;
 use std::path::Path;

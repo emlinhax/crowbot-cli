@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "operation": {
+      "type": "string",
+      "enum": ["rename_preview", "rename_apply", "definition", "references", "hover", "signature", "implementation", "type_definition", "document_symbols", "workspace_symbols", "diagnostics", "incoming_calls", "outgoing_calls", "code_actions"]
+    },
+    "path": { "type": "string", "description": "Existing source file inside the project. Also selects the server for workspace_symbols." },
+    "line": { "type": "integer", "minimum": 1, "description": "1-based line for a position query." },
+    "column": { "type": "integer", "minimum": 1, "description": "1-based UTF-16 column on that line. A tab counts as one, an emoji can count as two." },
+    "query": { "type": "string", "description": "Symbol name or fragment, required for workspace_symbols." },
+    "new_name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "description": "Proposed ASCII identifier, required only for rename_preview. Does not apply the rename." },
+    "preview_id": { "type": "string", "minLength": 1, "description": "Only for rename_apply. Required ID returned by rename_preview for the same path. Do not provide line, column, query or new_name with it." }
+  },
+  "required": ["operation", "path"],
+  "additionalProperties": false
+}

@@ -102,10 +102,15 @@ pub enum Done {
 
 pub fn run(app: &App, job: Job) -> BoxFuture<'_, Done> {
     Box::pin(async move {
+        let fetch = app.fetch();
         let (said, focus) = match job {
             Job::Search(query) => {
                 let limit = limits::get().forums.directory_results.value;
-                return match directory::search(&app.fetch, &query, limit).await {
+                let fetch = match &fetch {
+                    Ok(fetch) => *fetch,
+                    Err(e) => return Done::Failed(e.clone()),
+                };
+                return match directory::search(fetch, &query, limit).await {
                     Ok(results) => Done::Found { query, results },
                     Err(e) => Done::Failed(format!("{e:#}")),
                 };
@@ -119,9 +124,12 @@ pub fn run(app: &App, job: Job) -> BoxFuture<'_, Done> {
                 user,
                 password,
             } => (
-                account::sign_in(&app.fetch, &app.paths, &forum, &user, &password)
-                    .await
-                    .map(|user| logged_in(&forum, &user)),
+                match &fetch {
+                    Ok(fetch) => account::sign_in(fetch, &app.paths, &forum, &user, &password)
+                        .await
+                        .map(|user| logged_in(&forum, &user)),
+                    Err(e) => Err(anyhow::anyhow!(e.clone())),
+                },
                 Some(forum.base_url),
             ),
             Job::Logout(forum) => (

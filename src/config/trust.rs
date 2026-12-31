@@ -155,8 +155,19 @@ fn rule_line(rule: &toml::Value) -> String {
     )
 }
 
-fn is_trusted(paths: &Paths) -> anyhow::Result<bool> {
+pub fn is_trusted(paths: &Paths) -> anyhow::Result<bool> {
     Ok(load(paths)?.projects.contains(&project(paths)))
+}
+
+pub fn revoke(paths: &Paths) -> anyhow::Result<()> {
+    let mut store = load(paths)?;
+    let project = project(paths);
+    let before = store.projects.len();
+    store.projects.retain(|p| p != &project);
+    if before != store.projects.len() {
+        io::fs::write_json(&paths.trusted(), &store, io::fs::Access::Private)?;
+    }
+    Ok(())
 }
 
 pub fn trust(paths: &Paths) -> anyhow::Result<()> {
@@ -229,5 +240,9 @@ mod tests {
         assert!(is_trusted(&paths).unwrap());
         assert!(!is_trusted(&other).unwrap());
         assert_eq!(load(&paths).unwrap().projects.len(), 1);
+        trust(&other).unwrap();
+        revoke(&paths).unwrap();
+        assert!(!is_trusted(&paths).unwrap());
+        assert!(is_trusted(&other).unwrap());
     }
 }

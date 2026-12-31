@@ -3,6 +3,16 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use serde::Deserialize;
+use url::Url;
+
+/// What permission rules match for a URL: the host, and the port when one is given.
+pub fn host(url: &Url) -> String {
+    let host = url.host_str().unwrap_or_default().to_lowercase();
+    match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "UPPERCASE")]
@@ -50,11 +60,11 @@ impl Streaming {
             while body.len() < max_bytes
                 && let Some(Ok(chunk)) = self.body.next().await
             {
-                body.extend(chunk);
+                let take = chunk.len().min(max_bytes - body.len());
+                body.extend_from_slice(&chunk[..take]);
             }
         };
         let _ = tokio::time::timeout(timeout, read).await;
-        body.truncate(max_bytes);
         Response {
             head: self.head,
             body,
@@ -87,13 +97,37 @@ impl Http {
         Ok(Self { client })
     }
 
-    pub async fn send(&self, req: Request<'_>) -> Result<Response, HttpError> {
-        let resp = self
-            .builder(&req)
+    async fn request(&self, req: &Request<'_>) -> Result<reqwest::Response, HttpError> {
+        self.builder(req)
             .timeout(req.timeout)
             .send()
             .await
-            .map_err(classify)?;
+            .map_err(classify)
+    }
+
+    /// Whole-request timeout as in `send`, but stop at the first oversized chunk. `None`
+    /// means the body was too large, never a partial document or an interrupted read.
+    pub async fn send_limited(
+        &self,
+        req: Request<'_>,
+        max_bytes: usize,
+    ) -> Result<(Head, Option<Vec<u8>>), HttpError> {
+        let resp = self.request(&req).await?;
+        let head = Head::of(&resp);
+        let mut chunks = resp.bytes_stream();
+        let mut body = Vec::new();
+        while let Some(chunk) = chunks.next().await {
+            let chunk = chunk.map_err(classify)?;
+            if chunk.len() > max_bytes - body.len() {
+                return Ok((head, None));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok((head, Some(body)))
+    }
+
+    pub async fn send(&self, req: Request<'_>) -> Result<Response, HttpError> {
+        let resp = self.request(&req).await?;
         let head = Head::of(&resp);
         let body = resp.bytes().await.map_err(classify)?.to_vec();
         Ok(Response { head, body })
@@ -151,10 +185,7 @@ impl Head {
         Self {
             status: resp.status().as_u16(),
             request_id: header("x-request-id"),
-            // CEILING: only the delta-seconds form; an HTTP-date Retry-After is ignored.
-            retry_after: header("retry-after")
-                .and_then(|v| v.trim().parse().ok())
-                .map(Duration::from_secs),
+            retry_after: header("retry-after").and_then(|v| retry_after(&v)),
             headers: resp
                 .headers()
                 .iter()
@@ -162,6 +193,22 @@ impl Head {
                 .collect(),
         }
     }
+}
+
+/// Seconds, or an HTTP-date (IMF-fixdate, RFC 2822) until when to wait; a date already past is
+/// wait nothing.
+fn retry_after(value: &str) -> Option<Duration> {
+    parse_retry_after(value, crate::io::clock::now())
+}
+
+fn parse_retry_after(value: &str, now: jiff::Timestamp) -> Option<Duration> {
+    let value = value.trim();
+    if let Ok(secs) = value.parse::<u64>() {
+        return Some(Duration::from_secs(secs));
+    }
+    let at = jiff::fmt::rfc2822::parse(value).ok()?.timestamp();
+    let seconds = at.duration_since(now).as_secs();
+    Some(Duration::from_secs(u64::try_from(seconds).unwrap_or(0)))
 }
 
 /// The URL is dropped from the message: a pairing poll's URL carries the live device code. A
@@ -185,6 +232,67 @@ fn classify(e: reqwest::Error) -> HttpError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_after_is_seconds_or_an_http_date() {
+        let now: jiff::Timestamp = "2027-01-01T00:00:00Z".parse().unwrap();
+        assert_eq!(retry_after("120"), Some(Duration::from_secs(120)));
+        // 60 seconds after the clock: Fri, 01 Jan 2027 00:01:00 GMT.
+        assert_eq!(
+            parse_retry_after("Fri, 01 Jan 2027 00:01:00 GMT", now),
+            Some(Duration::from_secs(60))
+        );
+        // A date in the past means retry at once, not never.
+        assert_eq!(
+            parse_retry_after("Thu, 31 Dec 2026 00:00:00 GMT", now),
+            Some(Duration::from_secs(0))
+        );
+        assert_eq!(parse_retry_after("soon", now), None);
+    }
+
+    #[tokio::test]
+    async fn limited_bodies_require_eof_and_do_not_wait_after_overflow() {
+        use axum::body::Body;
+        use axum::routing::get;
+        use futures_util::stream;
+
+        let base = crate::testing::serve(|_| {
+            axum::Router::new()
+                .route("/exact", get(|| async { "abc" }))
+                .route(
+                    "/long",
+                    get(|| async {
+                        let chunks = stream::iter([Ok::<_, std::io::Error>("abc"), Ok("d")]);
+                        Body::from_stream(chunks.chain(stream::pending()))
+                    }),
+                )
+                .route(
+                    "/broken",
+                    get(|| async {
+                        Body::from_stream(stream::iter([
+                            Ok("abc"),
+                            Err(std::io::Error::other("broken")),
+                        ]))
+                    }),
+                )
+        })
+        .await;
+        let timeout = Duration::from_secs(3);
+        let http = Http::new(timeout).unwrap();
+        let req = |path: &str| Request {
+            method: Method::Get,
+            url: format!("{base}{path}"),
+            bearer: None,
+            headers: &[],
+            json: None,
+            timeout,
+        };
+        let (_, exact) = http.send_limited(req("/exact"), 3).await.unwrap();
+        assert_eq!(exact, Some(b"abc".to_vec()));
+        let (_, long) = http.send_limited(req("/long"), 3).await.unwrap();
+        assert!(long.is_none());
+        assert!(http.send_limited(req("/broken"), 3).await.is_err());
+    }
 
     #[tokio::test]
     async fn an_error_never_repeats_the_url() {

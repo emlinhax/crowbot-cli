@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail};
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::limits;
 use crate::data;
 use crate::io::fetch::{self, Fetch, Fetched};
 
@@ -56,7 +57,7 @@ pub struct Suggestion {
 /// whether a firewall gave it.
 pub(crate) async fn post(fetch: &Fetch, who: &str, request: fetch::Post<'_>) -> Result<Fetched> {
     let resp = fetch
-        .post(request)
+        .post(request, limits::get().forums.response_bytes.value)
         .await
         .with_context(|| format!("reaching {who}"))?;
     if resp.status >= 400 {

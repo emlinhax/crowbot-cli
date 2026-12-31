@@ -47,7 +47,7 @@ pub struct Process {
 }
 
 pub fn start(service: &Service<'_>) -> io::Result<Running> {
-    let mut command = tokio::process::Command::new(service.program);
+    let mut command = super::async_command(service.program, service.unset, service.env);
     command
         .args(service.args)
         .current_dir(service.cwd)
@@ -55,10 +55,6 @@ pub fn start(service: &Service<'_>) -> io::Result<Running> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    for name in service.unset {
-        command.env_remove(name);
-    }
-    command.envs(service.env.iter().map(|(k, v)| (k, v)));
     group::contain(&mut command);
     let mut child = command.spawn()?;
     let tree = Tree::adopt(&child)?;
@@ -216,6 +212,24 @@ mod tests {
             line_bytes,
             stderr_bytes: 2,
         }
+    }
+
+    #[tokio::test]
+    async fn a_server_gets_its_own_explicit_credentials() {
+        let dir = tempfile::tempdir().unwrap();
+        let (program, mut args) = echo(dir.path());
+        *args.last_mut().unwrap() = if cfg!(windows) {
+            "if ($env:GITHUB_TOKEN -eq 'configured') { 'ok' }".into()
+        } else {
+            "test \"$GITHUB_TOKEN\" = configured && echo ok".into()
+        };
+        let env = [("GITHUB_TOKEN".into(), "configured".into())];
+        let mut service = service(&program, &args, dir.path(), 1024);
+        service.env = &env;
+        service.unset = crate::auth::hidden_env();
+        let mut running = start(&service).unwrap();
+        assert_eq!(running.incoming.recv().await, Some(Ok("ok".into())));
+        running.process.stop(Duration::from_secs(5)).await;
     }
 
     #[tokio::test]
