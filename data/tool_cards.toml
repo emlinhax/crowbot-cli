@@ -79,6 +79,12 @@ title_join = " "
 body = "head"
 max_lines = 6
 
+[zword]
+title = ["command", "target", "value"]
+title_join = " "
+body = "head"
+max_lines = 6
+
 [todowrite]
 title = []
 body = "head"

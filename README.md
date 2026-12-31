@@ -129,6 +129,12 @@ scripts or asks for a real browser is drawn by it instead. The permission names 
 for; where the page's own scripts or redirects lead inside obscura is not asked about, though it
 reaches an address on your machine or network only when that is the host you asked for.
 
+With [zword](https://github.com/sai2fast/zword) on `PATH` the model also has a `zword` tool, which
+answers questions about a binary: a function as C, names, strings, references, byte and instruction
+patterns, what a function does when emulated. A call asks what reading the file asks. zword keeps its
+analysis, and a copy of each file it analysed, in `~/.crowbot/cache/zword`; delete that folder to
+free the space.
+
 `github_search` finds repositories, code, issues, commits and users on GitHub. It asks as
 `permission = "github"`, by the kind of thing searched for, and PLAN allows it. With `GITHUB_TOKEN`
 or `GH_TOKEN` set, the search is sent with that token (the prompt says so) and sees what it may see;

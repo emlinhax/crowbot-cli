@@ -23,6 +23,7 @@ pub mod todowrite;
 mod toolbox;
 mod webfetch;
 mod write;
+mod zword;
 
 pub use bash::shell;
 pub use finish::NAME as FINISH;
@@ -42,6 +43,7 @@ use crate::app::App;
 use crate::config::limits;
 use crate::conversation::message::Usage;
 use crate::data;
+use crate::io::proc;
 use crate::live::event::AgentEvent;
 use crate::live::files::Files;
 use crate::live::prompt::{self, Prompt, Reply};
@@ -327,13 +329,24 @@ struct Entry {
 pub struct Taken;
 
 impl Registry {
-    /// Every tool, with bash running `shell` (the `shell` setting; `None` picks one).
+    /// Every tool there is a use for here, with bash running `shell` (the `shell` setting; `None`
+    /// picks one).
     pub fn builtin(shell: Option<&str>) -> Self {
+        Self::with(shell, proc::which(zword::PROGRAM).is_some())
+    }
+
+    /// Every tool, whatever is installed here.
+    #[cfg(test)]
+    pub fn every() -> Self {
+        Self::with(None, true)
+    }
+
+    fn with(shell: Option<&str>, zword: bool) -> Self {
         let shell = bash::shell::resolve(shell);
         let mut vars = limits::vars("tools");
         vars.push(("shell_note".to_owned(), shell.note.clone()));
         let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        let tools: Vec<Arc<dyn AnyTool>> = vec![
+        let mut tools: Vec<Arc<dyn AnyTool>> = vec![
             Arc::new(read::Read),
             Arc::new(write::Write),
             Arc::new(edit::Edit),
@@ -356,6 +369,9 @@ impl Registry {
             Arc::new(task::Task),
             Arc::new(finish::Finish),
         ];
+        if zword {
+            tools.push(Arc::new(zword::Zword));
+        }
         let mut registry = Self {
             entries: Vec::new(),
         };
@@ -427,7 +443,7 @@ mod tests {
     #[test]
     fn every_schema_fits_its_arguments() {
         let project = Project::new();
-        let registry = Registry::builtin(None);
+        let registry = Registry::every();
         for tool in registry.entries.iter().map(|e| &e.tool) {
             let args = sample(&tool.spec().parameters);
             if let Err(Refusal::InvalidArgs(e)) = project.check(tool.as_ref(), &args) {
@@ -449,7 +465,7 @@ mod tests {
 
     #[test]
     fn wire_specs_fill_every_placeholder() {
-        for spec in Registry::builtin(None).wire() {
+        for spec in Registry::every().wire() {
             let text = spec["function"]["description"].as_str().unwrap();
             assert!(!text.contains('{'), "unfilled placeholder in: {text}");
         }

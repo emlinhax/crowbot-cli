@@ -47,6 +47,11 @@ impl Paths {
         self.home.join("cache").join("decompile")
     }
 
+    /// What zword keeps of the files it analysed, a copy of each among it.
+    pub fn zword_store(&self) -> PathBuf {
+        self.home.join("cache").join("zword")
+    }
+
     /// Full tool output too long to show, kept for the model to read.
     pub fn tmp_dir(&self) -> PathBuf {
         self.home.join("tmp")

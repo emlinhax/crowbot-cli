@@ -1191,6 +1191,6 @@ from tlw2's PR #5, the code is ours.
       token goes along
 - [x] 26.2 webfetch draws a page with obscura where that is installed; it reaches a private address
       only when that is the host asked for
-- [ ] 26.3 `zword`, listed only where it is installed; its commands and their flags are data, and a
+- [x] 26.3 `zword`, listed only where it is installed; its commands and their flags are data, and a
       command takes no flag but its own
 - [ ] 26.4 README, one e2e run, and what M26 learned

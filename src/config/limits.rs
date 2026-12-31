@@ -251,6 +251,7 @@ pub struct ToolLimits {
     pub bash_spill_max_bytes: Limit<usize>,
     pub bash_spill_keep_days: Limit<u64>,
     pub decompile_timeout_secs: Limit<u64>,
+    pub zword_timeout_secs: Limit<u64>,
 }
 
 #[derive(Debug, Deserialize)]
