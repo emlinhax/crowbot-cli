@@ -74,6 +74,7 @@ pub async fn run(
     {
         shared.set_account(me);
     }
+    mcp.start().await;
     let system = system_prompt::build(&app.paths, choice.id(), &mcp.connected(), true);
 
     let out = Printer {

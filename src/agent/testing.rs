@@ -190,6 +190,7 @@ impl Harness {
             shadow: &self.shadow,
         };
         let prompt = vec![Part::Text { text: "go".into() }];
+        shared.begin_run();
         let ended = run::run(&cx, &mut transcript, shared, prompt).await;
         (ended, transcript, events.into_inner().unwrap())
     }

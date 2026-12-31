@@ -30,6 +30,7 @@ struct Text {
     mcp_none: String,
     mcp_name: String,
     mcp_found: String,
+    mcp_starting: String,
     mcp_running: Plural,
     mcp_failed: String,
     mcp_stopped: String,
@@ -134,6 +135,7 @@ fn servers(servers: &[Standing]) -> String {
             (name, &server.state)
         })
         .map(|(name, state)| match state {
+            State::Starting => fill(&TEXT.mcp_starting, &[("name", &name)]),
             State::Running { tools } => fill(&TEXT.mcp_running.of(*tools), &[("name", &name)]),
             State::Failed(why) => fill(&TEXT.mcp_failed, &[("name", &name), ("why", why)]),
             State::Stopped => fill(&TEXT.mcp_stopped, &[("name", &name)]),

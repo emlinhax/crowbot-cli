@@ -18,6 +18,7 @@ not_again = "{why}, and it did not start again: {error}"
 unsure = "it stopped before it answered, so the call may or may not have taken effect ({why}); look before calling it again"
 changed = "{tool} is no longer the tool it was when this call was let through, so it was not made"
 # Why a server is not running, as /status shows it too.
+starting = "it is still starting"
 not_found = "{command} was not found"
 no_start = "it did not start: {error}"
 timed_out = "it did not answer within {secs}s"

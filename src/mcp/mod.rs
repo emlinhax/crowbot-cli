@@ -1,4 +1,4 @@
-//! MCP servers the user names in config.toml (`[mcp.<name>]`): started with the session, in
+//! MCP servers the user names in config.toml (`[mcp.<name>]`): started beside the session, in
 //! parallel, each within `mcp.start_secs`; those that fail are said once and shown in /status.
 // CEILING: tools and their instructions only; a server's resources, prompts, sampling and roots
 // are not used. Upgrade: each as its own capability, behind the same `Server`.
@@ -15,6 +15,7 @@ pub mod server;
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, join_all};
+use tokio::sync::watch;
 
 use crate::config::paths::Paths;
 use crate::config::settings::Settings;
@@ -36,6 +37,8 @@ pub struct Servers {
     notes: Mutex<Vec<Note>>,
     /// The apps listing each server found in their settings, by name.
     from: std::collections::BTreeMap<String, String>,
+    /// Whether each has started, or failed to.
+    settled: watch::Sender<bool>,
 }
 
 /// A running server as the system prompt names it.
@@ -55,6 +58,7 @@ pub struct Standing {
 
 /// How one server stands, for /status.
 pub enum State {
+    Starting,
     Running {
         tools: usize,
     },
@@ -65,20 +69,20 @@ pub enum State {
 }
 
 impl Servers {
-    /// Starts every enabled server, all at once.
-    pub async fn start(settings: &Settings, paths: &Paths, web: &Http) -> Self {
+    /// The servers `settings` names, not started yet.
+    pub fn new(settings: &Settings, paths: &Paths, web: &Http) -> Self {
         let (enabled, off): (Vec<_>, Vec<_>) =
             settings.mcp.iter().partition(|(_, cfg)| cfg.enabled);
-        let started = enabled.iter().map(|(name, cfg)| {
-            let (cfg, paths, web) = ((*cfg).clone(), paths.clone(), web.clone());
+        let enabled = enabled.into_iter().map(|(name, cfg)| {
+            let (cfg, paths, web) = (cfg.clone(), paths.clone(), web.clone());
             let start = move || -> BoxFuture<'static, _> {
                 let (cfg, paths, web) = (cfg.clone(), paths.clone(), web.clone());
                 Box::pin(async move { Running::start(&cfg, &paths, &web).await })
             };
-            Server::start(name, Box::new(start))
+            Arc::new(Server::new(name, Box::new(start)))
         });
-        let enabled: Vec<_> = join_all(started).await.into_iter().map(Arc::new).collect();
-        let servers = Self {
+        Self {
+            enabled: enabled.collect(),
             off: off.into_iter().map(|(name, _)| name.clone()).collect(),
             notes: Mutex::new(settings.found_notes.clone()),
             from: settings
@@ -86,15 +90,27 @@ impl Servers {
                 .iter()
                 .filter_map(|(name, cfg)| Some((name.clone(), cfg.from.clone()?)))
                 .collect(),
-            enabled: enabled.clone(),
-        };
-        for server in enabled {
+            settled: watch::Sender::new(false),
+        }
+    }
+
+    /// Starts them all at once, and notes those that did not. Dropping this ends the ones still
+    /// on their way.
+    pub async fn start(&self) {
+        join_all(self.enabled.iter().map(|s| s.start())).await;
+        for server in &self.enabled {
             if let State::Failed(why) = server.state() {
                 let vars = [("server", server.name.as_str()), ("why", &why)];
-                servers.note((server.name.clone(), fill(&DATA.text.not_running, &vars)));
+                self.note((server.name.clone(), fill(&DATA.text.not_running, &vars)));
             }
         }
-        servers
+        self.settled.send_replace(true);
+    }
+
+    /// Waits until `start` is through.
+    pub async fn settled(&self) {
+        // The sender lives as long as `self`, so this only ends once it is so.
+        let _ = self.settled.subscribe().wait_for(|settled| *settled).await;
     }
 
     /// Those the session uses, in name order.
@@ -152,6 +168,7 @@ impl Servers {
             off: Vec::new(),
             notes: Mutex::default(),
             from: std::collections::BTreeMap::new(),
+            settled: watch::Sender::new(true),
         }
     }
 

@@ -91,7 +91,8 @@ struct Inner {
     /// the session's plan, found under it in the request.
     home: String,
     paths: Vec<String>,
-    chat_bodies: Vec<Value>,
+    /// Each chat request as it came.
+    chats: Vec<String>,
     script: VecDeque<Reply>,
     /// Answers to pairing polls before the approval, in order.
     pair_polls: VecDeque<PairPoll>,
@@ -226,7 +227,14 @@ impl Fake {
     }
 
     pub fn chat_bodies(&self) -> Vec<Value> {
-        self.inner.lock().unwrap().chat_bodies.clone()
+        let chats = self.chats();
+        let read = chats.iter().map(|body| serde_json::from_str(body));
+        read.map(|body| body.unwrap_or(Value::Null)).collect()
+    }
+
+    /// The chat requests byte for byte, for what a vendor's cache goes by.
+    pub fn chats(&self) -> Vec<String> {
+        self.inner.lock().unwrap().chats.clone()
     }
 }
 
@@ -362,9 +370,7 @@ async fn chat(State(inner): State<Shared>, headers: HeaderMap, body: String) -> 
     }
     let (reply, base, home) = {
         let mut inner = inner.lock().unwrap();
-        inner
-            .chat_bodies
-            .push(serde_json::from_str(&body).unwrap_or(Value::Null));
+        inner.chats.push(body.clone());
         (
             inner.script.pop_front(),
             inner.base.clone(),

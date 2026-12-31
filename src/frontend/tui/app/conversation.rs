@@ -67,7 +67,7 @@ impl Tui<'_> {
             match going_on(self.app, &self.catalog, resumed.state.as_ref(), true) {
                 Ok(going) => {
                     if going.choice.id() != self.next.choice.id() {
-                        self.next.switch(&self.app.paths, going.choice);
+                        self.next.switch(going.choice);
                         self.served = None;
                     }
                     self.next.asked = going.effort;
@@ -78,7 +78,7 @@ impl Tui<'_> {
             }
         }
         // AGENTS.md may have changed (/init writes it), and the prompt is read at a start.
-        self.next.reload(&self.app.paths);
+        self.next.reload();
         self.feed = Feed::new();
         self.feed.set_welcome(self.welcome());
         self.view = View::default();

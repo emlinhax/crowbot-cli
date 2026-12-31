@@ -72,8 +72,9 @@ impl<'a> RunCtx<'a> {
     /// servers they come from; `false` when `cancel` came first.
     pub async fn refresh_tools(&self, cancel: &CancellationToken) -> bool {
         let notes = tokio::select! {
-            notes = self.tools.refresh() => notes,
+            biased;
             () = cancel.cancelled() => return false,
+            notes = self.tools.refresh() => notes,
         };
         for (server, note) in notes {
             (self.emit)(AgentEvent::Mcp { server, note });

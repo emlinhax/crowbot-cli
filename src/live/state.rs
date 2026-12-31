@@ -23,9 +23,8 @@ pub enum Reminder {
 }
 
 pub struct Shared {
+    /// Ends the run under way; a subagent's ends with the run that started it.
     cancel: Mutex<CancellationToken>,
-    /// A subagent's runs end with the run that started it.
-    under: Option<CancellationToken>,
     steer: Mutex<VecDeque<Vec<Part>>>,
     follow: Mutex<VecDeque<Vec<Part>>>,
     /// Shared with subagents, so the frontend answers their prompts as it answers these.
@@ -48,7 +47,6 @@ impl Shared {
     pub fn new(mode: &'static Mode) -> Self {
         Self {
             cancel: Mutex::new(CancellationToken::new()),
-            under: None,
             steer: Mutex::default(),
             follow: Mutex::default(),
             prompts: Arc::default(),
@@ -68,7 +66,6 @@ impl Shared {
     pub fn child(&self, under: CancellationToken) -> Self {
         Self {
             cancel: Mutex::new(under.child_token()),
-            under: Some(under),
             steer: Mutex::default(),
             follow: Mutex::default(),
             prompts: Arc::clone(&self.prompts),
@@ -82,14 +79,14 @@ impl Shared {
         }
     }
 
-    /// A fresh interrupt for a new run, one that stops with the run above it, if any.
-    pub fn begin_run(&self) -> CancellationToken {
-        let token = match &self.under {
-            Some(under) => under.child_token(),
-            None => CancellationToken::new(),
-        };
-        *self.cancel.lock().unwrap() = token.clone();
-        token
+    /// A fresh interrupt for the frontend's next run, which it can stop from here on.
+    pub fn begin_run(&self) {
+        *self.cancel.lock().unwrap() = CancellationToken::new();
+    }
+
+    /// What `interrupt` fires for the run under way.
+    pub fn interrupted(&self) -> CancellationToken {
+        self.cancel.lock().unwrap().clone()
     }
 
     pub fn interrupt(&self) {

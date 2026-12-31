@@ -3,7 +3,7 @@
 //! server that file describes (sim/), as the MCP battery does, and `--record <dir>` keeps its state
 //! and every call there. `--exit` fails at once, saying so on stderr; `--log <file>` writes down
 //! each message it hears, a line each; `--instructions <text>` tells the client how to use its
-//! tools.
+//! tools; `--slow <ms>` has it answer nothing for that long.
 // A test program talking on stdin and stdout; the io-wrapper rule is for crowbot itself.
 #![allow(clippy::disallowed_methods, clippy::disallowed_macros)]
 
@@ -71,6 +71,9 @@ fn main() {
         Server::Sim(sim) => sim.instructions(),
         Server::Builtin(_) => None,
     });
+    if let Some(ms) = flag("--slow").and_then(|ms| ms.parse().ok()) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines() {

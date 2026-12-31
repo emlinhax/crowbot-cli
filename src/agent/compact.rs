@@ -35,7 +35,7 @@ pub async fn run(
         auto: false,
         overflow: false,
     };
-    let cancel = shared.begin_run();
+    let cancel = shared.interrupted();
     let cx = cx.picked(transcript, shared);
     let outcome = match cx.refresh_tools(&cancel).await {
         true => match compact(&cx, transcript, shared, &cancel, focus, why).await {

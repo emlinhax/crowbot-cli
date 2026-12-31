@@ -38,6 +38,10 @@ impl<'a> Tui<'a> {
                 self.account_landed(changes, result);
                 return Step::Continue;
             }
+            Work::Servers => {
+                self.servers_say();
+                return Step::Continue;
+            }
         };
         if !outcome.text.is_empty() {
             self.feed.markdown(&outcome.text);
@@ -155,7 +159,7 @@ impl<'a> Tui<'a> {
             Err(e) => return self.feed.notice(&format!("{e:#}"), "error"),
         };
         prefs::remember_model(&self.app.paths, id);
-        self.next.switch(&self.app.paths, choice);
+        self.next.switch(choice);
         self.served = None;
         let text = template::fill(&ui::get().picker.switched, &[("model", id)]);
         self.feed.notice(&text, "done");

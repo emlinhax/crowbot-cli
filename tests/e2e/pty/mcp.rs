@@ -1,7 +1,7 @@
 //! MCP servers in a session: what an interrupt tells them, and the question about servers
 //! other apps list.
 
-use super::harness::{CTRL_D, ESC, Session, in_session_with};
+use super::harness::{CTRL_D, ESC, Session, in_session, in_session_with};
 use crate::Sandbox;
 use crate::fake_crowbot::{ENV_KEY, Fake, Reply};
 
@@ -143,4 +143,86 @@ async fn found_servers_are_answered_one_by_one_and_one_left_open_is_asked_about_
     })
     .await
     .unwrap();
+}
+
+/// Lists the stand-in server in crowbot's own config, started with `args`.
+fn configured(args: &str) -> Sandbox {
+    let sandbox = Sandbox::default();
+    let server = env!("CARGO_BIN_EXE_crowbot-fake-mcp").replace('\\', "/");
+    sandbox.write_home(
+        "config.toml",
+        &format!("[mcp.fake]\ncommand = '{server}'\nargs = [{args}]\n"),
+    );
+    sandbox
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_server_starts_behind_the_session_and_the_first_prompt_waits_for_it() {
+    let fake = Fake::start().await;
+    fake.script([Reply::text("The first."), Reply::text("The second.")]);
+    in_session(&fake, configured("'--slow', '3000'"), Some(ENV_KEY), |s| {
+        s.submit("/status");
+        s.wait_for("MCP: fake starting");
+        s.submit("one");
+        s.submit("two");
+        s.wait_for("The second.");
+        s.submit("/status");
+        s.wait_for("MCP: fake, 8 tools");
+    })
+    .await;
+    let first = &fake.chat_bodies()[0];
+    let system = first["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("MCP servers: fake."), "{system}");
+    assert!(first["tools"].to_string().contains("fake__echo"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_interrupted_while_a_server_starts_is_kept_and_never_sent_alone() {
+    let fake = Fake::start().await;
+    fake.script([Reply::text("Both heard.")]);
+    in_session(&fake, configured("'--slow', '3000'"), Some(ENV_KEY), |s| {
+        s.submit("one");
+        s.send(ESC);
+        s.wait_for("Interrupted.");
+        s.submit("two");
+        s.wait_for("Both heard.");
+    })
+    .await;
+    let bodies = fake.chat_bodies();
+    assert_eq!(bodies.len(), 1);
+    let sent = bodies[0]["messages"].to_string();
+    assert!(sent.contains("one") && sent.contains("two"), "{sent}");
+    assert!(sent.contains("MCP servers: fake."), "{sent}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_request_repeats_the_one_before_byte_for_byte_and_adds_to_it() {
+    let fake = Fake::start().await;
+    fake.script([
+        Reply::call("fake__look", "{}"),
+        Reply::text("Looked."),
+        Reply::text("Still here."),
+    ]);
+    in_session(&fake, configured(""), Some(ENV_KEY), |s| {
+        s.submit("/mode auto");
+        s.submit("look");
+        s.wait_for("Looked.");
+        s.submit("again");
+        s.wait_for("Still here.");
+    })
+    .await;
+    let chats = fake.chats();
+    assert_eq!(chats.len(), 3);
+    // Up to the end of the messages, and everything after them, the tools among it.
+    let parts = |body: &str| {
+        assert!(body.starts_with("{\"messages\":["), "{body}");
+        let at = body.find("],\"model\":").unwrap();
+        assert!(body[at..].contains("fake__look"), "{body}");
+        (body[..at].to_owned(), body[at..].to_owned())
+    };
+    for pair in chats.windows(2) {
+        let ((before, tools), (after, tools_after)) = (parts(&pair[0]), parts(&pair[1]));
+        assert!(after.starts_with(&before), "{before}\n\n{after}");
+        assert_eq!(tools, tools_after);
+    }
 }

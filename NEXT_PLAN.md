@@ -1125,6 +1125,6 @@ the prompt holds.
       read-only; either way the model hears that the server lost what it held
 - [x] 24.5 `tools/list_changed`: listed again before the next request, that server's tools replaced
       where they stand
-- [ ] 24.6 servers start behind the welcome screen, and the first turn waits for them; `/status`
+- [x] 24.6 servers start behind the welcome screen, and the first turn waits for them; `/status`
       says "starting"
 - [ ] 24.7 README, one e2e run, a session by hand with a slow server, and what M24 learned

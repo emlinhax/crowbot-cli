@@ -26,6 +26,7 @@ pub struct Server {
 }
 
 enum Now {
+    Starting,
     /// Started, though it may have stopped since: the next call finds out.
     Running(Arc<Running>),
     /// It never ran: why.
@@ -54,17 +55,22 @@ impl Called {
 }
 
 impl Server {
-    pub async fn start(name: &str, start: Start) -> Self {
-        let now = match start().await {
-            Ok(running) => Now::Running(Arc::new(running)),
-            Err(why) => Now::Failed(why),
-        };
+    pub fn new(name: &str, start: Start) -> Self {
         Self {
             name: name.to_owned(),
             start,
-            now: Mutex::new(now),
+            now: Mutex::new(Now::Starting),
             restarts: tokio::sync::Mutex::new(0),
         }
+    }
+
+    /// Starts it for the first time.
+    pub async fn start(&self) {
+        let started = (self.start)().await;
+        *lock(&self.now) = match started {
+            Ok(running) => Now::Running(Arc::new(running)),
+            Err(why) => Now::Failed(why),
+        };
     }
 
     /// How it stands, for /status.
@@ -75,10 +81,11 @@ impl Server {
             },
             Now::Running(_) | Now::Stopped(..) => State::Stopped,
             Now::Failed(why) => State::Failed(why.clone()),
+            Now::Starting => State::Starting,
         }
     }
 
-    /// The tools it offers; none when it never ran.
+    /// The tools it offers; none until it has run.
     pub fn tools(&self) -> Vec<ToolInfo> {
         self.latest().map_or_else(Vec::new, |r| r.tools())
     }
@@ -90,11 +97,11 @@ impl Server {
         }
     }
 
-    /// Its run now, or its last one; `None` when it never ran.
+    /// Its run now, or its last one; `None` until it has run.
     pub fn latest(&self) -> Option<Arc<Running>> {
         match &*lock(&self.now) {
             Now::Running(run) | Now::Stopped(_, run) => Some(Arc::clone(run)),
-            Now::Failed(_) => None,
+            Now::Failed(_) | Now::Starting => None,
         }
     }
 
@@ -185,6 +192,7 @@ impl Server {
         match &*lock(&self.now) {
             Now::Running(running) => Ok(Arc::clone(running)),
             Now::Failed(why) | Now::Stopped(why, _) => Err(why.clone()),
+            Now::Starting => Err(DATA.text.starting.clone()),
         }
     }
 }
@@ -210,7 +218,9 @@ pub mod testing {
             let running: BoxFuture<'static, _> = Box::pin(async move { Ok(running) });
             running
         };
-        Server::start(name, Box::new(start)).await
+        let server = Server::new(name, Box::new(start));
+        server.start().await;
+        server
     }
 }
 

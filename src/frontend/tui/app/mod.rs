@@ -27,7 +27,7 @@ use crate::app::App;
 use crate::commands::Session;
 use crate::config::limits;
 use crate::frontend::tui::card::{self, Card};
-use crate::frontend::tui::command::Work;
+use crate::frontend::tui::command::{self, Work};
 use crate::frontend::tui::editor::Editor;
 use crate::frontend::tui::feed::Feed;
 use crate::frontend::tui::palette::Palette;
@@ -130,9 +130,7 @@ pub async fn run(
     if let Some(change) = update::on_start(&app.http, &app.paths, app.settings.auto_update) {
         tui.feed.notice(&change.say(), "done");
     }
-    for (_, note) in mcp.take_notes() {
-        tui.feed.notice(&note, "warn");
-    }
+    tui.servers_say();
     let (spent, transcript) = tui.run(&mut raw, turns, transcript, rx).await;
     drop(raw);
     // The session is done with its servers; `tui` lends them until here.
@@ -225,7 +223,7 @@ impl<'a> Tui<'a> {
         let mut tui = Self {
             app,
             catalog,
-            next: NextTurn::new(&app.paths, choice, effort, mcp.connected()),
+            next: NextTurn::new(choice, effort),
             shared,
             shadow,
             mcp,
@@ -333,6 +331,7 @@ impl<'a> Tui<'a> {
         let mut turn: Option<Turn<'a>> = None;
         let mut job: Option<BoxFuture<'a, card::Done>> = None;
         let mut work: FuturesUnordered<BoxFuture<'a, Work>> = FuturesUnordered::new();
+        work.push(command::start_servers(self.mcp));
         let mut inputs = Box::pin(term::inputs());
         let mut tick = clock::ticks(limits::get().tui.frame_ms.ms());
         let _shared = self.shared;
@@ -415,6 +414,13 @@ impl<'a> Tui<'a> {
             }
         }
         (self.cost_micros, transcript)
+    }
+
+    /// Says what the user has yet to hear of the MCP servers.
+    fn servers_say(&mut self) {
+        for (_, note) in self.mcp.take_notes() {
+            self.feed.notice(&note, "warn");
+        }
     }
 
     /// The plan as the user left it in their editor goes in the transcript above its card;

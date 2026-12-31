@@ -8,6 +8,7 @@ use crate::api::error::ApiError;
 use crate::app::App;
 use crate::commands::{self, Ctx, Missing, Outcome, Scope, Session};
 use crate::frontend::tui::ui;
+use crate::mcp::Servers;
 use crate::models::{self, Catalog};
 use crate::text::template;
 
@@ -20,6 +21,8 @@ pub enum Work {
         changes: u64,
         result: Result<Me, ApiError>,
     },
+    /// The MCP servers have started, or failed to.
+    Servers,
 }
 
 /// Starts `line` (what followed the `/`); `Err` is the notice for a command that does not run
@@ -57,6 +60,14 @@ pub fn start<'a>(
 /// A fresh model list, fetched without holding up input.
 pub fn refresh_catalog(app: &App) -> BoxFuture<'_, Work> {
     Box::pin(async move { Work::Catalog(models::load(&app.api, &app.paths, true).await) })
+}
+
+/// Starts the MCP servers behind the welcome screen; quitting ends those still on their way.
+pub fn start_servers(servers: &Servers) -> BoxFuture<'_, Work> {
+    Box::pin(async move {
+        servers.start().await;
+        Work::Servers
+    })
 }
 
 /// Where the account stands now, tagged with the key it was asked with.

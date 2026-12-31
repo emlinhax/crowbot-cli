@@ -41,7 +41,7 @@ pub(crate) async fn run_under(
     let run = Run {
         cx,
         shared,
-        cancel: shared.begin_run(),
+        cancel: shared.interrupted(),
         plan_file: match parent {
             Some(parent) => parent.plan_file.clone(),
             None => tools::plan_file(&cx.app.paths, transcript.id()),

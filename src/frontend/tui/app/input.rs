@@ -199,7 +199,7 @@ impl<'a> Tui<'a> {
     pub(super) fn job_done(&mut self, done: card::Done) -> Step<'a> {
         // The prompt names the forums to browse; an added or removed one changes it.
         if matches!(done, card::Done::Forums(forums::Done::Changed { .. })) {
-            self.next.reload(&self.app.paths);
+            self.next.reload();
         }
         // What the account card learned is what the bar and welcome show.
         if let card::Done::Account(done) = &done
