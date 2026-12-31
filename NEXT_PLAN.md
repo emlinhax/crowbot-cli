@@ -1162,4 +1162,21 @@ runs: working in the background asks as the same command does, and a job never o
 - [x] 25.5 `background: true` on bash, and `bash_job` to read or stop what it started; jobs end on
       `/new` and with the session
 - [x] 25.6 `task_id` on `task` goes on with a subagent that has answered
-- [ ] 25.7 README, one e2e run, a session by hand with a background job, and what M25 learned
+- [x] 25.7 README, one e2e run, a session by hand with a background job, and what M25 learned
+- e2e: one local batch after 25.6, all 81 and the battery's own 4 passed. By hand: the permission
+  card says that a command runs on, `/jobs` and the model name it by the same number, and the card
+  of `bash_job` left that number out until it was fixed.
+
+**Learned**
+- What counts as a change was asked in three places by permission name alone, so `git log` took a
+  snapshot. An ask now answers for itself, and the snapshot, the check and the tests agree.
+- The kept tail was measured with what a result keeps for the card (a whole diff), which the model
+  is never sent. Sizes are now taken from the request's own form.
+- A turn's undo and a new conversation share `Shared::start_over`. Stopping background commands
+  there would have let `/undo` kill a server that an earlier prompt started.
+- A total read back from a file is not what a call cost. Going on with a subagent would have billed
+  its first answer twice, so a call reports what it added.
+- Open: whether each vendor's cache survives `tool_choice: "none"` shows only on a real request; the
+  `usage` of a summary in a session file has the cached share. Worth reading after the next smoke run.
+- Open: the model hears that a background command ended only when it looks. /undo leaves one running
+  (`CEILING:` in `live/jobs.rs`).
