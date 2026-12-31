@@ -52,25 +52,25 @@ impl Command for Status {
         Box::pin(async move {
             cx.no_args(&SPEC, args)?;
             let session = cx.session.as_ref().ok_or_else(|| cx.usage(&SPEC))?;
-            let login = login::status(cx)?;
-            let balance = match cx.app.api.has_key() {
-                true => Some(account::me(&cx.app.api).await),
-                false => None,
-            };
             let project = cx.app.paths.project.display().to_string();
-            Ok(render(session, &login, balance, &project).into())
+            Ok(render(session, &account(cx).await?, &project).into())
         })
     }
 }
 
+/// The key in use and where its account stands.
+pub async fn account(cx: &Ctx<'_>) -> anyhow::Result<String> {
+    let login = login::status(cx)?;
+    let balance = match cx.app.api.has_key() {
+        true => Some(account::me(&cx.app.api).await),
+        false => None,
+    };
+    Ok(account_line(&login, balance))
+}
+
 /// `balance` is `None` when there is no key to ask with.
-fn render(
-    session: &Session,
-    login: &str,
-    balance: Option<Result<Me, ApiError>>,
-    project: &str,
-) -> String {
-    let account = match balance {
+fn account_line(login: &str, balance: Option<Result<Me, ApiError>>) -> String {
+    match balance {
         None => login.to_owned(),
         Some(Ok(me)) => fill(
             &TEXT.balance,
@@ -80,7 +80,10 @@ fn render(
             &TEXT.balance_failed,
             &[("login", login), ("error", &e.to_string())],
         ),
-    };
+    }
+}
+
+fn render(session: &Session, account: &str, project: &str) -> String {
     let model = match &session.effort {
         Some(effort) => fill(
             &TEXT.effort,
@@ -107,7 +110,7 @@ fn render(
     fill(
         &TEXT.body,
         &[
-            ("account", &account),
+            ("account", account),
             ("model", &model),
             ("mode", &session.mode.label),
             ("context", &context),
@@ -187,12 +190,8 @@ mod tests {
             can_spend: true,
             ..Me::default()
         };
-        let text = render(
-            &session(),
-            "Logged in with device key …9999.",
-            Some(Ok(me)),
-            "/p",
-        );
+        let account = account_line("Logged in with device key …9999.", Some(Ok(me)));
+        let text = render(&session(), &account, "/p");
         for want in [
             "Account: Logged in with device key …9999. Balance $12.30.",
             "Model: crow-2, effort high",
@@ -211,7 +210,7 @@ mod tests {
             context_pct: None,
             ..session()
         };
-        let text = render(&quiet, "Not logged in.", None, "/p");
+        let text = render(&quiet, &account_line("Not logged in.", None), "/p");
         assert!(text.contains("Account: Not logged in.\n"), "{text}");
         assert!(
             text.contains("Model: crow-2\n") && text.contains("nothing sent yet"),

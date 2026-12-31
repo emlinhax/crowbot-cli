@@ -7,6 +7,7 @@
 
 mod git;
 
+use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
 
 use serde::Deserialize;
@@ -62,15 +63,24 @@ struct Change {
     added: bool,
 }
 
+/// git, and the work tree the project is in, or why its files cannot be put back.
+pub async fn repository(paths: &Paths) -> Result<(PathBuf, PathBuf), String> {
+    let program = io::proc::find(&DATA.candidates).ok_or_else(|| DATA.text.no_git.clone())?;
+    match git::toplevel(&program, &paths.project).await {
+        Some(work) => Ok((program, work)),
+        None => {
+            let project = paths.project.display().to_string();
+            Err(fill(&DATA.text.not_a_repo, &[("project", &project)]))
+        }
+    }
+}
+
 impl Shadow {
     /// The project's shadow; off when git is missing or the project is no git work tree.
     pub async fn open(paths: &Paths) -> Self {
-        let Some(program) = io::proc::find(&DATA.candidates) else {
-            return Self::none(DATA.text.no_git.clone());
-        };
-        let Some(work) = git::toplevel(&program, &paths.project).await else {
-            let project = paths.project.display().to_string();
-            return Self::none(fill(&DATA.text.not_a_repo, &[("project", &project)]));
+        let (program, work) = match repository(paths).await {
+            Ok(found) => found,
+            Err(why) => return Self::none(why),
         };
         let git = Git {
             dir: paths.snapshots_dir(&work),

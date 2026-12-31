@@ -42,6 +42,7 @@ crowbot models [--refresh]       # live models, prices and limits
 crowbot presets [new <name>]     # presets and what each picks; `new` writes one to edit
 crowbot forums                   # forums the agent can browse (add, log in, list)
 crowbot update [--check]         # the newest release, now (or only say whether there is one)
+crowbot doctor                   # what crowbot needs on this machine, and what is missing
 crowbot trust [allow|revoke]     # whether this folder's own config may loosen settings
 crowbot install / uninstall      # put crowbot on your PATH, or take it off
 crowbot help                     # every command
@@ -176,6 +177,7 @@ Inside the session, `/help` lists the commands:
 | `/resume` | go on with an earlier session in this project; typing narrows the list |
 | `/undo`, `/retry` | take back the last prompt and what followed it, files too; `/retry` then sends it again |
 | `/compact [focus]` | summarise earlier turns now, keeping `focus` in mind |
+| `/doctor` | what crowbot needs on this machine: account, settings files, shell, git for `/undo`, updates, helper programs (also `crowbot doctor`) |
 | `/permissions <permission> <target>` | whether a call would be allowed, asked about or refused in this mode, and by which rule: `/permissions bash make deploy` (also `crowbot permissions …`) |
 | `/jobs [stop <number>]` | what works beside the conversation, or stop one of them; the rest goes on |
 | `/status` | account and balance, model, mode, context use, what `/undo` restores, MCP servers, cost so far, session file |

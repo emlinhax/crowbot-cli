@@ -140,8 +140,8 @@ async fn dispatch(cli: Cli) -> anyhow::Result<ExitCode> {
     }
     // What the project's config was refused concerns a run; `crowbot trust` tells it to who asks.
     if command.is_none()
-        && let Some(untrusted) = app.settings.untrusted.take()
-        && trust::settle(&app.paths, &untrusted, session)?
+        && let Some(untrusted) = &app.settings.untrusted
+        && trust::settle(&app.paths, untrusted, session)?
     {
         app.settings = settings::load(&app.paths, &flags)?;
     }

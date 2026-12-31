@@ -4,6 +4,7 @@
 pub mod account;
 mod battery;
 mod compact;
+mod doctor;
 mod effort;
 mod fixed;
 pub mod forums;
@@ -171,6 +172,7 @@ pub static COMMANDS: &[&dyn Command] = &[
     &logout::Logout,
     &signup::Signup,
     &status::Status,
+    &doctor::Doctor,
     &account::Account,
     &trust::Trust,
     &update::Update,

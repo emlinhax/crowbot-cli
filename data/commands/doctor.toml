@@ -1,0 +1,41 @@
+name = "doctor"
+summary = "Check what crowbot needs on this machine: the account, settings, shell, git and helper programs"
+usage = "doctor"
+
+# What doctor shows; {placeholders} are filled in.
+[text]
+body = """
+- crowbot: {version} on {os} {arch}
+- Account: {account}
+- Settings: {settings}
+- Shell: {shell}
+- Undo: {undo}
+- Updates: {updates}
+- Programs crowbot uses where they are installed:
+{programs}"""
+no_config = "none of your own (`{user}` is not there)"
+config = "`{user}`"
+no_project = "{config}; this project has none"
+project = "{config}, then `{project}`"
+withheld = "{config}, then `{project}` without {keys}: `crowbot trust` says more"
+shell = "{name} (`{path}`)"
+no_shell = "none, so commands cannot run: {note}"
+undo = "puts files back in `{work}`"
+no_undo = "takes back a prompt, not its files: {why}"
+updates_on = "looked for daily"
+updates_off = "off"
+update_failed = "{updates}; the last look failed: {error}"
+found = "  - `{name}`, {use}: `{path}`"
+missing = "  - `{name}`, {use}: not on PATH"
+
+[[program]]
+name = "kuna"
+use = "for the `decompile` tool"
+
+[[program]]
+name = "zword"
+use = "for the `zword` tool"
+
+[[program]]
+name = "obscura"
+use = "for `webfetch` to draw pages that scripts make"

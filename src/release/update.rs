@@ -78,7 +78,7 @@ struct State {
     #[serde(default)]
     pub updated: Option<Change>,
     #[serde(default)]
-    /// Read by people, not code: the only trace of a failed background look.
+    /// The only trace of a failed background look, for `/doctor`.
     pub last_error: Option<String>,
 }
 
@@ -92,6 +92,11 @@ fn load(paths: &Paths) -> State {
 fn save(paths: &Paths, state: &State) {
     // Losing the state costs one early check or one missed notice, nothing more.
     let _ = io::fs::write_json(&paths.update_state(), state, Access::Shared);
+}
+
+/// Why the last look for an update failed, if it did.
+pub fn last_error(paths: &Paths) -> Option<String> {
+    load(paths).last_error
 }
 
 /// The update an earlier run installed, once: reading it clears it.
