@@ -317,6 +317,7 @@ mod tests {
     use axum::routing::post;
 
     use super::*;
+    use crate::testing::mobiquo::{self as reply, array, b64, boolean, fields, string, words};
 
     /// A fake mobiquo endpoint: it records the last call's method, cookie and body, and answers from
     /// the method name. One Set-Cookie on login lets the cookie-replay path be checked.
@@ -324,11 +325,6 @@ mod tests {
     struct Seen {
         cookie: String,
         body: String,
-    }
-
-    fn b64(text: &str) -> String {
-        use base64::Engine;
-        base64::engine::general_purpose::STANDARD.encode(text)
     }
 
     async fn fake() -> (Forum, Arc<Mutex<Seen>>) {
@@ -355,74 +351,46 @@ mod tests {
                 .nth(1)
                 .and_then(|m| m.split("</methodName>").next())
                 .unwrap_or("");
-            let xml: String = match method {
-                "get_forum" => format!(
-                    "<methodResponse><params><param><value><array><data>\
-                     <value><struct>\
-                       <member><name>forum_id</name><value><string>1</string></value></member>\
-                       <member><name>forum_name</name><value><base64>{}</base64></value></member>\
-                       <member><name>sub_only</name><value><boolean>1</boolean></value></member>\
-                       <member><name>child</name><value><array><data>\
-                         <value><struct>\
-                           <member><name>forum_id</name><value><string>7</string></value></member>\
-                           <member><name>forum_name</name><value><base64>{}</base64></value></member>\
-                         </struct></value>\
-                       </data></array></value></member>\
-                     </struct></value>\
-                     </data></array></value></param></params></methodResponse>",
-                    b64("Games"),
-                    b64("Counter-Strike"),
-                ),
-                "get_thread" => format!(
-                    "<methodResponse><params><param><value><struct>\
-                       <member><name>topic_title</name><value><base64>{}</base64></value></member>\
-                       <member><name>total_post_num</name><value><int>1</int></value></member>\
-                       <member><name>posts</name><value><array><data>\
-                         <value><struct>\
-                           <member><name>post_id</name><value><string>9</string></value></member>\
-                           <member><name>post_author_name</name><value><base64>{}</base64></value></member>\
-                           <member><name>post_content</name><value><base64>{}</base64></value>\
-                         </struct></value>\
-                       </data></array></value></member>\
-                     </struct></value></param></params></methodResponse>",
-                    b64("Ümlaut topic"),
-                    b64("crow"),
-                    b64("hello & <welcome>"),
-                ),
-                "search" => {
-                    // Guests get the refusal; a session (cookie present) gets a hit.
-                    let logged_in = seen.lock().unwrap().cookie.contains("bbsessionhash");
-                    if logged_in {
-                        format!(
-                            "<methodResponse><params><param><value><struct>\
-                               <member><name>total_topic_num</name><value><int>1</int></value></member>\
-                               <member><name>topics</name><value><array><data>\
-                                 <value><struct>\
-                                   <member><name>topic_id</name><value><string>42</string></value></member>\
-                                   <member><name>topic_title</name><value><base64>{}</base64></value></member>\
-                                 </struct></value>\
-                               </data></array></value></member>\
-                             </struct></value></param></params></methodResponse>",
-                            b64("found it"),
-                        )
-                    } else {
-                        format!(
-                            "<methodResponse><params><param><value><struct>\
-                               <member><name>result</name><value><boolean>0</boolean></value></member>\
-                               <member><name>result_text</name><value><base64>{}</base64></value>\
-                             </struct></value></param></params></methodResponse>",
-                            b64("You are not logged in"),
-                        )
-                    }
+            let xml = match method {
+                "get_forum" => reply::response(&array(&[fields(&[
+                    ("forum_id", string("1")),
+                    ("forum_name", words("Games")),
+                    ("sub_only", boolean(true)),
+                    (
+                        "child",
+                        array(&[fields(&[
+                            ("forum_id", string("7")),
+                            ("forum_name", words("Counter-Strike")),
+                        ])]),
+                    ),
+                ])])),
+                "get_thread" => reply::response(&fields(&[
+                    ("topic_title", words("Ümlaut topic")),
+                    ("total_post_num", "<int>1</int>".into()),
+                    (
+                        "posts",
+                        array(&[fields(&[
+                            ("post_id", string("9")),
+                            ("post_author_name", words("crow")),
+                            ("post_content", words("hello & <welcome>")),
+                        ])]),
+                    ),
+                ])),
+                // Guests get the refusal; a session (cookie present) gets a hit.
+                "search" if !seen.lock().unwrap().cookie.contains("bbsessionhash") => {
+                    reply::refused("You are not logged in")
                 }
-                "login" => format!(
-                    "<methodResponse><params><param><value><struct>\
-                       <member><name>result</name><value><boolean>1</boolean></value></member>\
-                       <member><name>user_id</name><value><string>5</string></value></member>\
-                       <member><name>username</name><value><base64>{}</base64></value>\
-                     </struct></value></param></params></methodResponse>",
-                    b64("crow"),
-                ),
+                "search" => reply::response(&fields(&[
+                    ("total_topic_num", "<int>1</int>".into()),
+                    (
+                        "topics",
+                        array(&[fields(&[
+                            ("topic_id", string("42")),
+                            ("topic_title", words("found it")),
+                        ])]),
+                    ),
+                ])),
+                "login" => reply::logged_in("crow"),
                 _ => unreachable!("fake got {method}"),
             };
             Response::builder()

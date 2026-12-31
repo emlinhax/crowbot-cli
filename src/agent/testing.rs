@@ -46,20 +46,10 @@ pub fn refusal(status: u16, kind: &str) -> String {
 
 /// `reply`, as though the request had sent `input` tokens.
 pub fn reply_sized(text: &str, calls: &[(&str, &str, Value)], finish: &str, input: u64) -> String {
-    let mut frames = Vec::new();
-    if !text.is_empty() {
-        frames.push(json!({"choices": [{"index": 0, "delta": {"content": text}}]}));
-    }
-    for (i, (id, name, args)) in calls.iter().enumerate() {
-        frames.push(json!({"choices": [{"index": 0, "delta": {"tool_calls": [
-            {"index": i, "id": id, "type": "function",
-             "function": {"name": name, "arguments": args.to_string()}}]}}]}));
-    }
-    frames.push(json!({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]}));
-    frames.push(json!({"choices": [], "usage": {"prompt_tokens": input, "completion_tokens": 2}}));
-    let mut body: String = frames.iter().map(|f| format!("data: {f}\n\n")).collect();
-    body.push_str("data: [DONE]\n\n");
-    body
+    let calls = calls
+        .iter()
+        .map(|(id, name, args)| (id.to_string(), name.to_string(), args.to_string()));
+    crate::testing::sse::stream(text, calls, finish, (input, 2))
 }
 
 pub fn text(t: &str) -> String {

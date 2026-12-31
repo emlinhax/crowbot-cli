@@ -10,6 +10,8 @@ use axum::routing::{get, post};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 
+use crate::common::{mobiquo, sse};
+
 const MODELS: &str = include_str!("../fixtures/api/models.json");
 const USAGE: &str = include_str!("../fixtures/api/usage.json");
 
@@ -142,35 +144,19 @@ impl Reply {
     }
 }
 
-/// The stream every templated reply makes: its frames, the finish, the usage and the end,
-/// with `fill` applied to what the model says.
-/// CEILING: twin of agent/run.rs's test turns, and the forum replies below of
-/// forums/mobiquo.rs's fake; crowbot is bin-only, so see src/testing.rs for the upgrade.
+/// The stream a templated reply makes, with `fill` applied to what the model says; `None` for a
+/// reply that is not templated.
 fn stream(reply: &Reply, fill: impl Fn(&str) -> String) -> Option<String> {
-    let (mut frames, finish) = match reply {
-        Reply::Text(text) => (
-            vec![json!({"choices": [{"index": 0, "delta": {"content": fill(text)}}]})],
-            "stop",
-        ),
-        Reply::Calls(calls) => (
-            calls
-                .iter()
-                .enumerate()
-                .map(|(i, call)| {
-                    let call = json!({"index": i, "id": format!("c{}", i + 1), "type": "function",
-                        "function": {"name": call.name, "arguments": fill(&call.arguments)}});
-                    json!({"choices": [{"index": 0, "delta": {"tool_calls": [call]}}]})
-                })
-                .collect(),
-            "tool_calls",
-        ),
+    let (text, calls, finish) = match reply {
+        Reply::Text(text) => (fill(text), [].as_slice(), "stop"),
+        Reply::Calls(calls) => (String::new(), calls.as_slice(), "tool_calls"),
         _ => return None,
     };
-    frames.push(json!({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]}));
-    frames.push(json!({"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 10}}));
-    let mut out: String = frames.iter().map(|f| format!("data: {f}\n\n")).collect();
-    out.push_str("data: [DONE]\n\n");
-    Some(out)
+    let calls = calls.iter().enumerate().map(|(i, call)| {
+        let id = format!("c{}", i + 1);
+        (id, call.name.clone(), fill(&call.arguments))
+    });
+    Some(sse::stream(&text, calls, finish, (100, 10)))
 }
 
 impl Fake {
@@ -332,26 +318,11 @@ async fn web_ok() -> impl IntoResponse {
 /// A forum's Tapatalk plugin, as far as logging in: `FORUM_PASSWORD` gets a session cookie, any
 /// other password the refusal a real plugin sends.
 async fn mobiquo(body: String) -> Response {
-    use base64::Engine;
-    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
-    let member = |name: &str, value: &str| {
-        format!("<member><name>{name}</name><value>{value}</value></member>")
+    let ok = body.contains(&mobiquo::b64(FORUM_PASSWORD));
+    let xml = match ok {
+        true => mobiquo::logged_in("crow"),
+        false => mobiquo::refused("Wrong password"),
     };
-    let ok = body.contains(&b64(FORUM_PASSWORD));
-    let members = if ok {
-        member("result", "<boolean>1</boolean>")
-            + &member("username", &format!("<base64>{}</base64>", b64("crow")))
-    } else {
-        member("result", "<boolean>0</boolean>")
-            + &member(
-                "result_text",
-                &format!("<base64>{}</base64>", b64("Wrong password")),
-            )
-    };
-    let xml = format!(
-        "<?xml version=\"1.0\"?><methodResponse><params><param><value><struct>{members}\
-         </struct></value></param></params></methodResponse>"
-    );
     let mut resp = ([(header::CONTENT_TYPE, "text/xml")], xml).into_response();
     if ok {
         resp.headers_mut()

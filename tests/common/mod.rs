@@ -3,6 +3,9 @@
 // Compiled into each test crate, which uses only its share.
 #![allow(dead_code)]
 
+pub mod mobiquo;
+pub mod sse;
+
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::Duration;
