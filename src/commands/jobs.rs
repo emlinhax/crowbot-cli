@@ -63,7 +63,7 @@ impl Command for Jobs {
 fn line(job: &Job) -> String {
     let (id, state) = (job.id.to_string(), job.standing());
     let (text, agent) = match &job.kind {
-        Kind::Subagent { agent } => (&TEXT.subagent, agent.as_str()),
+        Kind::Subagent { agent, .. } => (&TEXT.subagent, agent.as_str()),
         Kind::Command(_) => (&TEXT.command, ""),
     };
     let vars = [

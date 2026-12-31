@@ -81,11 +81,18 @@ impl Feed {
         if task.name != "task" || depth > MAX_DEPTH {
             return;
         }
-        let Some(path) = task.details.as_ref().and_then(|d| d["session"].as_str()) else {
+        let Some((details, path)) = (task.details.as_ref())
+            .and_then(|details| Some((details, details["session"].as_str()?)))
+        else {
             return;
         };
+        // A subagent gone on with has one file for several calls; each shows its own part. Older
+        // sessions name none, and there it is all of the file.
+        let end = |i: usize| details["messages"][i].as_u64().map(|n| n as usize);
+        let from = end(0).unwrap_or(0);
+        let count = end(1).map_or(usize::MAX, |to| to.saturating_sub(from));
         let mut arguments: Vec<(String, String)> = Vec::new();
-        for message in load_child(path) {
+        for message in load_child(path).into_iter().skip(from).take(count) {
             match message {
                 Message::Assistant(reply) => {
                     for part in &reply.parts {
@@ -235,23 +242,30 @@ mod tests {
                 usage: None,
             }),
         ];
-        let mut feed = Feed::new();
-        feed.replay(&parent, &|path| {
-            if path == "child.jsonl" {
-                child.clone()
-            } else {
-                Vec::new()
-            }
-        });
-        // The task at the top level, then its subagent's read indented a level under it.
-        let tools: Vec<(String, usize)> = feed
-            .entries
-            .iter()
-            .filter_map(|e| match &e.block {
+        let shown = |parent: &[Message]| -> Vec<(String, usize)> {
+            let mut feed = Feed::new();
+            feed.replay(parent, &|path| {
+                if path == "child.jsonl" {
+                    child.clone()
+                } else {
+                    Vec::new()
+                }
+            });
+            let tool = |e: &super::Entry| match &e.block {
                 Block::Tool { result, depth, .. } => Some((result.name.clone(), *depth)),
                 _ => None,
-            })
-            .collect();
-        assert_eq!(tools, [("task".into(), 0), ("read".into(), 1)]);
+            };
+            feed.entries.iter().filter_map(tool).collect()
+        };
+        // The task at the top level, then its subagent's read indented a level under it.
+        assert_eq!(shown(&parent), [("task".into(), 0), ("read".into(), 1)]);
+
+        // Of a subagent gone on with, a call shows only the messages it added.
+        let mut parent = parent;
+        let Message::Tool(task) = &mut parent[1] else {
+            unreachable!()
+        };
+        task.details.as_mut().unwrap()["messages"] = serde_json::json!([2, 4]);
+        assert_eq!(shown(&parent), [("task".into(), 0)]);
     }
 }

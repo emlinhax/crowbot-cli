@@ -44,7 +44,11 @@ pub struct Job {
 }
 
 pub enum Kind {
-    Subagent { agent: String },
+    Subagent {
+        agent: String,
+        /// Its conversation, by name; two runs never write one file.
+        session: String,
+    },
     Command(Command),
 }
 
@@ -147,11 +151,27 @@ pub enum NotStarted {
 }
 
 impl Jobs {
-    /// Lists a subagent for as long as what this returns is kept; `stop` is what ends it.
-    pub fn subagent(&self, agent: &str, label: &str, stop: CancellationToken) -> Listed<'_> {
-        let agent = agent.to_owned();
-        let job = lock(&self.list).add(Kind::Subagent { agent }, label, stop);
-        Listed { jobs: self, job }
+    /// Lists a subagent at work in `session` for as long as what this returns is kept; `stop` is
+    /// what ends it. `None` when one is at work there already.
+    pub fn subagent(
+        &self,
+        agent: &str,
+        session: &str,
+        label: &str,
+        stop: CancellationToken,
+    ) -> Option<Listed<'_>> {
+        let mut list = lock(&self.list);
+        let there =
+            |job: &Arc<Job>| matches!(&job.kind, Kind::Subagent { session: s, .. } if s == session);
+        if list.jobs.iter().any(there) {
+            return None;
+        }
+        let kind = Kind::Subagent {
+            agent: agent.to_owned(),
+            session: session.to_owned(),
+        };
+        let job = list.add(kind, label, stop);
+        Some(Listed { jobs: self, job })
     }
 
     /// Runs the command `start` starts beside the conversation, what it prints going to `printed`.
@@ -240,14 +260,16 @@ mod tests {
     fn a_subagent_is_listed_while_it_runs_and_its_number_is_never_given_again() {
         let jobs = Jobs::default();
         let stop = CancellationToken::new();
-        let first = jobs.subagent("explore", "look", stop.clone());
-        let second = jobs.subagent("explore", "look again", CancellationToken::new());
+        let start = |session: &str, stop| jobs.subagent("explore", session, "look", stop);
+        let first = start("a", stop.clone()).unwrap();
+        let second = start("b", CancellationToken::new()).unwrap();
+        assert!(start("b", CancellationToken::new()).is_none());
         jobs.get(1).unwrap().stop();
         assert!(stop.is_cancelled());
         drop(first);
         assert!(jobs.get(1).is_none());
         drop(second);
-        let _third = jobs.subagent("explore", "once more", CancellationToken::new());
+        let _third = start("b", CancellationToken::new()).unwrap();
         let ids: Vec<u64> = jobs.all().iter().map(|job| job.id).collect();
         assert_eq!(ids, [3]);
     }

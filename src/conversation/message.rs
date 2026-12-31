@@ -116,6 +116,21 @@ impl std::ops::AddAssign for Usage {
     }
 }
 
+impl std::ops::Sub for Usage {
+    type Output = Self;
+
+    /// What was used since `earlier`, a total of the same conversation.
+    fn sub(self, earlier: Self) -> Self {
+        Self {
+            input: self.input - earlier.input,
+            cached: self.cached - earlier.cached,
+            output: self.output - earlier.output,
+            reasoning: self.reasoning - earlier.reasoning,
+            cost_micros: self.cost_micros - earlier.cost_micros,
+        }
+    }
+}
+
 impl Message {
     #[cfg(test)]
     pub fn user_text(text: impl Into<String>) -> Self {

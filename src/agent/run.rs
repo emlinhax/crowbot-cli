@@ -330,7 +330,9 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::agent::testing::{Harness, last_message, refusal, reply, reply_sized, shared, text};
+    use crate::agent::testing::{
+        Harness, last_message, refusal, reply, reply_sized, results, shared, text,
+    };
     use std::sync::Mutex;
 
     use crate::conversation::message::Assistant;
@@ -1115,14 +1117,7 @@ mod tests {
         ];
         let h = Harness::new(vec![reply("", &calls, "tool_calls"), text("ok")]).await;
         let (_, transcript, events) = h.run(&shared("auto"), |_, _| {}).await;
-        let results: Vec<_> = transcript
-            .messages
-            .iter()
-            .filter_map(|m| match m {
-                Message::Tool(result) => Some(result),
-                _ => None,
-            })
-            .collect();
+        let results = results(&transcript);
         let ids: Vec<&str> = results.iter().map(|r| r.call_id.as_str()).collect();
         assert_eq!(ids, ["c1", "c2", "c3"]);
         assert!(results.iter().all(|r| !r.is_error), "{results:?}");

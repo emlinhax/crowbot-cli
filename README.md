@@ -119,8 +119,9 @@ plain No to one of its calls stops the whole run. It runs on the session's model
 session's preset picks for its kind (Presets, below). Its reply is the tool's result (its card shows
 its latest call while it works), its cost is the session's, and its edits are the prompt's for
 `/undo`. Its conversation is saved beside the session's, in a folder named for it, so `/resume`
-lists sessions only. `--json` wraps a subagent's events in `{"type":"child","call_id":…}`; add up
-cost from `message_end` events at any depth, or from the task's `tool_end` usage, not both.
+lists sessions only; the model can go on with one that has answered, by the `task_id` its reply ends
+with. `--json` wraps a subagent's events in `{"type":"child","call_id":…}`; add up cost from
+`message_end` events at any depth, or from the task's `tool_end` usage, not both.
 
 A command that has to keep running (a dev server, a watcher) goes in the background with bash's
 `background`: it asks as the same command does, its card says that it runs on, and the model reads

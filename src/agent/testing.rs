@@ -14,7 +14,7 @@ use crate::agent::{RunCtx, run};
 use crate::api::Api;
 use crate::api::models::Model;
 use crate::app::App;
-use crate::conversation::message::Part;
+use crate::conversation::message::{Message, Part, ToolResult};
 use crate::io::http::Http;
 use crate::live::event::{AgentEvent, Ended};
 use crate::live::state::Shared;
@@ -141,6 +141,11 @@ impl Harness {
         Some(self)
     }
 
+    /// More replies, for a script that depends on how the first ones went.
+    pub fn then(&self, replies: impl IntoIterator<Item = String>) {
+        self.script.lock().unwrap().0.extend(replies);
+    }
+
     pub fn write(&self, path: &str, text: &str) {
         crate::io::fs::write_atomic(
             &self.app.paths.project.join(path),
@@ -216,4 +221,14 @@ pub fn last_message(request: &Value) -> Value {
         .last()
         .unwrap()
         .clone()
+}
+
+/// The conversation's tool results, in order.
+pub fn results(transcript: &Transcript) -> Vec<&ToolResult> {
+    let each = transcript.messages.iter();
+    each.filter_map(|m| match m {
+        Message::Tool(result) => Some(result),
+        _ => None,
+    })
+    .collect()
 }
