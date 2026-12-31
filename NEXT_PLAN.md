@@ -1222,6 +1222,6 @@ session file written before this one loads as it did.
 - [x] 27.3 on the command line a name that only a session has, with words after it, is a prompt
 - [x] 27.4 commands: `/doctor`, `/stats`, `/diff`, `/permissions <permission> <target>` and
       `crowbot trust status|allow|revoke`
-- [ ] 27.5 `[budget]`: a cap for a prompt and one for a session, asked about when reached; a run
+- [x] 27.5 `[budget]`: a cap for a prompt and one for a session, asked about when reached; a run
       that cannot ask ends with the outcome `budget`
 - [ ] 27.6 README, one e2e run, and what M27 learned

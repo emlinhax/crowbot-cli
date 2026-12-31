@@ -194,7 +194,6 @@ struct Tui<'a> {
     braille: bool,
     last_ctrl_c: Option<Instant>,
     toast: Option<Toast>,
-    cost_micros: u64,
     /// The current conversation's session file, and those of conversations `/new` put away.
     session_file: String,
     earlier: Vec<String>,
@@ -248,7 +247,6 @@ impl<'a> Tui<'a> {
             braille: term::braille(),
             last_ctrl_c: None,
             toast: None,
-            cost_micros: 0,
             session_file,
             earlier: Vec::new(),
             context_tokens: None,
@@ -303,7 +301,7 @@ impl<'a> Tui<'a> {
             effort: self.shown_effort().map(str::to_owned),
             mode: self.shared.mode(),
             context_pct: self.context_pct(),
-            cost_micros: self.cost_micros,
+            cost_micros: self.shared.budget.spent(),
             file: self.session_file.clone(),
             snapshots_off: self.shadow.off(),
             mcp: self.mcp.report(),
@@ -442,7 +440,7 @@ impl<'a> Tui<'a> {
         if let Some(undo) = undo {
             transcript = Some(undo.await.transcript);
         }
-        (self.cost_micros, transcript)
+        (self.shared.budget.spent(), transcript)
     }
 
     /// Why what was asked for has to wait: a turn or an undo has the transcript.
@@ -488,7 +486,6 @@ impl<'a> Tui<'a> {
         match &event {
             AgentEvent::MessageEnd { message } => {
                 if let Some(usage) = message.usage {
-                    self.cost_micros += usage.cost_micros;
                     self.context_tokens = Some(usage.input);
                 }
                 self.served = (self.catalog.get(&message.model).cloned())
@@ -499,15 +496,8 @@ impl<'a> Tui<'a> {
                 self.account_reply_ended();
             }
             AgentEvent::RunEnd(_) => self.account_run_ended(),
-            AgentEvent::CompactionEnd { usage, error, .. } => {
-                if let Some(usage) = usage {
-                    self.cost_micros += usage.cost_micros;
-                }
-                // The next request's size is unknown until it is sent.
-                if error.is_none() {
-                    self.context_tokens = None;
-                }
-            }
+            // The next request's size is unknown until it is sent.
+            AgentEvent::CompactionEnd { error: None, .. } => self.context_tokens = None,
             AgentEvent::SnapshotOff { why } => {
                 let text = template::fill(&ui::get().undo.off, &[("why", why)]);
                 self.feed.notice(&text, "warn");
@@ -517,9 +507,12 @@ impl<'a> Tui<'a> {
                     self.queue.remove(i);
                 }
             }
-            // A subagent asks through this session's prompts, what it spends is this session's,
-            // and so are the servers it calls; the window it fills is its own.
-            AgentEvent::Prompt { .. } | AgentEvent::Child { .. } | AgentEvent::Mcp { .. } => {
+            // A subagent asks through this session's prompts, and the servers it calls and the
+            // budget it spends are this session's; the window it fills is its own.
+            AgentEvent::Prompt { .. }
+            | AgentEvent::Child { .. }
+            | AgentEvent::Mcp { .. }
+            | AgentEvent::Budget { .. } => {
                 match event.innermost() {
                     AgentEvent::Prompt { id, prompt, .. } => {
                         // The whole plan goes in the transcript, which scrolls; a card would cut it.
@@ -530,13 +523,9 @@ impl<'a> Tui<'a> {
                         let card = card::from_prompt(prompt, self.draw_width());
                         self.cards.push_back((*id, card));
                     }
-                    AgentEvent::MessageEnd { message } => {
-                        self.cost_micros += message.usage.map_or(0, |u| u.cost_micros);
+                    AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note } => {
+                        self.feed.notice(note, "warn");
                     }
-                    AgentEvent::CompactionEnd {
-                        usage: Some(usage), ..
-                    } => self.cost_micros += usage.cost_micros,
-                    AgentEvent::Mcp { note, .. } => self.feed.notice(note, "warn"),
                     _ => {}
                 }
             }

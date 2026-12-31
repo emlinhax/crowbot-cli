@@ -61,7 +61,7 @@ impl<'a> Tui<'a> {
                 model: &model,
                 effort: self.shown_effort(),
                 context_pct: self.context_pct(),
-                cost_micros: self.cost_micros,
+                cost_micros: self.shared.budget.spent(),
                 account: self.account.me.as_ref(),
             },
             width,

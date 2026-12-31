@@ -46,6 +46,7 @@ struct Text {
     turn_limit: String,
     failed: String,
     stopped: String,
+    budget: String,
     rejected: String,
     no_run: String,
     id: String,
@@ -158,6 +159,8 @@ fn said(done: &Done) -> Output {
         }
         // A plain No to the subagent is a No to the run that started it.
         Outcome::Rejected => Output::error(TEXT.rejected.clone()).stopping(),
+        // The run that started it stops at the same cap, before its next request.
+        Outcome::Budget => Output::error(TEXT.budget.clone()),
         Outcome::Aborted => Output::cancelled(),
     }
 }

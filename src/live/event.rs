@@ -22,6 +22,8 @@ pub enum Outcome {
     Rejected,
     /// A subagent hit its turn limit in data/limits.toml.
     TurnLimit,
+    /// A cap in `[budget]` was reached, and nobody said to go on.
+    Budget,
 }
 
 /// How a run ended, and after how many model turns.
@@ -79,6 +81,10 @@ pub enum AgentEvent {
     /// its is left out): the server, and the whole sentence.
     Mcp {
         server: String,
+        note: String,
+    },
+    /// A cap in `[budget]` is near, or stopped the run: the whole sentence.
+    Budget {
         note: String,
     },
     /// Snapshots for /undo stopped working; the session goes on without them.

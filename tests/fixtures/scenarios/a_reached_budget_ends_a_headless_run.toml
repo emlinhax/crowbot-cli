@@ -1,0 +1,16 @@
+description = "A headless run stops at its cap with the call's result kept, the reason said and the outcome `budget`"
+args = ["--mode", "auto", "-p", "--json", "look around"]
+
+[home_files]
+"config.toml" = "[budget]\ntask_usd = 0.000001\n"
+
+[[reply]]
+calls = [{ name = "glob", arguments = '{"pattern": "*"}' }]
+
+[expect]
+exit = 1
+stdout_contains = [
+  '"outcome":"budget","turns":1',
+  "This prompt has cost $0.000004, and its cap is $0.000001, so crowbot stopped here.",
+]
+hits = { "/v1/chat/completions" = 1 }

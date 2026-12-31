@@ -9,14 +9,14 @@ use crate::agent::context;
 use crate::agent::model_text;
 use crate::agent::orient;
 use crate::agent::overflow;
+use crate::agent::request;
 use crate::agent::verify;
 use crate::agent::written;
 use crate::agent::{Run, RunCtx};
-use crate::api::chat::{self, Turn};
+use crate::api::chat::Turn;
 use crate::api::models::Model;
 use crate::config::limits;
 use crate::conversation::message::{Finish, Message, Part, ToolCall};
-use crate::io;
 use crate::live::event::{AgentEvent, Ended, Outcome};
 use crate::live::state::{Reminder, Shared};
 use crate::session::entry::{Snap, State};
@@ -94,7 +94,6 @@ pub(crate) async fn run_under(
             if max_turns.is_some_and(|max| turns >= max) {
                 break 'run Outcome::TurnLimit;
             }
-            turns += 1;
 
             // A preset may pick another model for this request; its window decides a summary.
             let now = cx.picked(transcript, shared);
@@ -119,13 +118,17 @@ pub(crate) async fn run_under(
                 tools: &listed,
                 words_only: false,
             };
-            let asked = io::clock::instant();
-            let reply = chat::stream(&cx.app.api, &turn, cancel, &mut |event| {
+            let sent = request::send(cx, shared, &turn, cancel, &mut |event| {
                 (cx.emit)(AgentEvent::from(event));
             })
             .await;
+            let (reply, took) = match sent {
+                Ok(sent) => sent,
+                Err(outcome) => break 'run outcome,
+            };
+            turns += 1;
             let message = Message::Assistant(reply.clone());
-            reported(cx, transcript.push_timed(message, asked.elapsed()));
+            reported(cx, transcript.push_timed(message, took));
             let finish = reply.finish;
             let calls: Vec<ToolCall> = reply.tool_calls().cloned().collect();
             let written = calls.is_empty() && written::wrote_calls(&Part::text_of(&reply.parts));

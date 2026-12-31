@@ -8,6 +8,7 @@ use anyhow::anyhow;
 
 use crate::app::App;
 use crate::config::settings::{Overrides, Settings};
+use crate::live::budget::Meter;
 use crate::live::state::Shared;
 use crate::mcp::Servers;
 use crate::mode::{self, Mode};
@@ -83,7 +84,7 @@ impl Setup {
             choice: going.choice,
             effort: going.effort,
             tools: Toolbox::joined(own, mcp.clone()),
-            shared: Shared::new(going.mode),
+            shared: Shared::new(going.mode, Meter::new(&app.settings.budget)),
             transcript,
             resumed,
             gone: going.gone,

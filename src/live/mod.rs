@@ -3,6 +3,7 @@
 //! model has read.
 //! The stored conversation is session/'s.
 
+pub mod budget;
 pub mod event;
 pub mod files;
 pub mod jobs;

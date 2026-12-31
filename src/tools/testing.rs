@@ -20,7 +20,10 @@ impl Project {
         Self {
             _dir: dir,
             app,
-            shared: Shared::new(crate::mode::get("manual").unwrap()),
+            shared: Shared::new(
+                crate::mode::get("manual").unwrap(),
+                crate::live::budget::Meter::default(),
+            ),
         }
     }
 

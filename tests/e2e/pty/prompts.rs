@@ -259,3 +259,30 @@ async fn a_plan_edited_in_the_users_editor_is_what_the_model_implements() {
     assert!(approved.contains("2. and test it"), "{approved}");
     assert!(approved.contains("MANUAL"), "{approved}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn at_a_budgets_cap_the_session_asks_and_goes_on_or_stops() {
+    let fake = Fake::start().await;
+    fake.script([
+        Reply::call("glob", r#"{"pattern": "*"}"#),
+        Reply::text("Looked around."),
+        Reply::call("glob", r#"{"pattern": "*"}"#),
+    ]);
+    let sandbox = Sandbox::default();
+    sandbox.write_home(
+        "config.toml",
+        "mode = \"auto\"\n[budget]\ntask_usd = 0.000001\n",
+    );
+    in_session(&fake, sandbox, Some(ENV_KEY), |s| {
+        s.submit("look around");
+        s.wait_for("This prompt has cost $0.000004, and its cap is $0.000001. Go on?");
+        s.send("1");
+        s.wait_done("Looked around.");
+        s.submit("again");
+        s.wait_for("Stop here");
+        s.send("2");
+        s.wait_for("so crowbot stopped here.");
+    })
+    .await;
+    assert_eq!(fake.chats().len(), 3);
+}

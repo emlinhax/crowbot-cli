@@ -16,6 +16,7 @@ use crate::api::models::Model;
 use crate::app::App;
 use crate::conversation::message::{Message, Part, ToolResult};
 use crate::io::http::Http;
+use crate::live::budget::Meter;
 use crate::live::event::{AgentEvent, Ended};
 use crate::live::state::Shared;
 use crate::mode;
@@ -211,7 +212,7 @@ impl Harness {
 }
 
 pub fn shared(mode: &str) -> Shared {
-    Shared::new(mode::get(mode).unwrap())
+    Shared::new(mode::get(mode).unwrap(), Meter::default())
 }
 
 pub fn last_message(request: &Value) -> Value {

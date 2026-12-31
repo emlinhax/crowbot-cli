@@ -2,18 +2,19 @@
 //! recent tail (`compaction.keep_tokens`, `keep_pct`) becomes a summary the model writes itself
 //! (data/prompts/compact.md), sent ahead of the tail from then on.
 
-use crate::agent::{RunCtx, context, model_text};
-use crate::api::chat::{self, Turn};
-use crate::config::limits;
+use std::time::Duration;
+
 use tokio_util::sync::CancellationToken;
 
+use crate::agent::{RunCtx, context, model_text, request};
+use crate::api::chat::Turn;
 use crate::api::error::headline;
 use crate::api::models::Model;
 use crate::api::wire::{Replay, WireMessage};
+use crate::config::limits;
 use crate::conversation::error::ErrorInfo;
 use crate::conversation::message::{Message, Part, Usage};
 use crate::data;
-use crate::io;
 use crate::live::event::{AgentEvent, Ended, Outcome};
 use crate::live::state::Shared;
 use crate::session::entry::Summary;
@@ -77,24 +78,24 @@ pub async fn compact(
         });
         return Ok(false);
     };
-    let asked = io::clock::instant();
     let done = summarise(
         cx,
         transcript,
+        shared,
         cancel,
         &transcript.messages[from..cut],
         focus,
     )
     .await;
     let (usage, error) = match done {
-        Ok((text, usage)) => {
+        Ok((text, usage, took)) => {
             let summary = Summary {
                 summary: with_todos(text, &transcript.messages, cut),
                 auto: why.auto,
                 overflow: why.overflow,
                 model: cx.model.id.clone(),
                 usage,
-                took_ms: Some(asked.elapsed().as_millis() as u64),
+                took_ms: Some(took.as_millis() as u64),
             };
             if let Err(unsaved) = transcript.compact(cut, summary) {
                 (cx.emit)(AgentEvent::Unsaved {
@@ -122,10 +123,11 @@ pub async fn compact(
 async fn summarise(
     cx: &RunCtx<'_>,
     transcript: &Transcript,
+    shared: &Shared,
     cancel: &CancellationToken,
     older: &[Message],
     focus: Option<&str>,
-) -> Result<(String, Option<Usage>), String> {
+) -> Result<(String, Option<Usage>, Duration), String> {
     let (previous, _) = transcript.context();
     let mut messages = context::build(previous, older);
     let focus = focus.map_or_else(String::new, |f| {
@@ -147,7 +149,11 @@ async fn summarise(
         tools: &tools,
         words_only: true,
     };
-    let reply = chat::stream(&cx.app.api, &turn, cancel, &mut |_| {}).await;
+    let sent = request::send(cx, shared, &turn, cancel, &mut |_| {}).await;
+    let (reply, took) = sent.map_err(|_| {
+        let unsent = ErrorInfo::local("summary_unsent", "the request was not sent");
+        headline(&unsent)
+    })?;
     if let Some(error) = &reply.error {
         return Err(headline(error));
     }
@@ -156,7 +162,7 @@ async fn summarise(
         let empty = ErrorInfo::local("summary_empty", "the reply held no text");
         return Err(headline(&empty));
     }
-    Ok((text, reply.usage))
+    Ok((text, reply.usage, took))
 }
 
 /// `summary` with the open todos after it, when the messages kept from `kept` on do not hold the

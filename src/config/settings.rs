@@ -35,6 +35,8 @@ pub struct Settings {
     /// (see trust.toml), so only the user's own or a trusted folder's config sets what auto-runs.
     #[serde(default)]
     pub verify: Option<String>,
+    /// What a prompt and a session may cost before crowbot asks.
+    pub budget: crate::live::budget::Budget,
     /// MCP servers to start with the session, by name.
     #[serde(default, deserialize_with = "crate::mcp::config::servers")]
     pub mcp: std::collections::BTreeMap<String, crate::mcp::config::Server>,

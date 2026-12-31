@@ -9,6 +9,7 @@ pub mod kinds;
 pub mod model_text;
 pub mod orient;
 pub mod overflow;
+pub mod request;
 pub mod run;
 pub mod setup;
 pub mod system_prompt;

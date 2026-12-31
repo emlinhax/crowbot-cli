@@ -1,0 +1,12 @@
+# What crowbot says of the caps in `[budget]`; {placeholders} are filled in, and {what} is one of
+# the names below.
+header = "Budget"
+question = "{what} has cost {spent}, and its cap is {allowed}. Go on?"
+more = "Go on, for up to {limit} more"
+stop = "Stop here"
+near = "{what} has cost {spent}; its cap is {allowed}."
+stopped = "{what} has cost {spent}, and its cap is {allowed}, so crowbot stopped here."
+
+[what]
+task = "This prompt"
+session = "This session"

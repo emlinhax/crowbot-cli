@@ -313,7 +313,7 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 | `src/io/` | The only code that touches the network, files, processes, terminal or clock; `clippy.toml` bans the raw calls elsewhere. crowbot's API goes through reqwest, the rest of the web (webfetch, forums) through cffetch. |
 | `src/api/` | crowbot's endpoints, errors, streaming chat, retries, pairing and signup. |
 | `src/agent/` | The run loop, tool batches, what the model is sent, subagents (`child.rs`, kinds in `kinds.rs`), and the session setup both frontends share. |
-| `src/live/` | What a run shares with its tools and frontend while it is going: events, prompts, state, files read, and what works beside it (`jobs.rs`). |
+| `src/live/` | What a run shares with its tools and frontend while it is going: events, prompts, state, files read, what works beside it (`jobs.rs`), and what it cost and may (`budget.rs`). |
 | `src/conversation/` | Messages, parts and errors as a conversation holds them. |
 | `src/tools/` | One file or folder per tool behind the `Tool` trait, registered in `tools/mod.rs`. |
 | `src/permission/` | Rules (last match wins), the gate that layers them with the mode, the bash command split. |
@@ -350,6 +350,12 @@ headless run ignores those settings, with a note on stderr). Permanent allowance
 A `verify` command (e.g. `verify = "make test"`) runs when a run that changed files would end, with
 or without git; a failure is handed back for the model to fix, capped so it cannot loop. It is off
 unless set, and only your own or a trusted folder's config may set what crowbot auto-runs.
+
+`[budget]` caps what is spent, and is off unless set: `task_usd = 1.0` for one prompt with the
+subagents and summaries it starts, `session_usd = 5.0` from when crowbot starts until it quits (the
+cost in the bottom bar). At a cap crowbot asks, in every mode, whether to go on for the same amount
+again; a headless run ends instead, with the outcome `budget`. It says so once at `warn_pct` (80) of
+a cap. A reply's cost is known when it has arrived, so replies under way go past the cap.
 
 ## Checks
 
