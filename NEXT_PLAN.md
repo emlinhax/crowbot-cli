@@ -1145,3 +1145,21 @@ the prompt holds.
   once, by the first turn that knows the servers, since a second version costs the vendor's cache.
 - Open: a server at a URL can only say its tools changed on an answer, as there is no GET stream
   (`CEILING:` in `mcp/http.rs`). A stop is noticed by the next call, not when it happens.
+
+## M25 — The agent loop: edits in order, checks without git, work in the background (planned 2026-12-31)
+A reply that writes a file and edits it in the same breath fails, since both are cleared before
+either runs. The configured check only runs where git keeps snapshots. A summary forgets the open
+todos. A dev server dies with the command that started it, and a subagent that answered cannot be
+asked again. The ideas are from tlw2's PR #5, the code is ours. What the user approved stays what
+runs: working in the background asks as the same command does, and a job never outlives the session.
+- [ ] 25.1 the calls after an edit in the same reply wait for it; shell and `task` calls still run
+      together
+- [ ] 25.2 the configured check runs after any change, with or without git; commands that only
+      inspect are none
+- [ ] 25.3 a summary carries the open todos; the kept tail is a share of a small window; sizes count
+      only what is sent; the model is told not to call tools while it summarises
+- [ ] 25.4 one live list of what runs beside the conversation, subagents first: `/jobs`, `/jobs stop`
+- [ ] 25.5 `background: true` on bash, and `bash_job` to read or stop what it started; jobs end on
+      `/new` and with the session
+- [ ] 25.6 `task_id` on `task` goes on with a subagent that has answered
+- [ ] 25.7 README, one e2e run, a session by hand with a background job, and what M25 learned
