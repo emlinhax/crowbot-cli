@@ -7,6 +7,7 @@ mod edit;
 mod finish;
 pub mod forum;
 mod fs;
+mod github_search;
 mod glob;
 mod grep;
 mod many;
@@ -343,6 +344,7 @@ impl Registry {
             Arc::new(grep::Grep),
             Arc::new(decompile::Decompile),
             Arc::new(webfetch::WebFetch),
+            Arc::new(github_search::GithubSearch),
             Arc::new(forum::Sections),
             Arc::new(forum::Topics),
             Arc::new(forum::ThreadTool),

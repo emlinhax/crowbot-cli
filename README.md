@@ -123,6 +123,11 @@ lists sessions only; the model can go on with one that has answered, by the `tas
 with. `--json` wraps a subagent's events in `{"type":"child","call_id":…}`; add up cost from
 `message_end` events at any depth, or from the task's `tool_end` usage, not both.
 
+`github_search` finds repositories, code, issues, commits and users on GitHub. It asks as
+`permission = "github"`, by the kind of thing searched for, and PLAN allows it. With `GITHUB_TOKEN`
+or `GH_TOKEN` set, the search is sent with that token (the prompt says so) and sees what it may see;
+without one GitHub allows few searches, and none of code.
+
 A command that has to keep running (a dev server, a watcher) goes in the background with bash's
 `background`: it asks as the same command does, its card says that it runs on, and the model reads
 or stops it with `bash_job`. `/jobs` lists the background commands and the subagents at work. All of

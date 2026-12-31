@@ -232,7 +232,10 @@ mod tests {
         assert_eq!(ended.outcome, Outcome::Done);
         let requests = h.requests();
         let child = &requests[1];
-        assert_eq!(tool_names(child), ["read", "glob", "grep", "webfetch"]);
+        assert_eq!(
+            tool_names(child),
+            ["read", "glob", "grep", "webfetch", "github_search"]
+        );
         let messages = child["messages"].as_array().unwrap();
         assert!(
             messages[0]["content"]

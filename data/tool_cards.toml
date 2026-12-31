@@ -67,6 +67,12 @@ summary = { count = "paths", one = "{n} path", many = "{n} paths" }
 body = "head"
 max_lines = 3
 
+[github_search]
+title = ["kind", "query"]
+title_join = " · "
+body = "summary"
+summary = { count = "hits", one = "{n} hit", many = "{n} hits" }
+
 [decompile]
 title = ["binary", "function"]
 title_join = " "

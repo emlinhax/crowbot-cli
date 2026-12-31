@@ -48,6 +48,8 @@ permissions! {
     /// Asked beside read, search or edit when the path leaves the project.
     EXTERNAL_DIRECTORY = "external_directory", Other;
     WEBFETCH = "webfetch", Other;
+    /// Searching GitHub, per kind of thing to find.
+    GITHUB = "github", Other;
     /// Reading a forum (sections, topics, threads, search); default-allowed, per host.
     FORUM = "forum", Other;
     /// Posting to a forum; the user confirms every post, whatever the rules allow.

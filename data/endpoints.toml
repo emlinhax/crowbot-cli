@@ -12,6 +12,10 @@ env = "CROWBOT_CHAT_URL"
 url = "https://api.github.com"
 env = "CROWBOT_RELEASES_URL"
 
+[origins.github]
+url = "https://api.github.com"
+env = "CROWBOT_GITHUB_URL"
+
 [endpoints.models]
 origin = "api"
 method = "GET"
@@ -87,3 +91,9 @@ path = "/api/signup"
 origin = "releases"
 method = "GET"
 path = "/repos/emlinhax/crowbot-cli/releases/latest"
+
+# {query} comes encoded; the bearer, when there is one, is the user's own GitHub token.
+[endpoints.github_search]
+origin = "github"
+method = "GET"
+path = "/search/{kind}?q={query}&per_page={hits}&page={page}"

@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "kind": { "type": "string", "description": "What to search for", "enum": [] },
+    "query": { "type": "string", "description": "Words and qualifiers, as in GitHub's search box" },
+    "page": { "type": "integer", "description": "Which page of results, from 1" }
+  },
+  "required": ["kind", "query"]
+}

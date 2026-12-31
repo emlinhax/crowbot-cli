@@ -28,6 +28,14 @@ reason = "a page or forum call slower than this is not worth waiting for"
 value = 5242880
 reason = "larger pages are rarely text a model can use, and a forum's page of posts is far smaller"
 
+[github.hits]
+value = 20
+reason = "a page of results the model can weigh at a glance; it can ask for the next"
+
+[github.field_chars]
+value = 200
+reason = "a description or a matching line in full, and not a file's whole paragraph"
+
 [models.fetch_timeout_ms]
 value = 2500
 reason = "on the startup path a stale model list beats a slow start (same bound as crowbot's opencode plugin)"

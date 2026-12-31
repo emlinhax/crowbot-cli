@@ -77,6 +77,7 @@ pub struct Limits {
     pub compaction: CompactionLimits,
     pub subagent: SubagentLimits,
     pub jobs: JobLimits,
+    pub github: GithubLimits,
     pub mcp: McpLimits,
     pub agent: AgentLimits,
     pub session: SessionLimits,
@@ -156,6 +157,13 @@ pub struct SubagentLimits {
     pub max_turns: Limit<u32>,
     pub parallel: Limit<usize>,
     pub max_depth: Limit<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GithubLimits {
+    pub hits: Limit<u32>,
+    pub field_chars: Limit<usize>,
 }
 
 #[derive(Debug, Deserialize)]

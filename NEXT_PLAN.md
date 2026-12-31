@@ -1186,7 +1186,7 @@ The model finds code on GitHub by guessing URLs for webfetch, a page drawn by a 
 empty, and `decompile` has no answer where zword would. Each is a program or a service the user may
 have, so each is there only where it works: a tool costs every request its schema. The ideas are
 from tlw2's PR #5, the code is ours.
-- [ ] 26.1 `github_search`: each kind of thing to find is a table in its data file; its own
+- [x] 26.1 `github_search`: each kind of thing to find is a table in its data file; its own
       permission, which PLAN allows as it allows webfetch; `explore` has it; the prompt says when a
       token goes along
 - [ ] 26.2 webfetch draws a page with obscura where that is installed; it reaches a private address

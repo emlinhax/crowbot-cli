@@ -14,7 +14,7 @@ use std::time::Duration;
 /// run takes a few seconds; a full retry ladder without Retry-After is about 30 s.
 pub const RUN_LIMIT: Duration = Duration::from_secs(60);
 
-/// Developer env a test must not inherit: the key and API addresses, what picks colour, glyphs or
+/// Developer env a test must not inherit: the keys and API addresses, what picks colour, glyphs or
 /// the clock (io/term.rs, io/clock.rs), and the clipboard (io/clipboard.rs). Terminals' own
 /// variables come from data/terminals.toml, so a terminal added there is cleared too.
 pub fn cleared() -> Vec<String> {
@@ -22,6 +22,9 @@ pub fn cleared() -> Vec<String> {
         "CROWBOT_API_KEY",
         "CROWBOT_API_URL",
         "CROWBOT_CHAT_URL",
+        "CROWBOT_GITHUB_URL",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
         "CROWBOT_FAKE_NOW",
         "DISPLAY",
         "WAYLAND_DISPLAY",
@@ -66,6 +69,7 @@ pub fn launch_env(
     if let Some(url) = api_url {
         env.push(("CROWBOT_API_URL", url.to_owned()));
         env.push(("CROWBOT_CHAT_URL", url.to_owned()));
+        env.push(("CROWBOT_GITHUB_URL", url.to_owned()));
     }
     if let Some(key) = key {
         env.push(("CROWBOT_API_KEY", key.to_owned()));

@@ -1,0 +1,18 @@
+description = "github_search asks GitHub's search API and gives the model a line for each hit"
+args = ["--mode", "auto", "-p", "find a rocket"]
+
+[[reply]]
+calls = [{ name = "github_search", arguments = '{"kind": "repositories", "query": "rocket"}' }]
+
+[[reply]]
+text = "Found it."
+
+[expect]
+exit = 0
+stdout = "Found it.\n"
+
+[[expect.requests]]
+index = 1
+message = -1
+role = "tool"
+contains = "acme/rocket · 42 stars · Rust · https://github.com/acme/rocket"

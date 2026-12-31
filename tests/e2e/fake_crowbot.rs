@@ -176,6 +176,7 @@ impl Fake {
             .route("/api/pow", get(pow))
             .route("/api/signup", post(signup))
             .route("/web/ok", get(web_ok))
+            .route("/search/{kind}", get(github_search))
             .route("/web/blocked", get(web_blocked))
             .route("/forum/mobiquo/mobiquo.php", post(mobiquo))
             .route("/mcp", post(mcp))
@@ -358,6 +359,13 @@ async fn web_blocked() -> Response {
          <noscript>Enable JavaScript and cookies to continue</noscript></body></html>",
     )
         .into_response()
+}
+
+/// GitHub's search, with one hit whatever is asked.
+async fn github_search() -> Response {
+    let hit = json!({"full_name": "acme/rocket", "stargazers_count": 42, "language": "Rust",
+        "description": null, "html_url": "https://github.com/acme/rocket"});
+    axum::Json(json!({"total_count": 1, "items": [hit]})).into_response()
 }
 
 async fn models() -> impl IntoResponse {
