@@ -1106,3 +1106,25 @@ logout the "guest" calls still go out logged in. The rest are small, and most of
 - In a pty, Esc and the next key sent together are Alt and that key. Wait for what Esc does first.
 - Open: `max_body` has to go into the upstream cffetch before the next re-sync. The Windows lines
   touched here (`after_exit`, the PowerShell tests) were read, not compiled; CI builds them.
+
+## M24 — MCP servers that recover, and start in the background (planned 2026-12-31)
+A server that stops stays stopped for the whole session, a slow one holds the first screen for up to
+`mcp.start_secs`, one odd schema makes the vendor refuse every request, and the servers found in
+other apps are all taken or all left. Each is a `CEILING:` we set ourselves; tlw2's PR #5 lifts them
+its own way, and this is ours. Two rules hold throughout: a call that may have changed something is
+never made twice, and an unchanged tool list goes out as the same bytes, so the vendor's cache of
+the prompt holds.
+- [ ] 24.1 each server found in other apps is asked about on its own
+- [ ] 24.2 a schema the vendors refuse is repaired where that loses nothing (an array without
+      `items`, a property that is just `true`), else its tool is left out and said once; a tool the
+      `tools` setting excludes is never mentioned
+- [ ] 24.3 the run takes the tools once per request from a holder, no behaviour change; a subagent
+      keeps the list it started with
+- [ ] 24.4 a server that stopped is started again, at most `mcp.restarts` times a session; its call
+      is made again only if it never went out or the server, started again, still calls the tool
+      read-only; either way the model hears that the server lost what it held
+- [ ] 24.5 `tools/list_changed`: listed again before the next request, that server's tools replaced
+      where they stand
+- [ ] 24.6 servers start behind the welcome screen, and the first turn waits for them; `/status`
+      says "starting"
+- [ ] 24.7 README, one e2e run, a session by hand with a slow server, and what M24 learned
