@@ -19,6 +19,7 @@ mod presets;
 pub mod signup;
 mod spec;
 mod status;
+mod trust;
 mod uninstall;
 mod update;
 
@@ -170,6 +171,7 @@ pub static COMMANDS: &[&dyn Command] = &[
     &signup::Signup,
     &status::Status,
     &account::Account,
+    &trust::Trust,
     &update::Update,
     &install::Install,
     &uninstall::Uninstall,

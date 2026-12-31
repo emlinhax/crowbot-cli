@@ -42,6 +42,7 @@ crowbot models [--refresh]       # live models, prices and limits
 crowbot presets [new <name>]     # presets and what each picks; `new` writes one to edit
 crowbot forums                   # forums the agent can browse (add, log in, list)
 crowbot update [--check]         # the newest release, now (or only say whether there is one)
+crowbot trust [allow|revoke]     # whether this folder's own config may loosen settings
 crowbot install / uninstall      # put crowbot on your PATH, or take it off
 crowbot help                     # every command
 ```
@@ -337,8 +338,8 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 Settings layer, later wins: `data/defaults.toml`, `~/.crowbot/config.toml`,
 `./.crowbot/config.toml`, flags; `[[permission]]` rules append. A project config may set `model`,
 `effort` and deny rules; anything else needs the folder trusted (a session shows what it asks for
-and remembers a yes in `~/.crowbot/trusted.json`; a headless run ignores those settings, with a
-note on stderr). Permanent allowances go in `~/.crowbot/config.toml`, e.g. `permission = "bash"`,
+and remembers a yes in `~/.crowbot/trusted.json`, and `crowbot trust revoke` takes it back; a
+headless run ignores those settings, with a note on stderr). Permanent allowances go in `~/.crowbot/config.toml`, e.g. `permission = "bash"`,
 `pattern = "cargo *"`, `action = "allow"`.
 
 A `verify` command (e.g. `verify = "make test"`) runs when a run that changed files would end, with

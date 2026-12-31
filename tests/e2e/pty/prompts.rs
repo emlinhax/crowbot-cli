@@ -5,6 +5,35 @@ use crate::Sandbox;
 use crate::fake_crowbot::{ENV_KEY, Fake, Reply};
 
 #[tokio::test(flavor = "multi_thread")]
+async fn trusting_a_folder_from_the_command_line_takes_a_person() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    sandbox.write_project(".crowbot/config.toml", "mode = \"auto\"\n");
+    let piped = sandbox.run(&fake.url, &["trust", "allow"], None).await;
+    assert_eq!(piped.code(), Some(1));
+    piped.stderr_has("needs a terminal");
+    let status = sandbox.run(&fake.url, &["trust"], None).await;
+    status.success().stdout_has("mode = \"auto\"");
+    let url = fake.url.clone();
+    let sandbox = tokio::task::spawn_blocking(move || {
+        let mut s = Session::start_as(&sandbox, &url, None, &["trust", "allow"]);
+        s.wait_for("Trust this folder");
+        s.send("y\r");
+        s.wait_for("is trusted");
+        assert!(s.wait_exit(), "{}", s.contents());
+        sandbox
+    })
+    .await
+    .unwrap();
+    let status = sandbox.run(&fake.url, &["trust", "status"], None).await;
+    status.success().stdout_has("applies in full");
+    let revoked = sandbox.run(&fake.url, &["trust", "revoke"], None).await;
+    revoked.success().stdout_has("no longer trusted");
+    let status = sandbox.run(&fake.url, &["trust"], None).await;
+    status.success().stdout_has("is not trusted");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_untrusted_folder_is_asked_about_once_before_its_config_loosens_anything() {
     let fake = Fake::start().await;
     let sandbox = Sandbox::default();

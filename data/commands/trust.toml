@@ -1,0 +1,12 @@
+name = "trust"
+summary = "Show whether this folder's own config may loosen settings, allow it, or take that back"
+usage = "trust [status|allow|revoke]"
+scope = ["cli"]
+
+# What trust says; {placeholders} are filled in.
+[text]
+trusted = "`{project}` is trusted: its `.crowbot/config.toml` applies in full."
+untrusted = "`{project}` is not trusted. Left out of its `.crowbot/config.toml`:"
+nothing = "`{project}` is not trusted, and its `.crowbot/config.toml` sets nothing that needs it."
+no_terminal = "trusting a folder needs a terminal, so that a program cannot do it for you"
+revoked = "`{project}` is no longer trusted. A session already open keeps its settings until it ends."
