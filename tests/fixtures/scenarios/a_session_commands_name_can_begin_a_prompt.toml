@@ -1,0 +1,15 @@
+description = "On the command line a name only a session has is a prompt's first word once more words follow"
+args = ["copy", "the", "parser"]
+
+[[reply]]
+text = "Copied."
+
+[expect]
+exit = 0
+stdout = "Copied.\n"
+
+[[expect.requests]]
+index = 0
+message = -1
+role = "user"
+contains = "copy the parser"
