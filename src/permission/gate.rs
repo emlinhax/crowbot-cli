@@ -76,7 +76,7 @@ impl Policy<'_> {
                     rule::last_match(self.lock, &ask.permission, pattern),
                 ) {
                     (Action::Deny, _) => (Action::Deny, By::Rule),
-                    (_, Some(lock)) => (lock, By::Mode),
+                    (_, Some(lock)) => (lock.action, By::Mode),
                     (from_rules, None) => (from_rules, By::Rule),
                 };
                 match action {

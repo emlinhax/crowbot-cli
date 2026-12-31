@@ -109,7 +109,7 @@ fn render(
         &[
             ("account", &account),
             ("model", &model),
-            ("mode", &session.mode),
+            ("mode", &session.mode.label),
             ("context", &context),
             ("undo", &undo),
             ("mcp", &mcp),
@@ -154,7 +154,7 @@ mod tests {
             model: "crow-2".into(),
             preset: None,
             effort: Some("high".into()),
-            mode: "MANUAL".into(),
+            mode: crate::mode::get("manual").unwrap(),
             context_pct: Some(12),
             cost_micros: 42_000,
             file: "/home/u/.crowbot/sessions/s.jsonl".into(),

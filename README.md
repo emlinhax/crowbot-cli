@@ -176,6 +176,7 @@ Inside the session, `/help` lists the commands:
 | `/resume` | go on with an earlier session in this project; typing narrows the list |
 | `/undo`, `/retry` | take back the last prompt and what followed it, files too; `/retry` then sends it again |
 | `/compact [focus]` | summarise earlier turns now, keeping `focus` in mind |
+| `/permissions <permission> <target>` | whether a call would be allowed, asked about or refused in this mode, and by which rule: `/permissions bash make deploy` (also `crowbot permissions …`) |
 | `/jobs [stop <number>]` | what works beside the conversation, or stop one of them; the rest goes on |
 | `/status` | account and balance, model, mode, context use, what `/undo` restores, MCP servers, cost so far, session file |
 | `/account` | balance and plan, the last `account.usage_days` of spend by model, balance fallback on or off, the account's keys (revoke any but this session's own). A machine's own key sees all of it but changes none: only the account number may, in the chat |

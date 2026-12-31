@@ -14,6 +14,7 @@ use shell::Shell;
 
 use super::{Check, Output, Refusal, Spec, Tool, ToolCx, target};
 use crate::config::limits;
+use crate::config::paths::Paths;
 use crate::data;
 use crate::io;
 use crate::io::proc::{self, Ended, ShellCommand};
@@ -22,6 +23,7 @@ use crate::live::printed::{Printed, Tail};
 use crate::permission;
 use crate::permission::bash::split::split;
 use crate::permission::bash::workdir;
+use crate::permission::gate::Ask;
 use crate::text::template::fill;
 
 static SPEC: LazyLock<Spec> = crate::tools::spec!("bash");
@@ -65,6 +67,16 @@ impl Bash {
     }
 }
 
+/// What `command`, run from `cwd`, asks for. A shell reader asks as the read tool does of each file
+/// it names.
+pub fn asks(paths: &Paths, cwd: &Path, command: &str) -> Vec<Ask> {
+    let read = |file: &str| {
+        let target = target::resolve_from(paths, cwd, file).ok()?;
+        Some(target::asks(permission::catalog::READ.name, &target))
+    };
+    permission::bash::asks(command, cwd, &read)
+}
+
 impl Tool for Bash {
     type Args = Args;
 
@@ -76,12 +88,7 @@ impl Tool for Bash {
         if args.command.trim().is_empty() {
             return Err(Refusal::InvalidArgs(TEXT.empty.clone()));
         }
-        // A shell reader asks as the read tool does of each file it names.
-        let read = |file: &str| {
-            let target = target::resolve_from(&cx.app.paths, &cx.cwd, file).ok()?;
-            Some(target::asks(permission::catalog::READ.name, &target))
-        };
-        let asks = permission::bash::asks(&args.command, &cx.cwd, &read);
+        let asks = asks(&cx.app.paths, &cx.cwd, &args.command);
         let mut preview = format!("$ {}", args.command.trim());
         if args.background {
             preview.push_str(&format!("\n{}", TEXT.background));

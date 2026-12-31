@@ -1,5 +1,6 @@
 //! Tools the model can call. Each is one file implementing `Tool`, registered once below.
 
+pub mod asks;
 mod bash;
 mod bash_job;
 mod decompile;

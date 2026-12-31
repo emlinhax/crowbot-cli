@@ -25,19 +25,18 @@ pub fn evaluate<'a>(
     permission: &str,
     target: &str,
 ) -> Action {
-    last_match(rules, permission, target).unwrap_or(Action::Ask)
+    last_match(rules, permission, target).map_or(Action::Ask, |r| r.action)
 }
 
 pub fn last_match<'a>(
     rules: impl IntoIterator<Item = &'a Rule>,
     permission: &str,
     target: &str,
-) -> Option<Action> {
+) -> Option<&'a Rule> {
     rules
         .into_iter()
         .filter(|r| wildcard(&r.permission, permission) && wildcard(&r.pattern, target))
         .last()
-        .map(|r| r.action)
 }
 
 #[cfg(test)]

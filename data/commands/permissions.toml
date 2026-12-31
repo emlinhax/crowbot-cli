@@ -1,0 +1,18 @@
+name = "permissions"
+summary = "Say whether a command, file or host would be allowed, asked about or refused, and by which rule"
+usage = "permissions <permission> <target>"
+
+# What /permissions says; {placeholders} are filled in.
+[text]
+unknown = "there is no permission `{permission}`; there are: {all}"
+allow = "{mode} allows it without asking."
+ask = "{mode} asks first."
+denied = "A rule refuses it: `{what}`."
+locked = "{mode} refuses it: `{what}`."
+# One line for each thing the call asks for: the rule that decides, and the mode's own on top.
+rule = "- `{what}`: the rule `{pattern}` says {action}"
+no_rule = "- `{what}`: no rule matches, so it is asked about"
+lock = "; {mode} says {action}"
+allows = "allow"
+asks = "ask"
+denies = "deny"

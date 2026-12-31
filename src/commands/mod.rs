@@ -15,6 +15,7 @@ pub mod login;
 mod logout;
 mod mode;
 pub mod models;
+mod permissions;
 mod presets;
 pub mod signup;
 mod spec;
@@ -43,7 +44,7 @@ pub struct Session {
     pub preset: Option<std::path::PathBuf>,
     /// The effort each request carries: none for a model that does not reason.
     pub effort: Option<String>,
-    pub mode: String,
+    pub mode: &'static crate::mode::Mode,
     /// Share of the context window the last request used.
     pub context_pct: Option<u64>,
     pub cost_micros: u64,
@@ -179,6 +180,7 @@ pub static COMMANDS: &[&dyn Command] = &[
     &presets::Presets,
     &forums::Forums,
     &mode::Mode,
+    &permissions::Permissions,
     &effort::Effort,
     &fixed::COPY,
     &fixed::INIT,

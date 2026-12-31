@@ -299,7 +299,7 @@ impl<'a> Tui<'a> {
             model: self.model_label(),
             preset: self.next.choice.preset().map(|p| p.path.clone()),
             effort: self.shown_effort().map(str::to_owned),
-            mode: self.shared.mode().label.clone(),
+            mode: self.shared.mode(),
             context_pct: self.context_pct(),
             cost_micros: self.cost_micros,
             file: self.session_file.clone(),

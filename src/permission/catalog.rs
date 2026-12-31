@@ -27,6 +27,11 @@ macro_rules! permissions {
     };
 }
 
+/// Every permission a rule can name.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    ALL.iter().map(|p| p.name)
+}
+
 /// Whether permission `name` lets a call change files or run commands, which may change them.
 pub(super) fn changes_things(name: &str) -> bool {
     ALL.iter()
