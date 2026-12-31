@@ -48,7 +48,6 @@ pub async fn failure(
             command,
             cwd: &paths.project,
             env: &shell.env,
-            unset: &shell.unset,
             timeout: Duration::from_secs(agent.verify_timeout_secs.value),
             drain: tools.bash_drain_ms.ms(),
         },

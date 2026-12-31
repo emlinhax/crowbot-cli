@@ -11,7 +11,7 @@ pub struct Program<'a> {
     pub args: &'a [String],
     pub cwd: &'a Path,
     pub env: &'a [(String, String)],
-    /// Inherited variables it must not see.
+    /// Inherited variables it must not see, beyond those no program may.
     pub unset: &'a [String],
     pub timeout: Duration,
 }
@@ -31,18 +31,14 @@ impl Captured {
 
 /// Runs `p` with no input; past its timeout it is killed and this is a `TimedOut` error.
 pub async fn exec(p: &Program<'_>) -> io::Result<Captured> {
-    let mut command = tokio::process::Command::new(p.program);
+    let mut command: tokio::process::Command = super::command(p.program, p.unset, p.env).into();
     command
         .args(p.args)
         .current_dir(p.cwd)
-        .envs(p.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    for name in p.unset {
-        command.env_remove(name);
-    }
     #[cfg(windows)]
     {
         use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;

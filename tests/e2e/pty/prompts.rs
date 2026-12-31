@@ -205,8 +205,7 @@ async fn a_plan_edited_in_the_users_editor_is_what_the_model_implements() {
     fake.set_home(sandbox.home());
     sandbox.write_home("config.toml", "mode = \"plan\"\n");
     let editor = sandbox.user().join("editor.sh");
-    let script =
-        "#!/bin/sh\nprintf 'EDITING> '\nIFS= read -r line\nprintf '%s\\n' \"$line\" >> \"$1\"\n";
+    let script = "#!/bin/sh\nprintf 'EDITING key=%s> ' \"${CROWBOT_API_KEY-none}\"\nIFS= read -r line\nprintf '%s\\n' \"$line\" >> \"$1\"\n";
     std::fs::write(&editor, script).unwrap();
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
     sandbox.set_env("VISUAL", &editor.display().to_string());
@@ -217,7 +216,8 @@ async fn a_plan_edited_in_the_users_editor_is_what_the_model_implements() {
         s.wait_for("1. fix the sum");
         // After the three choices in data/tools/plan_exit.toml.
         s.send("4");
-        s.wait_for("EDITING>");
+        // It is a program crowbot starts, so it never sees the key.
+        s.wait_for("EDITING key=none>");
         s.send("2. and test it\r");
         s.wait_for("The plan as you left it");
         s.wait_for("2. and test it");

@@ -4,11 +4,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub mod child;
+mod command;
 mod editor;
 mod exec;
 mod group;
 mod tree;
 
+use command::command;
 pub use editor::edit;
 pub use exec::{Captured, Program, exec};
 pub use tree::{Ended, ShellCommand, run};
@@ -55,7 +57,7 @@ fn launch(url: &str) -> io::Result<()> {
         } else {
             "xdg-open"
         };
-        std::process::Command::new(opener)
+        command(Path::new(opener), &[], &[])
             .arg(url)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -65,14 +67,14 @@ fn launch(url: &str) -> io::Result<()> {
     }
 }
 
-/// Runs `command` in cmd.exe once this process has had time to exit, detached from it; how a
+/// Runs `line` in cmd.exe once this process has had time to exit, detached from it; how a
 /// program removes the folder it runs from.
 #[cfg(windows)]
-pub fn after_exit(command: &str) -> io::Result<()> {
+pub fn after_exit(line: &str) -> io::Result<()> {
     use std::os::windows::process::CommandExt;
     use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
-    std::process::Command::new("cmd")
-        .raw_arg(format!("/c ping 127.0.0.1 -n 3 > nul & {command}"))
+    command(Path::new("cmd"), &[], &[])
+        .raw_arg(format!("/c ping 127.0.0.1 -n 3 > nul & {line}"))
         .creation_flags(DETACHED_PROCESS)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

@@ -1070,7 +1070,7 @@ opener inherit it. And a forum's login cookie stays in the jar the page fetches 
 logout the "guest" calls still go out logged in. The rest are small, and most of them close a
 `CEILING:`.
 - [x] 23.0 the fakes' replies (SSE turns, forum XML) in `tests/common/`, one copy for unit and e2e
-- [ ] 23.1 one builder in `io/proc/` makes every command: the hidden names off, then the caller's
+- [x] 23.1 one builder in `io/proc/` makes every command: the hidden names off, then the caller's
       `unset`, then its `env`, so an MCP server's explicit `env` still wins
 - [ ] 23.2 forum calls go through a client without a cookie jar; pages keep theirs
 - [ ] 23.3 what a helper prints is read up to a limit, past it an error; a command that floods its

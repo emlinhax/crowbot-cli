@@ -22,7 +22,7 @@ struct Editors {
 pub async fn edit(file: &Path) -> io::Result<()> {
     let none = || io::Error::new(io::ErrorKind::NotFound, "none found");
     let (program, args) = found().ok_or_else(none)?;
-    let status = tokio::process::Command::new(&program)
+    let status = tokio::process::Command::from(super::command(&program, &[], &[]))
         .args(args)
         .arg(file)
         .status()

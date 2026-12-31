@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::auth;
 use crate::config::limits;
 use crate::config::paths::Paths;
 use crate::io;
@@ -158,7 +157,6 @@ fn run(
         args,
         cwd: &paths.project,
         env: &env,
-        unset: auth::hidden_env(),
         line_bytes: limits.line_bytes.value,
         stderr_bytes: limits.stderr_bytes.value,
     })
