@@ -198,6 +198,7 @@ pub struct ResumeText {
     pub title: String,
     pub hint: String,
     pub none: String,
+    pub no_match: String,
     pub saved: String,
 }
 

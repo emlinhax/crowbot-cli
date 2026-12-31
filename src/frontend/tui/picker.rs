@@ -1,11 +1,12 @@
 //! A table to pick one row of, in a card in place of the editor: `/models` picks the model or
 //! preset for the rest of the session (`/presets` the presets alone, with their rules), `/resume`
-//! a session to go on with. ↑↓ move, → or Enter picks, Esc or ← closes.
+//! a session to go on with, narrowed by typing. ↑↓ move, → or Enter picks, Esc or ← closes.
 
 use std::path::{Path, PathBuf};
 
 use crate::frontend::tui::boxed::{self, boxed};
 use crate::frontend::tui::card::{Card, Next};
+use crate::frontend::tui::editor::Editor;
 use crate::frontend::tui::keymap::Action;
 use crate::frontend::tui::rows;
 use crate::frontend::tui::ui;
@@ -26,7 +27,12 @@ pub struct Picker {
     rows: Vec<Vec<Line>>,
     aligns: Vec<Align>,
     drop: Vec<usize>,
+    /// The picks on show, all of them until something is typed.
+    shown: Vec<usize>,
+    /// The selected one of those.
     selected: usize,
+    /// What is typed to narrow the list, where it can be.
+    filter: Option<Editor>,
     note: Option<String>,
     title: &'static str,
     hint: &'static str,
@@ -101,11 +107,13 @@ impl Picker {
             .or_else(|| picks.iter().position(Pick::pickable))
             .unwrap_or(0);
         Self {
+            shown: (0..picks.len()).collect(),
             picks,
             rows,
             aligns,
             drop,
             selected,
+            filter: None,
             note: Some(note),
             title: match show {
                 Show::All => &words.title,
@@ -119,11 +127,13 @@ impl Picker {
     pub fn sessions(list: Vec<Summary>) -> Self {
         let words = &ui::get().resume;
         Self {
+            shown: (0..list.len()).collect(),
             rows: sessions::rows(&list),
             picks: list.into_iter().map(|s| Pick::Session(s.path)).collect(),
             aligns: sessions::aligns(),
             drop: sessions::drop_order(),
             selected: 0,
+            filter: Some(Editor::new()),
             note: None,
             title: &words.title,
             hint: &words.hint,
@@ -142,50 +152,84 @@ impl Picker {
     fn step(&mut self, action: Action) {
         let mut at = self.selected;
         loop {
-            let next = rows::step(at, action, self.picks.len(), false);
+            let next = rows::step(at, action, self.shown.len(), false);
             if next == at {
                 return;
             }
             at = next;
-            if self.picks[at].pickable() {
+            if self.picks[self.shown[at]].pickable() {
                 self.selected = at;
                 return;
             }
         }
     }
+
+    fn picked(&self) -> Option<&Pick> {
+        self.shown.get(self.selected).map(|&i| &self.picks[i])
+    }
+
+    /// Changes what is typed, and shows the rows that hold every word of it.
+    fn narrow(&mut self, edit: impl FnOnce(&mut Editor)) {
+        let Some(filter) = &mut self.filter else {
+            return;
+        };
+        edit(filter);
+        let typed = filter.text().to_lowercase();
+        let rows = self.rows[1..].iter().enumerate();
+        self.shown = rows
+            .filter(|(_, row)| {
+                let row: Vec<String> = row.iter().map(|cell| cell.text().to_lowercase()).collect();
+                (typed.split_whitespace()).all(|word| row.iter().any(|cell| cell.contains(word)))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        self.selected = 0;
+    }
+
+    fn narrowed(&self) -> Option<&Editor> {
+        self.filter.as_ref().filter(|typed| !typed.is_empty())
+    }
 }
 
 impl Card for Picker {
-    fn key(&mut self, action: Option<Action>, _key: &KeyEvent) -> Next {
+    fn key(&mut self, action: Option<Action>, key: &KeyEvent) -> Next {
         match action {
             Some(step @ (Action::Up | Action::Down)) => self.step(step),
             Some(Action::Right | Action::Submit) => {
-                return match self.picks.get(self.selected) {
+                return match self.picked() {
                     Some(Pick::Model(id)) => Next::UseModel(id.clone()),
                     Some(Pick::NewPreset) => Next::NewPreset,
                     Some(Pick::Session(path)) => Next::Resume(path.clone()),
-                    Some(Pick::Label) => Next::Stay,
-                    None => Next::Close(None),
+                    Some(Pick::Label) | None => Next::Stay,
                 };
             }
+            Some(Action::Escape) if self.narrowed().is_some() => self.narrow(Editor::clear),
             Some(Action::Left | Action::Escape) => return Next::Close(None),
-            _ => {}
+            _ => self.narrow(|typed| {
+                typed.field_key(action, key);
+            }),
         }
         Next::Stay
     }
 
+    fn insert(&mut self, text: &str) {
+        self.narrow(|typed| typed.insert(text));
+    }
+
     fn render(&self, width: usize) -> Vec<Line> {
         let inner = boxed::inner(width).saturating_sub(rows::MARK);
-        let mut lines = table::plain(&self.rows, &self.aligns, &self.drop, inner, GAP).into_iter();
-        let mut body = Vec::new();
-        if let Some(header) = lines.next() {
-            let mut line = Line::plain(" ".repeat(rows::MARK));
-            line.extend(header);
-            body.push(line);
+        // Laid out whole, so the columns stay put while the list narrows.
+        let lines = table::plain(&self.rows, &self.aligns, &self.drop, inner, GAP);
+        let mut header = Line::plain(" ".repeat(rows::MARK));
+        header.extend(lines[0].clone());
+        let mut body = vec![header];
+        let shown = self.shown.iter().map(|&i| lines[i + 1].clone());
+        body.extend(rows::marked(shown, self.selected));
+        if self.shown.is_empty() {
+            body.push(Line::styled(&ui::get().resume.no_match, Style::fg("muted")));
         }
-        body.extend(rows::marked(lines, self.selected));
         // The presets sit under the models, often past the window: say there is more.
-        let hidden = rows::below(self.picks.len(), self.selected);
+        let hidden = rows::below(self.shown.len(), self.selected);
         if hidden > 0 {
             let more = ui::get().text.more_lines.of(hidden);
             body.push(Line::styled(more, Style::fg("muted")));
@@ -198,6 +242,9 @@ impl Card for Picker {
         // As wide as the list needs, not the whole terminal.
         let needed = boxed::outer(body.iter().map(Line::width).max().unwrap_or(0));
         let mut out = boxed(title, &body, needed.min(width));
+        if let Some(typed) = self.narrowed() {
+            out.extend(typed.field_lines(width));
+        }
         out.push(boxed::hint(self.hint, width));
         out
     }
@@ -348,5 +395,29 @@ mod tests {
         assert!(
             matches!(key(&mut picker, Action::Submit), Next::Resume(path) if path.ends_with("old.jsonl"))
         );
+
+        // Typing narrows it to the rows with every word; Esc clears that before it closes.
+        let shown = |picker: &Picker| {
+            let text: Vec<String> = picker.render(80).iter().map(Line::text).collect();
+            text.join("\n")
+        };
+        for c in "10-15 Exp".chars() {
+            picker.key(None, &press(KeyCode::Char(c)));
+        }
+        let narrowed = shown(&picker);
+        assert!(narrowed.contains("explain") && narrowed.contains("10-15 Exp"));
+        assert!(!narrowed.contains("fix the parser"), "{narrowed}");
+        assert!(
+            matches!(key(&mut picker, Action::Submit), Next::Resume(path) if path.ends_with("old.jsonl"))
+        );
+        picker.insert(" nothing");
+        assert!(shown(&picker).contains("No session matches"));
+        assert!(matches!(key(&mut picker, Action::Submit), Next::Stay));
+        assert!(matches!(key(&mut picker, Action::Escape), Next::Stay));
+        assert!(shown(&picker).contains("fix the parser"));
+        assert!(matches!(
+            key(&mut picker, Action::Escape),
+            Next::Close(None)
+        ));
     }
 }
