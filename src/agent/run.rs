@@ -99,6 +99,10 @@ pub(crate) async fn run_under(
                     compact::compact(&now, transcript, shared, cancel, None, why).await;
                 summary_failed = !matches!(summarised, Ok(true));
             }
+            // After a summary, which is asked for with the tools the last request had.
+            if !cx.refresh_tools(cancel).await {
+                break 'run Outcome::Aborted;
+            }
             let (summary, tail) = transcript.context();
             let messages = context::build(summary, tail);
             let tools = cx.tools.now();

@@ -74,7 +74,7 @@ async fn a_server_another_app_lists_is_asked_about_once_and_then_used() {
     let (later, sandbox) = tokio::task::spawn_blocking(move || {
         let status = |s: &mut Session| {
             s.submit("/status");
-            s.wait_for("MCP: fake (Cursor), 7 tools");
+            s.wait_for("MCP: fake (Cursor), 8 tools");
         };
         start(&sandbox, &url, Some("y\r"), status);
         let later = start(&sandbox, &url, None, status);
@@ -129,7 +129,7 @@ async fn found_servers_are_answered_one_by_one_and_one_left_open_is_asked_about_
         s.send(CTRL_D);
         s.wait_bar(" · ");
         s.submit("/status");
-        s.wait_for("MCP: other (Cursor), 7 tools");
+        s.wait_for("MCP: other (Cursor), 8 tools");
         s.send(CTRL_D);
         assert!(s.wait_exit(), "{}", s.contents());
 

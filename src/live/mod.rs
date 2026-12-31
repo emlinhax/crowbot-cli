@@ -4,5 +4,6 @@
 
 pub mod event;
 pub mod files;
+pub mod lock;
 pub mod prompt;
 pub mod state;

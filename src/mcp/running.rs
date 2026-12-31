@@ -11,6 +11,7 @@ use crate::config::paths::Paths;
 use crate::io;
 use crate::io::http::Http;
 use crate::io::proc::child::{self, Process, Service, Stderr};
+use crate::live::lock::lock;
 use crate::mcp::config::{self, Reach};
 use crate::mcp::http;
 use crate::mcp::protocol::{self, CallResult, DATA, Initialized, ToolInfo, ToolPage};
@@ -19,9 +20,11 @@ use crate::text::template::fill;
 use crate::text::wildcard::wildcard;
 
 pub struct Running {
-    /// The tools it offers: those it listed that its `tools` setting lets through.
-    pub tools: Vec<ToolInfo>,
-    /// What it said of how to use them, when it said anything.
+    /// The tools it offers: those it listed last that its `tools` setting lets through.
+    tools: Mutex<Vec<ToolInfo>>,
+    /// That setting.
+    allowed: Option<Vec<String>>,
+    /// What it said of how to use its tools, when it said anything.
     pub instructions: Option<String>,
     rpc: Rpc,
     /// How long a call may take.
@@ -91,7 +94,8 @@ impl Running {
         };
         match listed {
             Ok(introduced) => Ok(Self {
-                tools: offered(introduced.tools, cfg.tools.as_deref()),
+                tools: Mutex::new(offered(introduced.tools, cfg.tools.as_deref())),
+                allowed: cfg.tools.clone(),
                 instructions: introduced.instructions,
                 rpc,
                 limit,
@@ -102,6 +106,21 @@ impl Running {
                 link.stop().await;
                 Err(said(&why, stderr.as_ref()).await)
             }
+        }
+    }
+
+    pub fn tools(&self) -> Vec<ToolInfo> {
+        lock(&self.tools).clone()
+    }
+
+    /// Asks for its tools again if it has said they changed. One that does not answer keeps the
+    /// list it gave before: calling a tool that is gone says so.
+    pub async fn relist(&self) {
+        if !self.rpc.take_tools_changed() {
+            return;
+        }
+        if let Ok(tools) = list(&self.rpc).await {
+            *lock(&self.tools) = offered(tools, self.allowed.as_deref());
         }
     }
 
@@ -129,7 +148,7 @@ impl Running {
     /// Closes its stdin, gives it `mcp.stop_ms` to finish, then ends it; a server at a URL is
     /// only let go.
     pub async fn stop(&self) {
-        let link = self.link.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let link = lock(&self.link).take();
         if let Some(link) = link {
             link.stop().await;
         }
@@ -220,6 +239,15 @@ pub async fn handshake(rpc: &Rpc) -> Result<Introduced, String> {
         ));
     }
     rpc.notify("notifications/initialized", json!({}));
+    Ok(Introduced {
+        tools: list(rpc).await?,
+        instructions: hello.instructions.filter(|text| !text.trim().is_empty()),
+    })
+}
+
+/// Every tool the server lists, page by page.
+async fn list(rpc: &Rpc) -> Result<Vec<ToolInfo>, String> {
+    let wait = limits::get().mcp.start_secs.secs();
     let mut tools = Vec::new();
     let mut cursor: Option<String> = None;
     for _ in 0..limits::get().mcp.list_pages.value {
@@ -237,10 +265,7 @@ pub async fn handshake(rpc: &Rpc) -> Result<Introduced, String> {
             break;
         }
     }
-    Ok(Introduced {
-        tools,
-        instructions: hello.instructions.filter(|text| !text.trim().is_empty()),
-    })
+    Ok(tools)
 }
 
 /// An RPC failure in the words /status and the start notice use.
@@ -320,7 +345,8 @@ pub mod testing {
 
     fn over(tools: Vec<ToolInfo>, rpc: Rpc) -> Running {
         Running {
-            tools,
+            tools: Mutex::new(tools),
+            allowed: None,
             instructions: None,
             rpc,
             limit: Duration::from_secs(1),

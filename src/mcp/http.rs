@@ -15,6 +15,7 @@ use tokio::task::JoinSet;
 
 use crate::config::limits;
 use crate::io::http::{Http, Method, Request, Streaming};
+use crate::live::lock::lock;
 use crate::mcp::protocol::DATA;
 use crate::mcp::rpc::Gone;
 use crate::text::sse::Parser;
@@ -202,10 +203,6 @@ fn note_version(link: &Link, message: &str) {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -307,7 +304,7 @@ mod tests {
         let base = stand_in().await;
         for route in ["json", "sse"] {
             let server = start(format!("{base}/{route}")).await.unwrap();
-            let names: Vec<&str> = server.tools.iter().map(|t| t.name.as_str()).collect();
+            let names: Vec<String> = server.tools().into_iter().map(|t| t.name).collect();
             assert_eq!(names, ["echo"], "{route}");
             let done = server.call("echo", json!({"text": "hi"})).await.unwrap();
             assert_eq!(done.content[0]["text"], "hi", "{route}");

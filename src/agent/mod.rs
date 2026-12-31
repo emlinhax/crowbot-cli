@@ -68,6 +68,19 @@ impl<'a> RunCtx<'a> {
         }
     }
 
+    /// Brings the tools up to date for the next request, saying what there is to say of the
+    /// servers they come from; `false` when `cancel` came first.
+    pub async fn refresh_tools(&self, cancel: &CancellationToken) -> bool {
+        let notes = tokio::select! {
+            notes = self.tools.refresh() => notes,
+            () = cancel.cancelled() => return false,
+        };
+        for (server, note) in notes {
+            (self.emit)(AgentEvent::Mcp { server, note });
+        }
+        true
+    }
+
     /// What the session chose, as a prompt records it to go on with: the preset, else the model.
     pub fn chosen(&self) -> &str {
         self.preset.map_or(&self.model.id, |p| &p.id)

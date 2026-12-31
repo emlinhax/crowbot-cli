@@ -130,8 +130,8 @@ pub async fn run(
     if let Some(change) = update::on_start(&app.http, &app.paths, app.settings.auto_update) {
         tui.feed.notice(&change.say(), "done");
     }
-    for (_, note) in mcp.notes() {
-        tui.feed.notice(note, "warn");
+    for (_, note) in mcp.take_notes() {
+        tui.feed.notice(&note, "warn");
     }
     let (spent, transcript) = tui.run(&mut raw, turns, transcript, rx).await;
     drop(raw);

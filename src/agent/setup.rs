@@ -2,6 +2,7 @@
 //! session, not part of `App`: `logout` should not load the model catalog.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::anyhow;
 
@@ -32,7 +33,7 @@ pub struct Setup {
     /// The project's files before each prompt changed them, for /undo.
     pub shadow: Shadow,
     /// The MCP servers config.toml names, started.
-    pub mcp: Servers,
+    pub mcp: Arc<Servers>,
 }
 
 /// A session that goes on from a file.
@@ -56,7 +57,7 @@ impl Setup {
     pub async fn load(app: &App, from: Option<Continue<'_>>) -> anyhow::Result<Self> {
         // CEILING: a slow server holds the first screen for up to `mcp.start_secs`. Upgrade:
         // start servers behind the welcome screen and hold only the first request for them.
-        let (catalog, shadow, mut mcp) = tokio::join!(
+        let (catalog, shadow, mcp) = tokio::join!(
             models::load(&app.api, &app.paths, false),
             Shadow::open(&app.paths),
             Servers::start(&app.settings, &app.paths, &app.http),
@@ -71,13 +72,13 @@ impl Setup {
         let recorded = resumed.as_ref().and_then(|r| r.state.as_ref());
         let mode_too = from.as_ref().is_some_and(|f| f.mode);
         let going = going_on(app, &catalog, recorded, mode_too)?;
-        let mut tools = Registry::builtin(app.settings.shell.as_deref());
-        crate::tools::mcp::join(&mut mcp, &mut tools);
+        let mcp = Arc::new(mcp);
+        let own = Registry::builtin(app.settings.shell.as_deref());
         Ok(Self {
             catalog,
             choice: going.choice,
             effort: going.effort,
-            tools: Toolbox::new(tools),
+            tools: Toolbox::joined(own, mcp.clone()),
             shared: Shared::new(going.mode),
             transcript,
             resumed,

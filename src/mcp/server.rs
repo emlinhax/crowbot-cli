@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::State;
 use crate::config::limits;
+use crate::live::lock::lock;
 use crate::mcp::protocol::{CallResult, DATA, ToolInfo};
 use crate::mcp::running::{Failed, Running};
 use crate::text::template::fill;
@@ -68,9 +69,9 @@ impl Server {
 
     /// How it stands, for /status.
     pub fn state(&self) -> State {
-        match &*self.lock() {
+        match &*lock(&self.now) {
             Now::Running(running) if !running.stopped() => State::Running {
-                tools: running.tools.len(),
+                tools: running.tools().len(),
             },
             Now::Running(_) | Now::Stopped(..) => State::Stopped,
             Now::Failed(why) => State::Failed(why.clone()),
@@ -79,12 +80,19 @@ impl Server {
 
     /// The tools it offers; none when it never ran.
     pub fn tools(&self) -> Vec<ToolInfo> {
-        self.latest().map_or_else(Vec::new, |r| r.tools.clone())
+        self.latest().map_or_else(Vec::new, |r| r.tools())
+    }
+
+    /// Asks for its tools again if it has said they changed.
+    pub async fn relist(&self) {
+        if let Ok(running) = self.running() {
+            running.relist().await;
+        }
     }
 
     /// Its run now, or its last one; `None` when it never ran.
     pub fn latest(&self) -> Option<Arc<Running>> {
-        match &*self.lock() {
+        match &*lock(&self.now) {
             Now::Running(run) | Now::Stopped(_, run) => Some(Arc::clone(run)),
             Now::Failed(_) => None,
         }
@@ -113,7 +121,7 @@ impl Server {
             }
         };
         // Read off the server as it is now: another version may have started.
-        let listed = again.tools.iter().find(|t| t.name == tool);
+        let listed = again.tools().into_iter().find(|t| t.name == tool);
         let answer = match listed.map(|t| t.annotations.read_only) {
             Some(reads) if reads || !(sent || read_only) => {
                 again.call(tool, arguments).await.map_err(Failed::why)
@@ -161,7 +169,7 @@ impl Server {
                 why.as_str(),
             ),
         };
-        *self.lock() = now;
+        *lock(&self.now) = now;
         let note = fill(words, &[("server", &self.name), ("why", why)]);
         (started, Some(note))
     }
@@ -174,14 +182,10 @@ impl Server {
 
     /// Its run, or why it has none.
     fn running(&self) -> Result<Arc<Running>, String> {
-        match &*self.lock() {
+        match &*lock(&self.now) {
             Now::Running(running) => Ok(Arc::clone(running)),
             Now::Failed(why) | Now::Stopped(why, _) => Err(why.clone()),
         }
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Now> {
-        self.now.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -241,7 +245,7 @@ mod tests {
             Played::Answer(said(&format!("run {run}")))
         })
         .await;
-        *server.lock() = Now::Running(Arc::new(stopped(tools)));
+        *lock(&server.now) = Now::Running(Arc::new(stopped(tools)));
         server
     }
 

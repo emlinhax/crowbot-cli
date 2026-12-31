@@ -75,8 +75,8 @@ pub enum AgentEvent {
         call_id: String,
         event: Box<AgentEvent>,
     },
-    /// What is said once, at the start, of an MCP server config.toml names (it is not running,
-    /// a tool of its is left out): the server, and the whole sentence.
+    /// What is said once of an MCP server (it is not running, it was started again, a tool of
+    /// its is left out): the server, and the whole sentence.
     Mcp {
         server: String,
         note: String,

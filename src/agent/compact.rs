@@ -37,9 +37,12 @@ pub async fn run(
     };
     let cancel = shared.begin_run();
     let cx = cx.picked(transcript, shared);
-    let outcome = match compact(&cx, transcript, shared, &cancel, focus, why).await {
-        Ok(_) => Outcome::Done,
-        Err(_) => Outcome::Failed,
+    let outcome = match cx.refresh_tools(&cancel).await {
+        true => match compact(&cx, transcript, shared, &cancel, focus, why).await {
+            Ok(_) => Outcome::Done,
+            Err(_) => Outcome::Failed,
+        },
+        false => Outcome::Aborted,
     };
     let ended = Ended { outcome, turns: 1 };
     (cx.emit)(AgentEvent::RunEnd(ended));

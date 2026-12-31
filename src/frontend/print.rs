@@ -86,11 +86,8 @@ pub async fn run(
         declined: Mutex::new(Vec::new()),
     };
     let emit = |event: AgentEvent| out.event(event);
-    for (server, note) in mcp.notes() {
-        emit(AgentEvent::Mcp {
-            server: server.clone(),
-            note: note.clone(),
-        });
+    for (server, note) in mcp.take_notes() {
+        emit(AgentEvent::Mcp { server, note });
     }
     let cx = RunCtx {
         app,

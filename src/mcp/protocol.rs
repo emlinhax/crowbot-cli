@@ -67,7 +67,7 @@ pub struct ToolPage {
 }
 
 /// A tool as its server describes it.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct ToolInfo {
     pub name: String,
     #[serde(default)]
@@ -80,7 +80,7 @@ pub struct ToolInfo {
 }
 
 /// What a server says of how a tool behaves; hints, not promises.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Annotations {
     /// It changes nothing.
     #[serde(rename = "readOnlyHint", default)]

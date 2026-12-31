@@ -48,7 +48,7 @@ pub async fn run_child(parent: &Run<'_>, call_id: &str, kind: &Kind, prompt: Str
             usage: Usage::default(),
         };
     };
-    let tools = Toolbox::new(kinds::tools(kind, &cx.tools.now(), parent.depth() + 1));
+    let tools = Toolbox::fixed(kinds::tools(kind, &cx.tools.now(), parent.depth() + 1));
     let shared = parent.shared.child(parent.cancel.clone());
     let session = parent
         .session

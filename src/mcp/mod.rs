@@ -12,24 +12,28 @@ mod running;
 pub mod schema;
 pub mod server;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, join_all};
 
 use crate::config::paths::Paths;
 use crate::config::settings::Settings;
 use crate::io::http::Http;
+use crate::live::lock::lock;
 use crate::text::template::fill;
 use protocol::DATA;
 use running::Running;
 use server::Server;
 
+/// What the user hears once of a server: its name, and whole sentences.
+pub type Note = (String, String);
+
 /// The session's servers, by name.
 pub struct Servers {
     enabled: Vec<Arc<Server>>,
     off: Vec<String>,
-    /// What is said of a server once, when the session starts: by its name, whole sentences.
-    notes: Vec<(String, String)>,
+    /// What the user has yet to hear of them.
+    notes: Mutex<Vec<Note>>,
     /// The apps listing each server found in their settings, by name.
     from: std::collections::BTreeMap<String, String>,
 }
@@ -74,9 +78,9 @@ impl Servers {
             Server::start(name, Box::new(start))
         });
         let enabled: Vec<_> = join_all(started).await.into_iter().map(Arc::new).collect();
-        let mut servers = Self {
+        let servers = Self {
             off: off.into_iter().map(|(name, _)| name.clone()).collect(),
-            notes: settings.found_notes.clone(),
+            notes: Mutex::new(settings.found_notes.clone()),
             from: settings
                 .mcp
                 .iter()
@@ -87,7 +91,7 @@ impl Servers {
         for server in enabled {
             if let State::Failed(why) = server.state() {
                 let vars = [("server", server.name.as_str()), ("why", &why)];
-                servers.note(&server.name, fill(&DATA.text.not_running, &vars));
+                servers.note((server.name.clone(), fill(&DATA.text.not_running, &vars)));
             }
         }
         servers
@@ -98,14 +102,19 @@ impl Servers {
         &self.enabled
     }
 
-    /// What is said of the servers once, when the session starts: those that did not start,
-    /// and tools left out.
-    pub fn notes(&self) -> &[(String, String)] {
-        &self.notes
+    /// Keeps `note` for whoever next asks what there is to say.
+    pub fn note(&self, note: Note) {
+        lock(&self.notes).push(note);
     }
 
-    pub fn note(&mut self, server: &str, note: String) {
-        self.notes.push((server.to_owned(), note));
+    /// What the user has yet to hear, handed over once.
+    pub fn take_notes(&self) -> Vec<Note> {
+        std::mem::take(&mut lock(&self.notes))
+    }
+
+    /// Asks each server that has said its tools changed for them again, all at once.
+    pub async fn relist(&self) {
+        join_all(self.enabled.iter().map(|s| s.relist())).await;
     }
 
     /// Every server and how it stands, by name.
@@ -133,6 +142,17 @@ impl Servers {
                 instructions: run.instructions.clone(),
             })
             .collect()
+    }
+
+    /// These servers, already started, for a test that plays them.
+    #[cfg(test)]
+    pub fn of(servers: Vec<Server>) -> Self {
+        Self {
+            enabled: servers.into_iter().map(Arc::new).collect(),
+            off: Vec::new(),
+            notes: Mutex::default(),
+            from: std::collections::BTreeMap::new(),
+        }
     }
 
     /// Stops every server, all at once.

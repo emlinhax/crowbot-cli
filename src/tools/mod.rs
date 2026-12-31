@@ -307,6 +307,7 @@ impl<T: Tool> AnyTool for T {
 }
 
 /// The tools a run offers, in the order the model is shown them.
+#[derive(Clone)]
 pub struct Registry {
     entries: Vec<Entry>,
 }

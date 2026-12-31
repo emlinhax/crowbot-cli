@@ -3,7 +3,7 @@
 //! program's stdin and stdout) is not this file's concern.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::io::clock;
+use crate::live::lock::lock;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -45,6 +46,8 @@ pub struct Rpc {
     next: AtomicU64,
     /// Why the server stopped, once it has.
     closed: Arc<Mutex<Option<String>>>,
+    /// It has said that its tools are not the ones it listed last.
+    tools_changed: Arc<AtomicBool>,
 }
 
 impl Rpc {
@@ -56,11 +59,13 @@ impl Rpc {
     ) -> Self {
         let waiting = Waiting::default();
         let closed = Arc::new(Mutex::new(None));
+        let tools_changed = Arc::new(AtomicBool::new(false));
         tokio::spawn(dispatch(
             incoming,
             outgoing.clone(),
             waiting.clone(),
             closed.clone(),
+            tools_changed.clone(),
             gone,
         ));
         Self {
@@ -68,15 +73,18 @@ impl Rpc {
             waiting,
             next: AtomicU64::new(1),
             closed,
+            tools_changed,
         }
+    }
+
+    /// Whether the server has said, since this was last asked, that its tools changed.
+    pub fn take_tools_changed(&self) -> bool {
+        self.tools_changed.swap(false, Ordering::Relaxed)
     }
 
     /// Why the server stopped, if it has.
     pub fn closed(&self) -> Option<String> {
-        self.closed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        lock(&self.closed).clone()
     }
 
     /// Asks `method` and waits up to `limit` for the answer; given up on before it comes (past
@@ -140,15 +148,12 @@ impl Drop for Forget<'_> {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 async fn dispatch(
     mut incoming: mpsc::UnboundedReceiver<Result<String, impl Into<Gone>>>,
     outgoing: mpsc::UnboundedSender<String>,
     waiting: Waiting,
     closed: Arc<Mutex<Option<String>>>,
+    tools_changed: Arc<AtomicBool>,
     gone: String,
 ) {
     let Gone { why, refused } = loop {
@@ -171,9 +176,9 @@ async fn dispatch(
                 };
                 let _ = outgoing.send(answer.to_string());
             }
-            // CEILING: notifications are ignored, `notifications/tools/list_changed` among them:
-            // a server's tools are the ones it listed at the start. Upgrade: list them again and
-            // offer the new list from the next run on.
+            (Some("notifications/tools/list_changed"), None) => {
+                tools_changed.store(true, Ordering::Relaxed);
+            }
             (Some(_), None) => {}
             (None, Some(id)) => {
                 let Some(id) = id.as_u64() else { continue };
@@ -257,6 +262,20 @@ mod tests {
             ))
             .unwrap();
         assert_eq!(sent(out.recv().await)["error"]["code"], -32601);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_says_its_tools_changed_is_heard_once() {
+        let (rpc, mut out, answers) = pair();
+        assert!(!rpc.take_tools_changed());
+        let changed = json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"});
+        answers.send(Ok(changed.to_string())).unwrap();
+        // Lines are read in order, so the ping's answer comes after the notification was heard.
+        let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
+        answers.send(Ok(ping.to_string())).unwrap();
+        out.recv().await.unwrap();
+        assert!(rpc.take_tools_changed());
+        assert!(!rpc.take_tools_changed());
     }
 
     #[tokio::test]

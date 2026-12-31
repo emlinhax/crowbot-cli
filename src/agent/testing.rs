@@ -169,7 +169,7 @@ impl Harness {
         on: impl Fn(&AgentEvent, &Shared) + Send + Sync,
     ) -> (Ended, Transcript, Vec<Value>) {
         let shell = self.app.settings.shell.as_deref();
-        let tools = Toolbox::new(Registry::builtin(shell));
+        let tools = Toolbox::fixed(Registry::builtin(shell));
         let events = Mutex::new(Vec::new());
         let emit = |event: AgentEvent| {
             on(&event, shared);

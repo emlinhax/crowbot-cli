@@ -14,10 +14,10 @@ use super::{Check, Output, Refusal, Registry, Spec, Tool, ToolCx};
 use crate::config::limits;
 use crate::data;
 use crate::live::event::AgentEvent;
-use crate::mcp::Servers;
 use crate::mcp::protocol::ToolInfo;
 use crate::mcp::schema;
 use crate::mcp::server::Server;
+use crate::mcp::{Note, Servers};
 use crate::permission::catalog;
 use crate::permission::gate::Ask;
 use crate::text::template::fill;
@@ -50,9 +50,9 @@ pub struct McpTool {
     read_only: bool,
 }
 
-/// Adds every running server's tools to `registry` after the others, servers in name order, so
-/// each request lists them alike; one the model cannot be offered is left out, said at the start.
-pub fn join(servers: &mut Servers, registry: &mut Registry) {
+/// Adds every server's tools to `registry` after the others, servers in name order, so each
+/// request lists them alike; what is said of those the model cannot be offered comes back.
+pub fn join(servers: &Servers, registry: &mut Registry) -> Vec<Note> {
     let mut left_out = Vec::new();
     for server in servers.enabled() {
         for info in &server.tools() {
@@ -70,9 +70,7 @@ pub fn join(servers: &mut Servers, registry: &mut Registry) {
             }
         }
     }
-    for (server, note) in left_out {
-        servers.note(&server, note);
-    }
+    left_out
 }
 
 impl McpTool {

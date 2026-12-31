@@ -1123,7 +1123,7 @@ the prompt holds.
 - [x] 24.4 a server that stopped is started again, at most `mcp.restarts` times a session; its call
       is made again only if it never went out or the server, started again, still calls the tool
       read-only; either way the model hears that the server lost what it held
-- [ ] 24.5 `tools/list_changed`: listed again before the next request, that server's tools replaced
+- [x] 24.5 `tools/list_changed`: listed again before the next request, that server's tools replaced
       where they stand
 - [ ] 24.6 servers start behind the welcome screen, and the first turn waits for them; `/status`
       says "starting"
