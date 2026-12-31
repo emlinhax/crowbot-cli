@@ -1,6 +1,8 @@
 //! The `zword` tool: one question about a binary, put to zword. It is offered only where zword is
 //! installed, since its schema is long. Its commands and their options are data/tools/zword.toml.
 
+mod store;
+
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -222,19 +224,20 @@ impl Tool for Zword {
                 let vars = [("command", args.command.as_str()), ("target", &args.target)];
                 fill(&DATA.text.failed, &[vars[0], vars[1], ("error", error)])
             };
-            let store = paths.zword_store();
-            let store = command.store.then(|| store.to_string_lossy());
-            let secs = limits::get().tools.zword_timeout_secs.value;
+            let kept = paths.zword_store();
+            let store = command.store.then(|| kept.to_string_lossy());
+            let limits = &limits::get().tools;
             let ended = proc::exec(&Program {
                 program: &proc::which(PROGRAM).unwrap_or_else(|| PROGRAM.into()),
                 args: &argv(&args, &target, store.as_deref()),
                 cwd: &paths.project,
                 env: &[],
                 unset: &[],
-                timeout: Duration::from_secs(secs),
+                timeout: Duration::from_secs(limits.zword_timeout_secs.value),
             })
-            .await
-            .map_err(|e| fail(&e.to_string()))?;
+            .await;
+            store::trim(&kept, limits.zword_store_bytes.value);
+            let ended = ended.map_err(|e| fail(&e.to_string()))?;
             answer(&ended).map(Output::ok).map_err(|e| fail(&e))
         })
     }

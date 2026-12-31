@@ -177,6 +177,17 @@ pub fn size(path: &Path) -> Option<u64> {
     std::fs::metadata(path).map(|m| m.len()).ok()
 }
 
+/// Size in bytes of a file, or of everything in a directory; links are not followed.
+pub fn size_all(path: &Path) -> u64 {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => (std::fs::read_dir(path).into_iter().flatten().flatten())
+            .map(|entry| size_all(&entry.path()))
+            .sum(),
+        Ok(meta) => meta.len(),
+        Err(_) => 0,
+    }
+}
+
 pub struct Entry {
     pub name: String,
     pub is_dir: bool,
