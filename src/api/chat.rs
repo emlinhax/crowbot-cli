@@ -124,8 +124,10 @@ async fn attempt_once(
     let mut aborted = false;
     loop {
         let next = tokio::select! {
-            next = events.next() => next,
+            // A stop wins over what has already arrived.
+            biased;
             () = cancel.cancelled() => { aborted = true; break; }
+            next = events.next() => next,
         };
         match next {
             None => break,
