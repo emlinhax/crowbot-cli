@@ -44,6 +44,8 @@ async fn a_session_starts_on_an_old_list_and_fetches_the_live_one_behind_it() {
         s.submit("/models");
         s.wait_for("fake-coder");
         s.send(ESC);
+        // Read in one go with the Ctrl+D that quits, it would be another key.
+        s.wait_gone("fake-coder");
     })
     .await;
     assert_eq!(fake.hits("/v1/models"), 2);
