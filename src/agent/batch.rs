@@ -1,5 +1,8 @@
 //! One reply's tool calls: cleared one by one in the order the model made them (prompts stay
-//! in order), then run together, with results kept in call order.
+//! in order), then run together, with results kept in call order. An edit ends a group: what comes
+//! after it is cleared once it has landed, and so sees the file as it left it.
+//! CEILING: a file that a shell command or a subagent writes is not waited for. Upgrade: compare
+//! the paths a later call names with what they changed.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -34,6 +37,12 @@ struct Cleared {
     asks: Vec<Ask>,
     /// Where it was checked, and so where it runs.
     cwd: PathBuf,
+}
+
+impl Cleared {
+    fn asks(&self, of: impl Fn(&Ask) -> bool) -> bool {
+        self.asks.iter().any(of)
+    }
 }
 
 /// Why a call does not run: what the model is told, and whether the run stops there.
@@ -74,7 +83,8 @@ pub(super) async fn run<'a>(
     history: &[Message],
     calls: &'a [ToolCall],
 ) -> Batch {
-    let mut cleared = Vec::with_capacity(calls.len());
+    let mut results = Vec::with_capacity(calls.len());
+    let mut group = Vec::new();
     let mut locks = Locks::new();
     let mut stop = false;
     for (i, call) in calls.iter().enumerate() {
@@ -84,24 +94,27 @@ pub(super) async fn run<'a>(
             let looping = doom_loop::looping(history, calls, i);
             clear(run, tools, &mut locks, looping, call).await
         };
-        if let Err(refused) = &slot {
-            stop |= refused.stop;
+        let edits = match &slot {
+            Ok(cleared) => cleared.asks(|a| a.permission == catalog::EDIT.name),
+            Err(refused) => {
+                stop |= refused.stop;
+                false
+            }
+        };
+        group.push(slot);
+        if edits || i + 1 == calls.len() {
+            let changes = |a: &Ask| catalog::changes_things(&a.permission);
+            if group.iter().flatten().any(|c| c.asks(changes)) && run.root().before.get().is_none()
+            {
+                snapshot(run).await;
+            }
+            let group = std::mem::take(&mut group);
+            let (done, declined) = settle(run, &calls[results.len()..=i], group).await;
+            results.extend(done);
+            stop |= declined;
         }
-        cleared.push(slot);
     }
-    let changes = cleared.iter().flatten().any(|c| {
-        c.asks
-            .iter()
-            .any(|a| catalog::changes_things(&a.permission))
-    });
-    if changes && run.root().before.get().is_none() {
-        snapshot(run).await;
-    }
-    let (results, declined) = settle(run, calls, cleared).await;
-    Batch {
-        results,
-        stop: stop || declined,
-    }
+    Batch { results, stop }
 }
 
 /// Keeps the files as they are, before the first call that may change them runs. When the

@@ -1096,6 +1096,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn calls_after_an_edit_see_the_file_as_it_left_it() {
+        let edit = json!({"path": "a.txt", "edits": [{"old_text": "one", "new_text": "two"}]});
+        let calls = [
+            ("c1", "write", json!({"path": "a.txt", "content": "one\n"})),
+            ("c2", "edit", edit),
+            ("c3", "read", json!({"path": "a.txt"})),
+        ];
+        let h = Harness::new(vec![reply("", &calls, "tool_calls"), text("ok")]).await;
+        let (_, transcript, events) = h.run(&shared("auto"), |_, _| {}).await;
+        let results: Vec<_> = transcript
+            .messages
+            .iter()
+            .filter_map(|m| match m {
+                Message::Tool(result) => Some(result),
+                _ => None,
+            })
+            .collect();
+        let ids: Vec<&str> = results.iter().map(|r| r.call_id.as_str()).collect();
+        assert_eq!(ids, ["c1", "c2", "c3"]);
+        assert!(results.iter().all(|r| !r.is_error), "{results:?}");
+        assert!(results[2].content.contains("two"), "{results:?}");
+        let tools: Vec<&str> = events
+            .iter()
+            .filter_map(|e| e["type"].as_str().filter(|t| t.starts_with("tool_")))
+            .collect();
+        assert_eq!(tools, ["tool_start", "tool_end"].repeat(3));
+    }
+
+    /// The first write is turned down, so nothing after it is cleared or run.
+    #[tokio::test]
+    async fn an_edit_turned_down_stops_the_calls_after_it() {
+        let calls = [
+            ("c1", "write", json!({"path": "a.txt", "content": "x"})),
+            ("c2", "write", json!({"path": "b.txt", "content": "x"})),
+        ];
+        let h = Harness::new(vec![reply("", &calls, "tool_calls")]).await;
+        let asked = Mutex::new(0);
+        let (ended, transcript, _) = h
+            .run(&shared("manual"), |event, shared| {
+                if let AgentEvent::Prompt { id, .. } = event {
+                    *asked.lock().unwrap() += 1;
+                    shared.prompts.answer(*id, Reply::No { feedback: None });
+                }
+            })
+            .await;
+        assert_eq!(ended.outcome, Outcome::Rejected);
+        assert_eq!(asked.into_inner().unwrap(), 1);
+        let refused = transcript
+            .messages
+            .iter()
+            .filter(|m| matches!(m, Message::Tool(r) if r.refused.as_deref() == Some("rejected")));
+        assert_eq!(refused.count(), 2);
+    }
+
+    #[tokio::test]
     async fn a_refusal_reaches_the_model_as_what_it_is() {
         let h = Harness::new(vec![
             reply(

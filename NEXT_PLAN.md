@@ -1152,7 +1152,7 @@ either runs. The configured check only runs where git keeps snapshots. A summary
 todos. A dev server dies with the command that started it, and a subagent that answered cannot be
 asked again. The ideas are from tlw2's PR #5, the code is ours. What the user approved stays what
 runs: working in the background asks as the same command does, and a job never outlives the session.
-- [ ] 25.1 the calls after an edit in the same reply wait for it; shell and `task` calls still run
+- [x] 25.1 the calls after an edit in the same reply wait for it; shell and `task` calls still run
       together
 - [ ] 25.2 the configured check runs after any change, with or without git; commands that only
       inspect are none
