@@ -1180,3 +1180,17 @@ runs: working in the background asks as the same command does, and a job never o
   `usage` of a summary in a session file has the cached share. Worth reading after the next smoke run.
 - Open: the model hears that a background command ended only when it looks. /undo leaves one running
   (`CEILING:` in `live/jobs.rs`).
+
+## M26 — Tools: GitHub's search, pages that need a browser, and zword (planned 2026-12-31)
+The model finds code on GitHub by guessing URLs for webfetch, a page drawn by a script comes back
+empty, and `decompile` has no answer where zword would. Each is a program or a service the user may
+have, so each is there only where it works: a tool costs every request its schema. The ideas are
+from tlw2's PR #5, the code is ours.
+- [ ] 26.1 `github_search`: each kind of thing to find is a table in its data file; its own
+      permission, which PLAN allows as it allows webfetch; `explore` has it; the prompt says when a
+      token goes along
+- [ ] 26.2 webfetch draws a page with obscura where that is installed; it reaches a private address
+      only when that is the host asked for
+- [ ] 26.3 `zword`, listed only where it is installed; its commands and their flags are data, and a
+      command takes no flag but its own
+- [ ] 26.4 README, one e2e run, and what M26 learned
