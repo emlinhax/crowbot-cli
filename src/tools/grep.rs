@@ -39,6 +39,10 @@ pub struct Args {
     #[serde(default)]
     ignore_case: bool,
     #[serde(default)]
+    literal: bool,
+    #[serde(default)]
+    multiline: bool,
+    #[serde(default)]
     context: usize,
     #[serde(default)]
     output: Shape,
@@ -105,6 +109,9 @@ impl Tool for Grep {
             };
             let query = io::search::Grep {
                 roots,
+                // A line break in the pattern itself could not match any other way.
+                multiline: args.multiline || args.pattern.contains('\n'),
+                literal: args.literal,
                 pattern: args.pattern,
                 glob: args.glob,
                 ignore_case: args.ignore_case,
@@ -206,6 +213,19 @@ mod tests {
         assert_eq!(files, ["a.txt", "b.txt"]);
         let counts = grep(json!({"pattern": "hit", "glob": "b.txt", "output": "count"})).await;
         assert_eq!(counts, "b.txt: 2");
+    }
+
+    #[tokio::test]
+    async fn text_is_found_as_written_and_across_lines() {
+        let project = Project::new();
+        project.write("a.rs", "f(a[0]);\nif x {\n    g(a[0]);\n}\n");
+        let grep = |args: Value| async { project.run(&Grep, args).await.content };
+        let literal = grep(json!({"pattern": "f(a[0])", "literal": true})).await;
+        assert_eq!(literal, "a.rs:1: f(a[0]);");
+        // Its line break says the pattern crosses lines, whether or not `multiline` does.
+        let two = "if x {\n    g(";
+        let across = grep(json!({"pattern": two, "literal": true})).await;
+        assert_eq!(across, "a.rs:2: if x {\na.rs:3: g(a[0]);");
     }
 
     #[tokio::test]

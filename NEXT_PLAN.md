@@ -1082,7 +1082,7 @@ logout the "guest" calls still go out logged in. The rest are small, and most of
 - [x] 23.7 a file a command names is asked about where the shell is, not in the project (a hole found
       on the way: `cd` runs unasked, and the next call's `cat` was then read as a project file's);
       bash follows every `cd` it can read, not just a leading one
-- [ ] 23.8 grep takes `literal` and `multiline`
+- [x] 23.8 grep takes `literal` and `multiline`
 - [ ] 23.9 `wl-copy` on Wayland; `login` keeps a stored key that still works; typing filters
       `/resume`; `update --check`
 - [ ] 23.10 README, one e2e run, and what M23 learned
