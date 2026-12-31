@@ -1,4 +1,4 @@
 name = "update"
 summary = "Update to the newest release now (sessions also do it daily)"
-usage = "update"
+usage = "update [--check]"
 scope = ["cli"]

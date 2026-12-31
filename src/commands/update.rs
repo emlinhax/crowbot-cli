@@ -20,8 +20,11 @@ impl Command for Update {
         args: &'a [String],
     ) -> BoxFuture<'a, anyhow::Result<Outcome>> {
         Box::pin(async move {
-            cx.no_args(&SPEC, args)?;
-            let outcome = update::now(&cx.app.http, &cx.app.paths, update::Tell::Here).await?;
+            let outcome = match args {
+                [] => update::now(&cx.app.http, &cx.app.paths, update::Tell::Here).await?,
+                [flag] if flag == "--check" => update::check(&cx.app.http).await?,
+                _ => return Err(cx.usage(&SPEC)),
+            };
             Ok(outcome.say().into())
         })
     }

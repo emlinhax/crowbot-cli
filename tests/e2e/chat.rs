@@ -181,6 +181,10 @@ async fn a_development_build_says_it_has_no_release_to_update_from() {
     let update = sandbox.run(&fake.url, &["update"], None).await;
     assert_eq!(update.code(), Some(1));
     update.stderr_has("development build");
+    let check = sandbox.run(&fake.url, &["update", "--check"], None).await;
+    check.stderr_has("development build");
+    let stray = sandbox.run(&fake.url, &["update", "now"], None).await;
+    stray.stderr_has("usage: crowbot update [--check]");
     let version = sandbox.run(&fake.url, &["--version"], None).await;
     let out = version.success().stdout();
     assert_eq!(out.trim(), format!("crowbot {}", env!("CARGO_PKG_VERSION")));
