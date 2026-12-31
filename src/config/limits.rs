@@ -164,6 +164,7 @@ pub struct SubagentLimits {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebfetchLimits {
+    pub quiet_secs: Limit<u64>,
     pub draw_secs: Limit<u64>,
 }
 

@@ -17,19 +17,42 @@ pub fn find() -> Option<PathBuf> {
     proc::which("obscura")
 }
 
+/// A page is drawn once it asks the network for nothing more, as its text often comes that way. One
+/// that never stops asking is drawn as it stands.
 pub async fn read(program: &Path, cwd: &Path, url: &Url) -> Result<Page, String> {
     let limits = limits::get();
+    let quiet = limits.webfetch.quiet_secs.value;
+    match draw(program, cwd, url, "networkidle0", quiet).await {
+        Ok(page) => Ok(page),
+        Err(_) => {
+            let loaded = limits.http.fetch_timeout_secs.value;
+            draw(program, cwd, url, "load", loaded).await
+        }
+    }
+}
+
+/// The page as obscura has it when `until` comes, which may take `secs`.
+async fn draw(
+    program: &Path,
+    cwd: &Path,
+    url: &Url,
+    until: &str,
+    secs: u64,
+) -> Result<Page, String> {
+    let secs = secs.to_string();
     let mut args = [
         "fetch",
         url.as_str(),
         "--dump",
         "markdown",
         "--quiet",
+        "--wait-until",
+        until,
         "--timeout",
+        &secs,
     ]
     .map(str::to_owned)
     .to_vec();
-    args.push(limits.http.fetch_timeout_secs.value.to_string());
     // A page on the web has no business with this machine or its network.
     if is_local(url) {
         args.push("--allow-private-network".to_owned());
@@ -40,7 +63,7 @@ pub async fn read(program: &Path, cwd: &Path, url: &Url) -> Result<Page, String>
         cwd,
         env: &[],
         unset: &[],
-        timeout: Duration::from_secs(limits.webfetch.draw_secs.value),
+        timeout: Duration::from_secs(limits::get().webfetch.draw_secs.value),
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -116,7 +139,13 @@ mod tests {
         let page = drawn("echo \"$@\"", "https://example.com/a").await.unwrap();
         assert_eq!(
             page.text.trim(),
-            "https://example.com/a --dump markdown --quiet --timeout 30"
+            "https://example.com/a --dump markdown --quiet --wait-until networkidle0 --timeout 15"
+        );
+        let restless = "case \"$*\" in *networkidle0*) exit 1;; esac; echo \"$@\"";
+        let page = drawn(restless, "https://example.com/a").await.unwrap();
+        assert_eq!(
+            page.text.trim(),
+            "https://example.com/a --dump markdown --quiet --wait-until load --timeout 30"
         );
         let page = drawn("echo \"$@\"", "http://localhost:1/").await.unwrap();
         assert!(
