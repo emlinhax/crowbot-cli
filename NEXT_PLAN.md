@@ -1209,3 +1209,19 @@ from tlw2's PR #5, the code is ours.
   commands take only the options listed with them, and `--` ends the options before the model's text.
 - Open: a real page through obscura and a real binary through zword, on a machine that has them.
 - Open: zword's store grows by a copy of each file it analyses, and nothing removes one.
+
+## M27 — The session and its commands: undo beside input, what went on, and what it may cost (planned 2026-12-31)
+Putting files back holds the screen still, a stale model list holds up the start, and nothing in a
+session says what it changed, where its money went or why a call would be refused. A run can spend
+without end. The ideas are from tlw2's PR #5, the code is ours. A cap is off until it is set, and a
+session file written before this one loads as it did.
+- [ ] 27.1 /undo and /retry put the files back beside input; until they are back Enter leaves the
+      text where it is, and quitting waits
+- [ ] 27.2 a stale model list is used at once and fetched anew behind the session, up to an age;
+      `crowbot models` still waits for the current one
+- [ ] 27.3 on the command line a name that only a session has, with words after it, is a prompt
+- [ ] 27.4 commands: `/doctor`, `/stats`, `/diff`, `/permissions <permission> <target>` and
+      `crowbot trust status|allow|revoke`
+- [ ] 27.5 `[budget]`: a cap for a prompt and one for a session, asked about when reached; a run
+      that cannot ask ends with the outcome `budget`
+- [ ] 27.6 README, one e2e run, and what M27 learned
