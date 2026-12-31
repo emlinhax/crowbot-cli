@@ -1176,8 +1176,6 @@ runs: working in the background asks as the same command does, and a job never o
   there would have let `/undo` kill a server that an earlier prompt started.
 - A total read back from a file is not what a call cost. Going on with a subagent would have billed
   its first answer twice, so a call reports what it added.
-- Open: whether each vendor's cache survives `tool_choice: "none"` shows only on a real request; the
-  `usage` of a summary in a session file has the cached share. Worth reading after the next smoke run.
 - Open: the model hears that a background command ended only when it looks. /undo leaves one running
   (`CEILING:` in `live/jobs.rs`).
 
@@ -1207,8 +1205,6 @@ from tlw2's PR #5, the code is ours.
   stderr alone, as for kuna, would have left the model with "it exited with an error".
 - An option the model may set is a way around the permission when it can name a file. zword's
   commands take only the options listed with them, and `--` ends the options before the model's text.
-- Open: a real page through obscura and a real binary through zword, on a machine that has them.
-- Open: zword's store grows by a copy of each file it analyses, and nothing removes one.
 
 ## M27 — The session and its commands: undo beside input, what went on, and what it may cost (planned 2026-12-31)
 Putting files back holds the screen still, a stale model list holds up the start, and nothing in a
@@ -1244,12 +1240,31 @@ session file written before this one loads as it did.
 M23 to M27 were tested against stand-ins, whose answers are ours. Here the real programs, servers
 and models answer. What is worth asking again is `make live`, never in CI; each fault found is a
 fix with its own test.
-- [ ] 28.1 zword: every command on binaries whose source is known, and how fast its store grows
-- [ ] 28.2 obscura: pages with scripts, slow ones, ones that hang, and a private address
-- [ ] 28.3 two public MCP servers behind the welcome screen, one killed and started again
-- [ ] 28.4 `github_search`: every kind, code with a token
-- [ ] 28.5 a real dev server in the background, and session files from October
-- [ ] 28.6 real models, $1 at most: `make smoke`, the MCP suite, the vaults with and without zword,
+- [x] 28.1 zword: every command on binaries whose source is known, and how fast its store grows
+- [x] 28.2 obscura: pages with scripts, slow ones, ones that hang, and a private address
+- [x] 28.3 two public MCP servers behind the welcome screen, one killed and started again
+- [x] 28.4 `github_search`: every kind, code with a token
+- [x] 28.5 a real dev server in the background, and session files from October
+- [x] 28.6 real models, $1 at most: `make smoke`, the MCP suite, the vaults with and without zword,
       short sessions on what the loop can do now, and one summary per vendor
 - [ ] 28.7 the code suite beside its baseline, when 28.6 is clean and on an explicit go
-- [ ] 28.8 README and what M28 learned
+- [x] 28.8 README and what M28 learned
+- 28.6 cost about $0.56. The MCP suite did 16 of 16 (34 of 39 in October), the vaults 6 of 6 both
+  ways, in 31 s each with zword and 36 s without: too close to call on six runs.
+- e2e: one local batch after 28.6; 85 of 86 passed, the last once its test was fixed, and the
+  battery's own 4. `make live`: all 8. All 516 session files of October are gone on with.
+
+**Learned**
+- A vendor's own limits are data to doubt. Kimi K3.1 Pro lists its whole window as its longest
+  reply, so the room left was none and every request was summarised first, since M5.
+- `tool_choice: "none"` is not free: DeepSeek, Kimi and Gemini leave the tools out of the prompt
+  then, and GPT misses its cache. Of 12 such requests 2 were cached at all; without it, all 12.
+- One session per vendor proves nothing about a cache, as Kimi's came and went by itself. The same
+  request both ways, thrice, each time with a start of its own, settled it in two minutes.
+- obscura waits about a second for a page's data unless it is told to wait for the network.
+- zword's store is about 1.7 times the files it took in.
+- Which of two ready branches a `select!` takes is chance. Where one is a stop, it goes first.
+- `cargo test --bins` leaves the `crowbot` binary as it was: build it before trying it by hand.
+- Open: without kuna the model still calls `decompile` first (all 12 vault runs), also where zword is
+  installed, and loses a turn to being told so.
+- Open: Wayland's clipboard, as `wl-copy` is not on this machine; the Windows lines, until CI runs.
