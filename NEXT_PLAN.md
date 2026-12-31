@@ -1193,4 +1193,19 @@ from tlw2's PR #5, the code is ours.
       only when that is the host asked for
 - [x] 26.3 `zword`, listed only where it is installed; its commands and their flags are data, and a
       command takes no flag but its own
-- [ ] 26.4 README, one e2e run, and what M26 learned
+- [x] 26.4 README, one e2e run, and what M26 learned
+- e2e: one local batch after 26.3, all 81 and the battery's own 4 passed. By hand: the
+  `github_search` card names the token that goes along. The places of GitHub's fields were checked
+  against real answers for repositories, issues, commits and users; code needs a token, so its
+  fields are from GitHub's documentation. obscura and zword were not run: their command lines are
+  from their own reference and source, and stand-ins answer for them in the tests.
+
+**Learned**
+- A page is fetched first and drawn only when it has scripts, so a page of plain text starts no
+  browser, and a browser that fails still leaves what was fetched.
+- zword says why it failed on stdout, as JSON, and only a refused command line on stderr. Reading
+  stderr alone, as for kuna, would have left the model with "it exited with an error".
+- An option the model may set is a way around the permission when it can name a file. zword's
+  commands take only the options listed with them, and `--` ends the options before the model's text.
+- Open: a real page through obscura and a real binary through zword, on a machine that has them.
+- Open: zword's store grows by a copy of each file it analyses, and nothing removes one.
