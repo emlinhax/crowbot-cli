@@ -1,0 +1,11 @@
+description = "`crowbot permissions` judges a shell line command by command and names the rule for each"
+args = ["permissions", "bash", "git", "status", "&&", "rm", "-rf", "build"]
+home_files = { "config.toml" = "[[permission]]\npermission = \"bash\"\npattern = \"rm *\"\naction = \"deny\"\n" }
+
+[expect]
+exit = 0
+stdout_contains = [
+  "A rule refuses it: `bash rm -rf build`.",
+  "- `bash rm -rf build`: the rule `bash rm *` says deny",
+  "- `bash git status`: the rule `bash ",
+]

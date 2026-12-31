@@ -33,6 +33,7 @@ struct Text {
     no_undo: String,
     updates_on: String,
     updates_off: String,
+    updates_source: String,
     update_failed: String,
     found: String,
     missing: String,
@@ -118,9 +119,10 @@ fn shell(app: &App) -> String {
 }
 
 fn updates(app: &App) -> String {
-    let updates = match app.settings.auto_update {
-        true => &TEXT.updates_on,
-        false => &TEXT.updates_off,
+    let updates = match (release::tag(), app.settings.auto_update) {
+        (None, _) => &TEXT.updates_source,
+        (_, true) => &TEXT.updates_on,
+        (_, false) => &TEXT.updates_off,
     };
     match update::last_error(&app.paths) {
         Some(error) => fill(

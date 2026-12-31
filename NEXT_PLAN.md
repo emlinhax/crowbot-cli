@@ -1224,4 +1224,18 @@ session file written before this one loads as it did.
       `crowbot trust status|allow|revoke`
 - [x] 27.5 `[budget]`: a cap for a prompt and one for a session, asked about when reached; a run
       that cannot ask ends with the outcome `budget`
-- [ ] 27.6 README, one e2e run, and what M27 learned
+- [x] 27.6 README, one e2e run, and what M27 learned
+- e2e: one local batch after 27.5, all 86 and the battery's own 4 passed; the scenarios for
+  `doctor` and `permissions` came after it and passed. By hand: the screens of `/stats` and of the
+  question at a cap, and what `doctor` and `permissions` print.
+
+**Learned**
+- AUTO passes over deny rules by design, which is easy to forget. `/permissions` names the rule it
+  passes over.
+- /diff takes a snapshot beside a prompt that may take its own, and two at once would meet on the
+  shadow's one index and switch /undo off. Taking one now waits for the other.
+- A `"""` string in TOML drops its first newline, so a blank line at its start is lost. `/stats` ran
+  its two tables together; only its screen showed it, as the test had left those lines out.
+- The caps needed the count the bottom bar kept for itself. The meter keeps the one count now, and
+  it includes a summary that failed after it was paid for.
+- Open: a reply's cost is known when it has arrived, so replies under way go past a cap.
