@@ -176,6 +176,7 @@ Inside the session, `/help` lists the commands:
 | `/presets [new <name>]` | the presets with their rules, to pick one; `new` writes one to edit |
 | `/resume` | go on with an earlier session in this project; typing narrows the list |
 | `/undo`, `/retry` | take back the last prompt and what followed it, files too; `/retry` then sends it again |
+| `/diff` | how the files differ from before this conversation first changed one: its edits, commands and subagents, and your own changes since |
 | `/compact [focus]` | summarise earlier turns now, keeping `focus` in mind |
 | `/doctor` | what crowbot needs on this machine: account, settings files, shell, git for `/undo`, updates, helper programs (also `crowbot doctor`) |
 | `/permissions <permission> <target>` | whether a call would be allowed, asked about or refused in this mode, and by which rule: `/permissions bash make deploy` (also `crowbot permissions …`) |

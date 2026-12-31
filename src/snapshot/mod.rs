@@ -44,6 +44,8 @@ pub struct Shadow {
     git: Option<Git>,
     /// Why snapshots are off: never on, or stopped after a failure.
     off: Mutex<Option<String>>,
+    /// Held while a snapshot is taken: two at once fight over the one index.
+    taking: tokio::sync::Mutex<()>,
 }
 
 /// What a restore put back.
@@ -90,6 +92,7 @@ impl Shadow {
         let shadow = Self {
             git: Some(git),
             off: Mutex::new(None),
+            taking: tokio::sync::Mutex::default(),
         };
         if let Err(e) = shadow.prepare(paths).await {
             shadow.stop(&e);
@@ -102,6 +105,7 @@ impl Shadow {
         Self {
             git: None,
             off: Mutex::new(Some(why)),
+            taking: tokio::sync::Mutex::default(),
         }
     }
 
@@ -114,6 +118,7 @@ impl Shadow {
     /// for the session.
     pub async fn take(&self) -> Option<String> {
         let git = self.on()?;
+        let _taking = self.taking.lock().await;
         let taken = async {
             git.run(&args(&["add", "-A"])).await?;
             let out = git.run(&args(&["write-tree"])).await?;
@@ -170,6 +175,25 @@ impl Shadow {
             }
         }
         Ok(restored)
+    }
+
+    /// The unified diff from snapshot `before` to the files as they are now.
+    pub async fn diff(&self, before: &str) -> Result<String, String> {
+        let off = || self.off().unwrap_or_default();
+        let git = self.on().ok_or_else(off)?;
+        let now = self.take().await.ok_or_else(off)?;
+        let out = git
+            .run(&args(&[
+                "diff-tree",
+                "-r",
+                "-p",
+                "--no-ext-diff",
+                "--no-textconv",
+                before,
+                &now,
+            ]))
+            .await?;
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     fn on(&self) -> Option<&Git> {
@@ -304,6 +328,10 @@ mod tests {
         write(&paths, "with space [x].txt", b"changed too");
         write(&paths, "new.txt", b"added");
         io::fs::remove(&paths.project.join("gone.txt")).unwrap();
+        let diff = shadow.diff(&before).await.unwrap();
+        for line in ["-line one\r", "+changed", "+added", "-to be deleted"] {
+            assert!(diff.contains(line), "{line} not in\n{diff}");
+        }
         // The home inside the project is never part of a snapshot.
         io::fs::make_dir(&paths.home).unwrap();
         io::fs::write_atomic(

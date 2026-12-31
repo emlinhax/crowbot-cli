@@ -1,0 +1,4 @@
+name = "diff"
+summary = "Show how the files differ from before this conversation first changed one"
+usage = "diff"
+scope = ["session"]

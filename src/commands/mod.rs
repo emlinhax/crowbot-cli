@@ -94,6 +94,8 @@ pub enum Effect {
     Undo,
     /// `Undo`, then send the prompt again.
     Retry,
+    /// Show what the conversation changed on disk.
+    Diff,
     /// Summarise earlier turns, keeping `focus` in mind.
     Compact {
         focus: Option<String>,
@@ -190,6 +192,7 @@ pub static COMMANDS: &[&dyn Command] = &[
     &fixed::RESUME,
     &fixed::UNDO,
     &fixed::RETRY,
+    &fixed::DIFF,
     &compact::Compact,
     &jobs::Jobs,
     &fixed::QUIT,

@@ -60,6 +60,11 @@ pub static RETRY: Fixed = Fixed {
     effect: || Effect::Retry,
 };
 
+pub static DIFF: Fixed = Fixed {
+    spec: super::spec!("diff"),
+    effect: || Effect::Diff,
+};
+
 pub static QUIT: Fixed = Fixed {
     spec: super::spec!("quit"),
     effect: || Effect::Quit,

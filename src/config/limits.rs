@@ -299,6 +299,7 @@ pub struct TextLimits {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TuiLimits {
+    pub diff_lines: Limit<usize>,
     pub frame_ms: Limit<u64>,
     pub spinner_ms: Limit<u64>,
     pub paste_gap_ms: Limit<u64>,

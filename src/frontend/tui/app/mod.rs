@@ -78,6 +78,8 @@ enum Step<'a> {
     Undo {
         again: bool,
     },
+    /// Show what the conversation changed on disk.
+    Diff,
     /// Summarise earlier turns, keeping this in mind.
     Compact(Option<String>),
     /// Run beside input: a session command, or what one of them asked for.
@@ -416,6 +418,13 @@ impl<'a> Tui<'a> {
                         Some(undone) => undo = Some(self.put_back(undone, owned, again)),
                         None => transcript = Some(owned),
                     },
+                    None => self.say_busy(),
+                },
+                Step::Diff => match &transcript {
+                    Some(owned) => {
+                        let before = owned.first_snapshot().map(|snap| snap.before.clone());
+                        work.push(command::diff(self.shadow, before));
+                    }
                     None => self.say_busy(),
                 },
                 // A turn holds the transcript while it runs.

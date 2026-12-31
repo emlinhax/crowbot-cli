@@ -7,9 +7,11 @@ use crate::api::account::{self, Me};
 use crate::api::error::ApiError;
 use crate::app::App;
 use crate::commands::{self, Ctx, Missing, Outcome, Scope, Session};
+use crate::config::limits;
 use crate::frontend::tui::ui;
 use crate::mcp::Servers;
 use crate::models::{self, Catalog, Want};
+use crate::snapshot::Shadow;
 use crate::text::template;
 
 /// What finished in the background.
@@ -79,6 +81,47 @@ pub fn start_servers(servers: &Servers) -> BoxFuture<'_, Work> {
     })
 }
 
+/// How the files differ from the snapshot `before`, whoever changed them.
+pub fn diff(shadow: &Shadow, before: Option<String>) -> BoxFuture<'_, Work> {
+    let words = &ui::get().diff;
+    Box::pin(async move {
+        let Some(before) = before else {
+            return Work::Command(Ok(words.none.as_str().into()));
+        };
+        Work::Command(match shadow.diff(&before).await {
+            Ok(diff) if diff.is_empty() => Ok(words.same.as_str().into()),
+            Ok(diff) => Ok(shown(&diff).into()),
+            Err(why) => Err(anyhow::anyhow!(template::fill(
+                &words.failed,
+                &[("why", &why)]
+            ))),
+        })
+    })
+}
+
+/// `diff` as markdown, its start alone when it is too long to read here.
+fn shown(diff: &str) -> String {
+    let most = limits::get().tui.diff_lines.value;
+    let lines: Vec<&str> = diff.lines().collect();
+    let text = lines[..lines.len().min(most)].join("\n");
+    // A fence longer than any run of backticks in the files.
+    let longest = text.split(|c| c != '`').map(str::len).max();
+    let fence = "`".repeat(longest.unwrap_or(0).max(2) + 1);
+    let mut shown = format!("{fence}diff\n{text}\n{fence}");
+    if lines.len() > most {
+        let vars = [
+            ("shown", most.to_string()),
+            ("total", lines.len().to_string()),
+        ];
+        let vars = vars.each_ref().map(|(k, v)| (*k, v.as_str()));
+        shown.push_str(&format!(
+            "\n\n{}",
+            template::fill(&ui::get().diff.cut, &vars)
+        ));
+    }
+    shown
+}
+
 /// Where the account stands now, tagged with the key it was asked with.
 pub fn refresh_account(app: &App) -> BoxFuture<'_, Work> {
     let changes = app.api.key_changes();
@@ -88,4 +131,19 @@ pub fn refresh_account(app: &App) -> BoxFuture<'_, Work> {
             result: account::me(&app.api).await,
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_diff_is_fenced_past_its_own_backticks_and_cut_when_long() {
+        let text = shown("-```rust\n+````\n");
+        assert_eq!(text, "`````diff\n-```rust\n+````\n`````");
+        let most = limits::get().tui.diff_lines.value;
+        let text = shown(&"+x\n".repeat(most + 3));
+        assert_eq!(text.matches("+x").count(), most);
+        assert!(text.ends_with(&format!("first {most} of {} lines.", most + 3)));
+    }
 }

@@ -380,6 +380,10 @@ reason = "markdown narrower than this leaves prefixes and borders no room for a 
 value = 3
 reason = "a table column shrunk past this loses what it held; a letter and the … still say it"
 
+[tui.diff_lines]
+value = 2000
+reason = "about forty screens; a longer diff is read in an editor, and each line is highlighted here"
+
 [tui.frame_ms]
 value = 16
 reason = "about 60 frames a second; streaming never needs more"

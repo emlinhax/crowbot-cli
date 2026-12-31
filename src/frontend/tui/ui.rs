@@ -34,6 +34,7 @@ pub struct Ui {
     pub picker: PickerText,
     pub resume: ResumeText,
     pub undo: UndoText,
+    pub diff: DiffText,
     pub task: TaskText,
     pub login: LoginText,
     pub replace: ReplaceText,
@@ -190,6 +191,15 @@ pub struct UndoText {
     pub kept: String,
     pub off: String,
     pub nothing: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiffText {
+    pub none: String,
+    pub same: String,
+    pub failed: String,
+    pub cut: String,
 }
 
 #[derive(Debug, Deserialize)]

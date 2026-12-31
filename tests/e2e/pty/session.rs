@@ -182,8 +182,14 @@ async fn undo_puts_back_the_files_the_prompt_changed() {
         return;
     }
     let ended = in_session(&fake, sandbox, Some(ENV_KEY), |s| {
+        s.submit("/diff");
+        s.wait_for("Nothing in this conversation has changed files yet.");
         s.submit("change things");
         s.wait_done("Changed them.");
+        s.submit("/diff");
+        s.wait_for("+two");
+        s.wait_for("+new");
+        assert!(s.contents().contains("-one"), "{}", s.contents());
         s.submit("/undo");
         s.wait_for("2 files it changed are back as they were.");
         // The prompt is back in the editor; clear it to quit.

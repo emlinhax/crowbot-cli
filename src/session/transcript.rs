@@ -220,6 +220,11 @@ impl Transcript {
         written
     }
 
+    /// The snapshots of the first prompt that changed files.
+    pub fn first_snapshot(&self) -> Option<&Snap> {
+        self.ids.iter().find_map(|id| self.snapshots.get(id))
+    }
+
     /// The snapshots of the message at `index`, when it is a prompt that changed files.
     pub fn snapshot_at(&self, index: usize) -> Option<&Snap> {
         self.snapshots.get(self.ids.get(index)?)
