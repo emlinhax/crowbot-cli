@@ -211,19 +211,19 @@ description = "Flash for subagents and when the plan runs low; the big model to 
 
 [[rule]]
 when = { agent = ["subagent"] }   # main, subagent, or a kind: explore, general
-model = "glm-5.3-flash-crow"
+model = "deepseek-v4.1-flash"
 effort = "low"                    # optional; else the session's /effort
 
 [[rule]]
 when = { allowance_under_pct = 15 }
-model = "glm-5.3-flash-crow"
+model = "deepseek-v4.1-flash"
 
 [[rule]]
 when = { mode = ["plan"] }
 model = "crow-2"
 
 [[rule]]                          # no `when`: required last, it takes the rest
-model = "deepseek-v4.1-flash"
+model = "glm-5.4"
 ```
 
 Every condition a `when` sets must hold: `mode`, `agent`, `context_over` (tokens the last request
@@ -374,7 +374,7 @@ TLS: rustls for crowbot's API, BoringSSL for the web.
 | `make live` | the tools against the real zword, obscura, `mcp-server-time`, `mcp-server-git` (all on `PATH`) and GitHub (`GITHUB_TOKEN`); the model is scripted, so it costs nothing |
 | `make golden` | rewrite failing goldens and snapshots |
 | `make smoke` | real API round trip, needs `CROWBOT_SMOKE_KEY` (costs a fraction of a cent) |
-| `make battery-setup` | clone the battery's repos into `bench/cache/`, install their dependencies, check every planted bug fails its check (runs the repos' code) |
+| `make battery-setup` | clone the battery's repos into `bench/cache/`, install their dependencies, check every planted bug fails its check (runs the repos' code; needs Node 18.12 or newer) |
 | `make battery` | every task against the real model into `bench/runs/<stamp>/`; needs `CROWBOT_SMOKE_KEY`, stops at `cap_micros`; `TASKS=a,b REPEATS=1` runs a pilot |
 | `make build` | static release binary |
 

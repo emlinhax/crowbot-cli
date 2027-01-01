@@ -1,190 +1,207 @@
-# Battery 20261016T085230
+# Battery 20270101T133615
 
-glm-5.3-flash-crow · 90 runs of 30 tasks · 87/90 done · 0 ended on an error · $2.7775 · 14532558 tokens · crowbot 506f196
+deepseek-v4.1-flash · 90 runs of 30 tasks · 86/90 done · 2 ended on an error · $0.1449 · 16306144 tokens · crowbot b4d183a
 
 ## Tasks
 
 | task | mode | done | turns | calls | cost | time | ended early |
 |---|---|---|---|---|---|---|---|
-| calc-explain | auto | 3/3 | 4.0 | 3.7 | 0.0103 | 9s |  |
-| calc-fix | auto | 3/3 | 3.0 | 2.0 | 0.0078 | 6s |  |
-| mi-add-nth-last | auto | 3/3 | 24.3 | 32.0 | 0.1636 | 204s |  |
-| mi-explain-ilen | auto | 3/3 | 5.0 | 4.3 | 0.0170 | 36s |  |
-| mi-find-windows | auto | 3/3 | 6.3 | 11.0 | 0.0351 | 49s |  |
-| mi-fix-last | auto | 3/3 | 11.0 | 10.7 | 0.0385 | 82s |  |
-| mi-fix-rstrip | auto | 3/3 | 9.0 | 8.7 | 0.0292 | 46s |  |
-| mi-plan-split-more | plan | 3/3 | 23.3 | 42.0 | 0.4171 | 522s |  |
-| mi-plan-windowed-strict | plan | 3/3 | 22.0 | 29.0 | 0.2390 | 194s |  |
-| mi-rename-param | auto | 3/3 | 9.0 | 14.7 | 0.0332 | 42s |  |
-| mi-run-tests | auto | 3/3 | 3.0 | 2.0 | 0.0082 | 38s |  |
-| semver-add-bump | auto | 3/3 | 18.0 | 19.3 | 0.1058 | 62s |  |
-| semver-agents-leading-zero | auto | 3/3 | 11.0 | 10.3 | 0.0679 | 77s |  |
-| semver-count-tests | auto | 3/3 | 3.3 | 3.0 | 0.0185 | 18s |  |
-| semver-explain-prerelease | auto | 3/3 | 4.7 | 4.3 | 0.0181 | 19s |  |
-| semver-fix-caret | auto | 3/3 | 7.7 | 8.3 | 0.0687 | 67s |  |
-| semver-fix-tilde | auto | 3/3 | 8.3 | 8.7 | 0.0348 | 39s |  |
-| semver-move-util | auto | 3/3 | 12.7 | 20.7 | 0.0608 | 64s |  |
-| semver-plan-intersects | plan | 1/3 | 16.0 | 23.3 | 0.5208 | 808s |  |
-| semver-plan-leading-v | plan | 3/3 | 9.7 | 16.3 | 0.1262 | 118s |  |
-| semver-rename | auto | 3/3 | 6.7 | 6.0 | 0.0208 | 21s |  |
-| ufo-add-without-query | auto | 3/3 | 12.0 | 14.0 | 0.1073 | 56s |  |
-| ufo-explain-protocol | auto | 3/3 | 5.0 | 4.7 | 0.0236 | 43s |  |
-| ufo-find-query | auto | 3/3 | 4.3 | 5.0 | 0.0153 | 18s |  |
-| ufo-fix-double-slash | auto | 2/3 | 5.0 | 5.0 | 0.0193 | 32s |  |
-| ufo-fix-join | auto | 3/3 | 10.0 | 11.7 | 0.0906 | 100s |  |
-| ufo-move-punycode | auto | 3/3 | 9.3 | 13.0 | 0.0335 | 37s |  |
-| ufo-plan-join-dots | plan | 3/3 | 15.7 | 21.3 | 0.3972 | 426s |  |
-| ufo-plan-query-docs | plan | 3/3 | 6.0 | 6.7 | 0.0309 | 76s |  |
-| ufo-rename-regex | auto | 3/3 | 5.3 | 5.0 | 0.0185 | 22s |  |
+| calc-explain | auto | 3/3 | 3.3 | 2.3 | 0.0004 | 15s |  |
+| calc-fix | auto | 3/3 | 4.0 | 3.0 | 0.0007 | 20s |  |
+| mi-add-nth-last | auto | 3/3 | 14.7 | 26.3 | 0.0050 | 125s |  |
+| mi-explain-ilen | auto | 3/3 | 4.3 | 3.7 | 0.0012 | 23s |  |
+| mi-find-windows | auto | 3/3 | 6.0 | 9.0 | 0.0024 | 38s |  |
+| mi-fix-last | auto | 3/3 | 7.3 | 7.7 | 0.0019 | 163s |  |
+| mi-fix-rstrip | auto | 3/3 | 8.0 | 7.0 | 0.0018 | 67s |  |
+| mi-plan-split-more | plan | 1/3 | 28.3 | 67.0 | 0.0303 | 330s | turns×2 |
+| mi-plan-windowed-strict | plan | 1/3 | 10.0 | 16.7 | 0.0053 | 242s | upstream_error×2 |
+| mi-rename-param | auto | 3/3 | 7.3 | 14.3 | 0.0024 | 42s |  |
+| mi-run-tests | auto | 3/3 | 3.3 | 3.7 | 0.0004 | 60s |  |
+| semver-add-bump | auto | 3/3 | 13.3 | 16.3 | 0.0037 | 81s |  |
+| semver-agents-leading-zero | auto | 3/3 | 9.3 | 10.3 | 0.0036 | 65s |  |
+| semver-count-tests | auto | 3/3 | 2.7 | 2.3 | 0.0011 | 24s |  |
+| semver-explain-prerelease | auto | 3/3 | 3.7 | 3.7 | 0.0011 | 20s |  |
+| semver-fix-caret | auto | 3/3 | 6.3 | 7.7 | 0.0024 | 42s |  |
+| semver-fix-tilde | auto | 3/3 | 7.3 | 8.3 | 0.0018 | 47s |  |
+| semver-move-util | auto | 3/3 | 10.3 | 20.3 | 0.0035 | 73s |  |
+| semver-plan-intersects | plan | 3/3 | 13.0 | 20.7 | 0.0242 | 313s |  |
+| semver-plan-leading-v | plan | 3/3 | 12.3 | 20.7 | 0.0076 | 96s |  |
+| semver-rename | auto | 3/3 | 4.3 | 4.7 | 0.0010 | 20s |  |
+| ufo-add-without-query | auto | 3/3 | 10.0 | 13.0 | 0.0049 | 60s |  |
+| ufo-explain-protocol | auto | 3/3 | 5.3 | 6.0 | 0.0023 | 42s |  |
+| ufo-find-query | auto | 3/3 | 4.7 | 6.0 | 0.0018 | 31s |  |
+| ufo-fix-double-slash | auto | 3/3 | 6.0 | 6.7 | 0.0013 | 32s |  |
+| ufo-fix-join | auto | 3/3 | 11.7 | 13.3 | 0.0035 | 116s |  |
+| ufo-move-punycode | auto | 3/3 | 11.0 | 16.7 | 0.0017 | 51s |  |
+| ufo-plan-join-dots | plan | 3/3 | 17.3 | 28.0 | 0.0237 | 268s |  |
+| ufo-plan-query-docs | plan | 3/3 | 6.0 | 8.3 | 0.0030 | 49s |  |
+| ufo-rename-regex | auto | 3/3 | 5.3 | 4.7 | 0.0009 | 26s |  |
+
+## Ended on an error
+
+| what | count | example |
+|---|---|---|
+| upstream_error: The model provider returned an error. Please try again. | 2 | `mi-plan-windowed-strict #2` |
 
 ## Tools
 
 | tool | calls | per run | failed | refused |
 |---|---|---|---|---|
-| read | 389 | 4.3 | 0 | 0 |
-| grep | 248 | 2.8 | 2 | 3 |
-| bash | 230 | 2.6 | 5 | 23 |
-| edit | 98 | 1.1 | 0 | 7 |
-| webfetch | 53 | 0.6 | 17 | 0 |
-| glob | 41 | 0.5 | 0 | 1 |
-| write | 16 | 0.2 | 0 | 0 |
-| plan_exit | 13 | 0.1 | 0 | 0 |
-| fs | 12 | 0.1 | 1 | 0 |
+| read | 478 | 5.3 | 2 | 1 |
+| bash | 257 | 2.9 | 10 | 47 |
+| grep | 212 | 2.4 | 3 | 2 |
+| edit | 101 | 1.1 | 0 | 8 |
+| webfetch | 24 | 0.3 | 0 | 0 |
+| write | 15 | 0.2 | 0 | 1 |
+| plan_exit | 14 | 0.2 | 0 | 0 |
+| github_search | 12 | 0.1 | 6 | 0 |
+| fs | 10 | 0.1 | 1 | 0 |
+| finish | 6 | 0.1 | 0 | 0 |
+| glob | 6 | 0.1 | 0 | 0 |
 
 ## Refused before running
 
 | what | count | example |
 |---|---|---|
-| denied · bash | 23 | `{"command": "grep -n \"^def \\\|^class \" more_itertools/more…` |
-| check · edit | 4 | `{"edits": [{"new_text": "self.assertTrue(mi.exactly_n(repeat…` |
-| invalid_arguments · edit | 3 | `{"edits": [{"new_text": "    assert_eq!(\"           1.2.3-r…` |
-| invalid_arguments · grep | 3 | `{"output": "files_with_match", "pattern": "rstrip"}` |
-| invalid_arguments · glob | 1 | `{}` |
+| denied · bash | 47 | `{"command": "cd /tmp/.tmpoG3FI8/more-itertools && echo \"===…` |
+| check · edit | 8 | `{"path": "/tmp/.tmpiQFUzN/more-itertools/docs/api.rst", "edi…` |
+| bad_json · read | 1 | `{"path": /tmp/.tmpCqjbFU/semver/tests/test_identifier.rs, "l…` |
+| denied · write | 1 | `{"path": "/tmp/.tmpJl7uju/plans/20270101T140423_ae423ee89c84…` |
+| invalid_arguments · grep | 1 | `{"output": "output\"\|files", "path": "/tmp/.tmpY2fazr/more-i…` |
+| non_interactive · grep | 1 | `{"pattern": "no-use-before-define", "path": "node_modules/es…` |
 
 ## The same call again
 
 | tool | after it failed | after it worked |
 |---|---|---|
-| edit | 3 | 0 |
+| edit | 1 | 0 |
 | fs | 1 | 0 |
-| grep | 0 | 2 |
+| read | 0 | 2 |
 | bash | 0 | 1 |
+| grep | 0 | 1 |
 
-## Shell (230 bash calls, 3 with substitutions or heredocs)
+## Shell (257 bash calls, 27 with substitutions or heredocs)
 
 ### Commands
 
 | what | count | example |
 |---|---|---|
-| git | 58 | `git log --oneline -5` |
-| python | 54 | `python -m pytest tests/test_more.py -q -k "NthLast or NthOrL…` |
-| grep | 49 | `grep -n "^def \\|^class " /tmp/.tmpyBkXB0/more-itertools/more…` |
-| cargo | 46 | `cargo test --test test_version test_bump_patch 2>&1` |
-| ls | 42 | `ls /tmp/.tmpyBkXB0/more-itertools/tests/` |
-| cd | 40 | `cd /tmp/.tmpyBkXB0/more-itertools` |
-| npx | 31 | `npx vitest run test/utilities.test.ts 2>&1` |
-| echo | 21 | `echo ---` |
-| head | 14 | `head -40 /tmp/.tmpyBkXB0/more-itertools/more_itertools/more.…` |
-| cat | 7 | `cat setup.cfg tox.ini 2>/dev/null` |
-| pnpm | 7 | `pnpm vitest run test/utilities.test.ts 2>&1` |
-| sed | 7 | `sed -n '130,165p' tests/test_more.py` |
+| cd | 239 | `cd /tmp/.tmpLtWRLV/calc` |
+| echo | 111 | `echo "---"` |
+| grep | 71 | `grep -n "def nth\b\\|def last\b\\|def first\b\\|def nth_or_zip\…` |
+| python | 56 | `python -m unittest tests.test_more.NthLastTests tests.test_m…` |
+| ls | 50 | `ls -la` |
+| cargo | 49 | `cargo test --test test_version test_bump_patch 2>&1` |
+| npx | 47 | `npx vitest run test/utilities.test.ts 2>&1` |
+| cat | 46 | `cat setup.cfg` |
+| git | 25 | `git status` |
+| node | 14 | `node /tmp/hp.mjs` |
+| sed | 12 | `sed -n '61,180p' more_itertools/more.py` |
+| find | 10 | `find . -not -path './.git/*' -not -name '.git'` |
 
 ### Commands with their subcommand
 
 | what | count | example |
 |---|---|---|
-| python | 54 | `python -m pytest tests/test_more.py -q -k "NthLast or NthOrL…` |
-| grep | 49 | `grep -n "^def \\|^class " /tmp/.tmpyBkXB0/more-itertools/more…` |
-| ls | 42 | `ls /tmp/.tmpyBkXB0/more-itertools/tests/` |
-| cd | 40 | `cd /tmp/.tmpyBkXB0/more-itertools` |
-| cargo test | 39 | `cargo test --test test_version test_bump_patch 2>&1` |
-| npx vitest | 24 | `npx vitest run test/utilities.test.ts 2>&1` |
-| echo | 21 | `echo ---` |
-| git log | 16 | `git log --oneline -5` |
-| head | 14 | `head -40 /tmp/.tmpyBkXB0/more-itertools/more_itertools/more.…` |
-| git | 13 | `git -C /tmp/.tmpDdwCb6/more-itertools remote -v` |
-| git status | 11 | `git status --short` |
-| git stash | 10 | `git stash` |
+| cd | 239 | `cd /tmp/.tmpLtWRLV/calc` |
+| echo | 111 | `echo "---"` |
+| grep | 71 | `grep -n "def nth\b\\|def last\b\\|def first\b\\|def nth_or_zip\…` |
+| python | 56 | `python -m unittest tests.test_more.NthLastTests tests.test_m…` |
+| ls | 50 | `ls -la` |
+| cat | 46 | `cat setup.cfg` |
+| cargo test | 42 | `cargo test --test test_version test_bump_patch 2>&1` |
+| npx vitest | 29 | `npx vitest run test/utilities.test.ts 2>&1` |
+| node | 14 | `node /tmp/hp.mjs` |
+| sed | 12 | `sed -n '61,180p' more_itertools/more.py` |
+| find | 10 | `find . -not -path './.git/*' -not -name '.git'` |
+| git log | 9 | `git log --oneline --stat` |
 
 ### Flags
 
 | what | count | example |
 |---|---|---|
-| python -m | 41 | `python -m pytest tests/test_more.py -q -k "NthLast or NthOrL…` |
-| grep -n | 36 | `grep -n "^def \\|^class " /tmp/.tmpyBkXB0/more-itertools/more…` |
-| python -q | 30 | `python -m pytest tests/test_more.py -q -k "NthLast or NthOrL…` |
-| git log --oneline | 15 | `git log --oneline -5` |
-| python -k | 15 | `python -m pytest tests/test_more.py -q -k "NthLast or NthOrL…` |
+| python -m | 36 | `python -m unittest tests.test_more.NthLastTests tests.test_m…` |
+| grep -rn | 30 | `grep -rn "__all__\\|sorted\\|api.rst" tests/` |
+| python -q | 27 | `python -m unittest discover -s tests -q 2>&1` |
+| grep -n | 25 | `grep -n "def nth\b\\|def last\b\\|def first\b\\|def nth_or_zip\…` |
+| grep --include | 21 | `grep -rn "doctest" --include=*.py --include=*.cfg --include=…` |
 | cargo test --test | 14 | `cargo test --test test_version test_bump_patch 2>&1` |
-| git -C | 13 | `git -C /tmp/.tmpDdwCb6/more-itertools remote -v` |
-| python -c | 13 | `python -c " from more_itertools import nth_last print(nth_la…` |
-| echo --- | 12 | `echo ---` |
-| ls -la | 12 | `ls -la /tmp/.tmpw86RqZ/more-itertools` |
-| git log -5 | 11 | `git log --oneline -5` |
-| git status --short | 11 | `git status --short` |
+| python -c | 13 | `python -c "import more_itertools as mi; print(mi.nth_last([1…` |
+| ls -la | 12 | `ls -la` |
+| python -k | 12 | `python -m pytest tests/test_more.py -k "NthLast or NthOrLast…` |
+| sed -n | 12 | `sed -n '61,180p' more_itertools/more.py` |
+| echo ---" | 10 | `echo "--- doctest ---"` |
+| git log --oneline | 9 | `git log --oneline --stat` |
 
 ### Pipe filters
 
 | what | count | example |
 |---|---|---|
-| tail | 98 | `tail -5` |
-| head | 56 | `head` |
-| grep | 14 | `grep -n -A 30 "def nth_last"` |
-| wc | 4 | `wc -l` |
-| cat | 2 | `cat` |
+| tail | 110 | `tail -25` |
+| head | 60 | `head -40` |
+| grep | 27 | `grep -n "nth\\|last\\|first\\|next"` |
+| sort | 1 | `sort` |
+| wc | 1 | `wc -l` |
 
 ### Commands that stand in for a tool
 
 | command | instead | count | example |
 |---|---|---|---|
-| `grep` | the grep tool | 49 | `grep -n "^def \\|^class " /tmp/.tmpyBkXB0/more-itertools/more…` |
-| `ls` | read on a directory | 42 | `ls /tmp/.tmpyBkXB0/more-itertools/tests/` |
-| `head` | read with a limit | 14 | `head -40 /tmp/.tmpyBkXB0/more-itertools/more_itertools/more.…` |
-| `python -c` | a tool, not a script for a basic step | 13 | `python -c " from more_itertools import nth_last print(nth_la…` |
-| `cat` | read | 7 | `cat setup.cfg tox.ini 2>/dev/null` |
-| `sed -n` | read with offset and limit | 7 | `sed -n '130,165p' tests/test_more.py` |
-| `wc -l` | grep with a count | 7 | `wc -l more_itertools/more.py more_itertools/recipes.py more_…` |
-| `tail` | read with an offset | 6 | `tail -40 /tmp/.tmpyBkXB0/more-itertools/more_itertools/more.…` |
-| `awk` | read, grep or edit | 4 | `awk 'NR<=4735 && /^def /{l=NR": "$0} END{}' more_itertools/m…` |
-| `find` | glob | 2 | `find /tmp/.tmpMWtR3z/more-itertools/.github -type f` |
-| `node -e` | a tool, not a script for a basic step | 1 | `node -e "const {joinURL} = require('./dist/index.cjs')" 2>/d…` |
-| `rm` | fs | 1 | `rm -f /tmp/check_leading_zero.rs /tmp/check_lz /tmp/check_lz…` |
+| `grep` | the grep tool | 71 | `grep -n "def nth\b\\|def last\b\\|def first\b\\|def nth_or_zip\…` |
+| `ls` | read on a directory | 50 | `ls -la` |
+| `cat` | read | 36 | `cat setup.cfg` |
+| `sed -n` | read with offset and limit | 12 | `sed -n '61,180p' more_itertools/more.py` |
+| `cat <<` | write | 10 | `cat > /tmp/repro.rs <<'EOF'` |
+| `find` | glob | 10 | `find . -not -path './.git/*' -not -name '.git'` |
+| `head` | read with a limit | 9 | `head -40 more_itertools/more.pyi` |
+| `wc -l` | grep with a count | 8 | `wc -l more_itertools/*.py tests/*.py` |
+| `rm` | fs | 4 | `rm -rf examples` |
+| `cp` | fs | 2 | `cp /tmp/repro.rs examples/repro.rs` |
+| `awk` | read, grep or edit | 1 | `awk 'length>79 {print FILENAME":"NR": ("length") "$0}' more_…` |
+| `mkdir` | fs | 1 | `mkdir -p examples` |
 
-## Calls in a row
+## Empirical grounding (ran or scripted a check vs did not)
+
+| what | count | example |
+|---|---|---|
+| grounded by running or scripting | 49 | `mi-add-nth-last` |
+| answered without running or scripting | 41 | `calc-explain` |
+
+## Replies in a row (calls made together are one step)
 
 ### Pairs
 
 | what | count | example |
 |---|---|---|
-| read → read | 177 | `calc-explain` |
-| grep → read | 103 | `mi-add-nth-last` |
-| grep → grep | 85 | `mi-add-nth-last` |
-| bash → bash | 74 | `mi-add-nth-last` |
-| read → grep | 71 | `mi-add-nth-last` |
-| read → bash | 63 | `calc-explain` |
-| edit → edit | 41 | `mi-add-nth-last` |
-| bash → read | 39 | `calc-explain` |
-| edit → bash | 38 | `mi-add-nth-last` |
-| read → edit | 38 | `calc-fix` |
-| bash → grep | 36 | `mi-add-nth-last` |
-| webfetch → webfetch | 33 | `mi-plan-windowed-strict` |
+| bash → bash | 68 | `mi-add-nth-last` |
+| read → read | 44 | `calc-explain` |
+| edit → bash | 37 | `mi-add-nth-last` |
+| grep → read | 35 | `mi-add-nth-last` |
+| read → edit | 32 | `calc-fix` |
+| read → bash | 24 | `calc-explain` |
+| read → grep | 22 | `mi-add-nth-last` |
+| read → grep + read | 16 | `mi-add-nth-last` |
+| bash → read | 14 | `mi-add-nth-last` |
+| write → plan_exit | 14 | `mi-plan-split-more` |
+| grep + read → read | 13 | `mi-add-nth-last` |
+| read + grep → read | 12 | `mi-add-nth-last` |
 
 ### Triples
 
 | what | count | example |
 |---|---|---|
-| read → read → read | 83 | `calc-explain` |
-| grep → read → read | 48 | `mi-add-nth-last` |
-| grep → grep → read | 43 | `mi-add-nth-last` |
-| read → read → grep | 35 | `mi-add-nth-last` |
-| read → read → bash | 31 | `calc-explain` |
-| grep → grep → grep | 28 | `mi-add-nth-last` |
-| read → grep → grep | 26 | `mi-add-nth-last` |
-| read → grep → read | 26 | `mi-add-nth-last` |
-| bash → bash → bash | 25 | `mi-add-nth-last` |
-| edit → bash → bash | 25 | `mi-add-nth-last` |
-| webfetch → webfetch → webfetch | 25 | `mi-plan-windowed-strict` |
-| edit → edit → edit | 22 | `mi-add-nth-last` |
+| edit → bash → bash | 27 | `mi-add-nth-last` |
+| bash → bash → bash | 23 | `mi-add-nth-last` |
+| read → edit → bash | 17 | `mi-add-nth-last` |
+| grep → read → edit | 11 | `mi-fix-last` |
+| read → read → read | 11 | `mi-plan-split-more` |
+| bash → edit → bash | 10 | `mi-add-nth-last` |
+| read → grep → read | 9 | `mi-find-windows` |
+| bash → bash → read | 8 | `mi-add-nth-last` |
+| read → read → grep + read | 8 | `mi-plan-split-more` |
+| grep → read → bash | 7 | `mi-explain-ilen` |
+| read → grep + read → read | 7 | `mi-plan-split-more` |
+| read → read + grep → read | 7 | `mi-add-nth-last` |
 
 ## Asked again under MANUAL
 
@@ -192,18 +209,18 @@ glm-5.3-flash-crow · 90 runs of 30 tasks · 87/90 done · 0 ended on an error �
 
 | what | count | example |
 |---|---|---|
-| edit | 126 | `src/calc.txt` |
-| bash `python` | 54 | `python -m pytest tests/test_more.py -q -k "NthLast or NthOrL…` |
-| webfetch | 53 | `raw.githubusercontent.com` |
-| bash `cargo test` | 39 | `cargo test --test test_version test_bump_patch 2>&1` |
-| bash `grep` | 29 | `grep -n "^def \\|^class " /tmp/.tmpyBkXB0/more-itertools/more…` |
-| bash `npx vitest` | 24 | `npx vitest run test/utilities.test.ts 2>&1` |
-| external_directory | 16 | `/tmp/.tmpwyVdMk/plans/20261016T085645_64a062e6.md` |
-| bash `git stash` | 10 | `git stash` |
-| bash `sed` | 7 | `sed -n '130,165p' tests/test_more.py` |
-| bash `pnpm vitest` | 5 | `pnpm vitest run test/utilities.test.ts 2>&1` |
-| bash `awk` | 4 | `awk 'NR<=4735 && /^def /{l=NR": "$0} END{}' more_itertools/m…` |
-| bash `npx tsx` | 4 | `npx tsx -e "import { cleanDoubleSlashes } from './src/utils'…` |
+| edit | 125 | `src/calc.txt` |
+| bash `python` | 52 | `python -m unittest tests.test_more.NthLastTests tests.test_m…` |
+| bash `cargo test` | 42 | `cargo test --test test_version test_bump_patch 2>&1` |
+| bash `grep` | 36 | `grep -rn "__all__\\|sorted\\|api.rst" tests/` |
+| bash `npx vitest` | 29 | `npx vitest run test/utilities.test.ts 2>&1` |
+| bash_complex `cd` | 27 | `cd /tmp/.tmpNHLuVR/more-itertools && python - <<'EOF' import…` |
+| webfetch | 24 | `raw.githubusercontent.com` |
+| external_directory | 18 | `/tmp/.tmp44DUk4/plans/20270101T151425_87c62e486dae76b8.md` |
+| bash `cat` | 12 | `cat docs/requirements.txt 2>/dev/null` |
+| bash `node` | 12 | `node /tmp/hp.mjs` |
+| bash `sed` | 12 | `sed -n '61,180p' more_itertools/more.py` |
+| github | 12 | `code` |
 
 ### Would refuse
 
@@ -213,35 +230,38 @@ glm-5.3-flash-crow · 90 runs of 30 tasks · 87/90 done · 0 ended on an error �
 
 | what | count | example |
 |---|---|---|
-| bash `grep` | 14 | `grep -n "^def \\|^class " more_itertools/more.py` |
-| bash `sed` | 5 | `sed -n '61,214p' /tmp/.tmpMWtR3z/more-itertools/more_itertoo…` |
-| bash `pnpm vitest` | 3 | `pnpm vitest run test/join.test.ts test/base.test.ts 2>&1` |
-| bash `awk` | 2 | `awk '$1 < 950'` |
-| bash `cat` | 1 | `cat Makefile 2>/dev/null` |
-| bash `curl` | 1 | `curl -s https://crates.io/api/v1/crates/nodejs-semver` |
-| bash `git ls-remote` | 1 | `git ls-remote --heads https://github.com/more-itertools/more…` |
-| bash `npx vitest` | 1 | `npx vitest run test/join.test.ts test/base.test.ts 2>&1` |
-| bash `true` | 1 | `true` |
+| bash `grep` | 20 | `grep -rn "more\." docs/conf.py 2>/dev/null` |
+| bash `sed` | 10 | `sed -n '1,60p' more_itertools/recipes.py` |
+| bash_complex `cd` | 10 | `cd /tmp/.tmpoG3FI8/more-itertools && python -c "import stubt…` |
+| bash `python` | 9 | `python -c "import stubtest" 2>/dev/null` |
+| bash `node` | 5 | `node -e ' function hasProtocol(s){return /^[\s\w\0+.-]{2,}:(…` |
+| bash `{` | 4 | `{ command -v ruff` |
+| bash `}` | 4 | `}` |
+| bash `cat` | 3 | `cat docs/requirements.txt 2>/dev/null` |
+| bash `do` | 3 | `do echo "### $name"` |
+| bash `done` | 3 | `done` |
+| bash `for` | 3 | `for name in nth_or_last ilen strictly_n substrings_indexes s…` |
+| bash `ruff` | 3 | `ruff --version 2>&1` |
 
 ## Candidates
 
-1. 83 × read → read → read in a row: a candidate for one call
-2. 54 × MANUAL would ask before bash `python`: a candidate for its default allowlist
-3. 53 × MANUAL would ask before webfetch: a candidate for its default allowlist
-4. 49 × `grep` in bash, where the grep tool would do
-5. 48 × grep → read → read in a row: a candidate for one call
-6. 43 × grep → grep → read in a row: a candidate for one call
-7. 42 × `ls` in bash, where read on a directory would do
-8. 39 × MANUAL would ask before bash `cargo test`: a candidate for its default allowlist
-9. 29 × MANUAL would ask before bash `grep`: a candidate for its default allowlist
-10. 24 × MANUAL would ask before bash `npx vitest`: a candidate for its default allowlist
-11. 14 × PLAN refused bash `grep`: a candidate for that mode's allowlist
-12. 14 × `head` in bash, where read with a limit would do
-13. 13 × `python -c` in bash, where a tool, not a script for a basic step would do
-14. 10 × MANUAL would ask before bash `git stash`: a candidate for its default allowlist
-15. 7 × MANUAL would ask before bash `sed`: a candidate for its default allowlist
-16. 7 × `cat` in bash, where read would do
-17. 7 × `sed -n` in bash, where read with offset and limit would do
-18. 7 × `wc -l` in bash, where grep with a count would do
-19. 6 × `tail` in bash, where read with an offset would do
-20. 5 × MANUAL would ask before bash `pnpm vitest`: a candidate for its default allowlist
+1. 71 × `grep` in bash, where the grep tool would do
+2. 52 × MANUAL would ask before bash `python`: a candidate for its default allowlist
+3. 50 × `ls` in bash, where read on a directory would do
+4. 42 × MANUAL would ask before bash `cargo test`: a candidate for its default allowlist
+5. 36 × MANUAL would ask before bash `grep`: a candidate for its default allowlist
+6. 36 × `cat` in bash, where read would do
+7. 29 × MANUAL would ask before bash `npx vitest`: a candidate for its default allowlist
+8. 27 × MANUAL would ask before bash_complex `cd`: a candidate for its default allowlist
+9. 27 × edit → bash → bash in a row: a candidate for one call
+10. 24 × MANUAL would ask before webfetch: a candidate for its default allowlist
+11. 23 × bash → bash → bash in a row: a candidate for one call
+12. 20 × PLAN refused bash `grep`: a candidate for that mode's allowlist
+13. 17 × read → edit → bash in a row: a candidate for one call
+14. 12 × MANUAL would ask before bash `cat`: a candidate for its default allowlist
+15. 12 × MANUAL would ask before bash `node`: a candidate for its default allowlist
+16. 12 × MANUAL would ask before bash `sed`: a candidate for its default allowlist
+17. 12 × MANUAL would ask before github: a candidate for its default allowlist
+18. 12 × `sed -n` in bash, where read with offset and limit would do
+19. 10 × PLAN refused bash `sed`: a candidate for that mode's allowlist
+20. 10 × PLAN refused bash_complex `cd`: a candidate for that mode's allowlist
