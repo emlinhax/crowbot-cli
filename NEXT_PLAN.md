@@ -1247,10 +1247,15 @@ fix with its own test.
 - [x] 28.5 a real dev server in the background, and session files from October
 - [x] 28.6 real models, $1 at most: `make smoke`, the MCP suite, the vaults with and without zword,
       short sessions on what the loop can do now, and one summary per vendor
-- [ ] 28.7 the code suite beside its baseline, when 28.6 is clean and on an explicit go
+- [x] 28.7 the code suite, beside the released version on the same model at the same time
 - [x] 28.8 README and what M28 learned
 - 28.6 cost about $0.56. The MCP suite did 16 of 16 (34 of 39 in October), the vaults 6 of 6 both
   ways, in 31 s each with zword and 36 s without: too close to call on six runs.
+- 28.7: October's model is no longer served, so its 87 of 90 cannot be repeated. v0.2.0-12 and this
+  version ran the suite side by side on `deepseek-v4.1-flash` instead: 88 and 86 of 90, 8.6 turns
+  each, $0.14 each. Two of the new one's four failures were the vendor's `upstream_error` after
+  minutes of silence, both on `mi-plan-windowed-strict`; five more tries of it each: 5 of 5 both.
+  The new one's run is `bench/baseline/` now.
 - e2e: one local batch after 28.6; 85 of 86 passed, the last once its test was fixed, and the
   battery's own 4. `make live`: all 8. All 516 session files of October are gone on with.
 
@@ -1265,6 +1270,10 @@ fix with its own test.
 - zword's store is about 1.7 times the files it took in.
 - Which of two ready branches a `select!` takes is chance. Where one is a stop, it goes first.
 - `cargo test --bins` leaves the `crowbot` binary as it was: build it before trying it by hand.
+- A baseline is only as lasting as its model. Running the released binary beside the new one asks
+  what matters, whether the change made anything worse, and the vendor's bad hours hit both.
+- Open: an `upstream_error` that comes before any of the reply ends the run, and could be retried.
+- Open: without a token `github_search` still offers code, which GitHub then refuses (6 of 6 tries).
 - Open: without kuna the model still calls `decompile` first (all 12 vault runs), also where zword is
   installed, and loses a turn to being told so.
 - Open: Wayland's clipboard, as `wl-copy` is not on this machine; the Windows lines, until CI runs.
