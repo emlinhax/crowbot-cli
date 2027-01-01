@@ -1,7 +1,7 @@
 //! MCP servers in a session: what an interrupt tells them, and the question about servers
 //! other apps list.
 
-use super::harness::{CTRL_D, ESC, Session, in_session, in_session_with};
+use super::harness::{CTRL_D, END_INPUT, ESC, Session, in_session, in_session_with};
 use crate::Sandbox;
 use crate::fake_crowbot::{ENV_KEY, Fake, Reply};
 
@@ -126,7 +126,7 @@ async fn found_servers_are_answered_one_by_one_and_one_left_open_is_asked_about_
         s.wait_for("Use other in crowbot?");
         s.send("y\r");
         s.wait_for("Use third in crowbot?");
-        s.send(CTRL_D);
+        s.send(END_INPUT);
         s.wait_bar(" · ");
         s.submit("/status");
         s.wait_for("MCP: other (Cursor), 8 tools");
