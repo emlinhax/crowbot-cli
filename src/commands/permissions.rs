@@ -174,10 +174,14 @@ mod tests {
                 "edit a.rs",
                 vec!["PLAN refuses it", "; PLAN says deny"],
             ),
+            // Windows puts its drive in front of the path.
             (
                 "manual",
                 "read /etc/hosts",
-                vec!["external_directory /etc/hosts"],
+                vec![
+                    "`external_directory ",
+                    "/etc/hosts`: the rule `* *` says ask",
+                ],
             ),
             ("auto", "forum_post some.forum", vec!["AUTO asks first"]),
             // AUTO passes over deny rules too, and the rule it passes over is named.
