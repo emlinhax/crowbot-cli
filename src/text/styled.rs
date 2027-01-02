@@ -22,6 +22,9 @@ pub struct Style {
     pub reverse: bool,
     /// Makes the span an OSC 8 hyperlink.
     pub link: Option<String>,
+    /// Drawn around the text and no part of it (an indent, a rail, a border), so a copy of what
+    /// is on screen leaves it out.
+    pub decor: bool,
 }
 
 impl Style {
@@ -52,6 +55,11 @@ impl Style {
         self
     }
 
+    pub fn decor(mut self) -> Self {
+        self.decor = true;
+        self
+    }
+
     /// The same, on a background role.
     pub fn on(mut self, role: &str) -> Self {
         self.bg = Some(role.to_owned());
@@ -70,6 +78,7 @@ impl Style {
             strike: self.strike || over.strike,
             reverse: self.reverse || over.reverse,
             link: over.link.clone().or_else(|| self.link.clone()),
+            decor: self.decor || over.decor,
         }
     }
 }
@@ -83,6 +92,8 @@ pub struct Span {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Line {
     pub spans: Vec<Span>,
+    /// Set on a row that goes on from the one above: the space the wrap took out between them.
+    pub joins: Option<String>,
 }
 
 impl Line {
@@ -118,7 +129,19 @@ impl Line {
         self
     }
 
+    /// The same with every span drawn around the text rather than part of it.
+    pub fn decor(mut self) -> Line {
+        for span in &mut self.spans {
+            span.style.decor = true;
+        }
+        self
+    }
+
     pub fn extend(&mut self, other: Line) {
+        // Behind nothing but decor, a row still goes on from the one above.
+        if self.spans.iter().all(|s| s.style.decor) {
+            self.joins = other.joins;
+        }
         for span in other.spans {
             self.push(span.text, span.style);
         }
@@ -136,16 +159,28 @@ impl Line {
     pub fn wrap(&self, width: usize, indent: &Line) -> Vec<Line> {
         let width = width.max(1);
         let indent_width = indent.width().min(width.saturating_sub(1));
+        let indent = indent.clone().decor();
+        let next = |space: String| Line {
+            joins: Some(space),
+            ..indent.clone()
+        };
         let mut out = Vec::new();
-        let mut current = Line::default();
+        let mut current = Line {
+            joins: self.joins.clone(),
+            ..Line::default()
+        };
         let mut used = 0;
         let mut first = true;
         for (word, style) in words(self) {
             let w = width_of(&word);
             let is_space = word.chars().all(char::is_whitespace);
             if used + w > width && used > (if first { 0 } else { indent_width }) {
-                out.push(current.trim_end());
-                current = indent.clone();
+                let (row, mut space) = current.trim_end();
+                out.push(row);
+                if is_space {
+                    space.push_str(&word);
+                }
+                current = next(space);
                 used = indent_width;
                 first = false;
                 if is_space {
@@ -158,7 +193,7 @@ impl Line {
                     let gw = width_of(g);
                     if used + gw > width && used > indent_width {
                         out.push(current);
-                        current = indent.clone();
+                        current = next(String::new());
                         used = indent_width;
                     }
                     current.push(g, style.clone());
@@ -169,7 +204,7 @@ impl Line {
             current.push(word, style);
             used += w;
         }
-        out.push(current.trim_end());
+        out.push(current.trim_end().0);
         out
     }
 
@@ -178,7 +213,10 @@ impl Line {
         if self.width() <= width {
             return self.clone();
         }
-        let mut out = Line::default();
+        let mut out = Line {
+            joins: self.joins.clone(),
+            ..Line::default()
+        };
         let mut used = 0;
         let budget = width.saturating_sub(1);
         'spans: for span in &self.spans {
@@ -197,17 +235,18 @@ impl Line {
         out
     }
 
-    fn trim_end(mut self) -> Line {
+    /// Without the space that ends it, and that space.
+    fn trim_end(mut self) -> (Line, String) {
+        let mut space = String::new();
         while let Some(last) = self.spans.last_mut() {
-            let trimmed = last.text.trim_end().len();
-            if trimmed == 0 {
-                self.spans.pop();
-            } else {
-                last.text.truncate(trimmed);
+            let end = last.text.split_off(last.text.trim_end().len());
+            space.insert_str(0, &end);
+            if !last.text.is_empty() {
                 break;
             }
+            self.spans.pop();
         }
-        self
+        (self, space)
     }
 
     /// `[role+bold]text[/]` markup, for snapshot tests that must not depend on colours.
@@ -291,6 +330,7 @@ fn words(line: &Line) -> Vec<(String, Style)> {
 /// `lines` with `first` before the first and `rest` before each later one, as a list marker
 /// hangs over the item's wrapped text.
 pub fn hang(lines: impl IntoIterator<Item = Line>, first: &Line, rest: &Line) -> Vec<Line> {
+    let rest = rest.clone().decor();
     lines
         .into_iter()
         .enumerate()
@@ -342,6 +382,27 @@ mod tests {
         );
         let cjk = Line::plain("日本語テキスト");
         assert!(cjk.wrap(6, &Line::default()).iter().all(|l| l.width() <= 6));
+    }
+
+    #[test]
+    fn a_wrapped_row_says_what_the_wrap_took_out_before_it() {
+        let joins = |line: Line, width| -> Vec<Option<String>> {
+            line.wrap(width, &Line::plain("  "))
+                .into_iter()
+                .map(|l| l.joins)
+                .collect()
+        };
+        let space = |s: &str| Some(s.to_owned());
+        assert_eq!(joins(Line::plain("one  two"), 5), [None, space("  ")]);
+        assert_eq!(
+            joins(Line::plain("abcdefghij"), 5),
+            [None, space(""), space("")]
+        );
+        // A row that went on from another still does once it is drawn behind a gutter.
+        let wrapped = Line::plain("one two").wrap(4, &Line::default());
+        let hung = hang(wrapped, &Line::plain("- "), &Line::plain("  "));
+        assert_eq!(hung[1].joins, space(" "));
+        assert!(hung[1].spans[0].style.decor && !hung[0].spans[0].style.decor);
     }
 
     #[test]

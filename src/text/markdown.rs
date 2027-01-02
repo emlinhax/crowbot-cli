@@ -309,14 +309,15 @@ impl Renderer {
         for c in &mut self.containers {
             match c {
                 Container::Quote => {
-                    first.push(&glyphs().quote, Style::fg("quote"));
-                    rest.push(&glyphs().quote, Style::fg("quote"));
+                    let quote = Style::fg("quote").decor();
+                    first.push(&glyphs().quote, quote.clone());
+                    rest.push(&glyphs().quote, quote);
                 }
                 Container::List { .. } => {}
                 Container::Item { marker, used } => {
                     let pad = " ".repeat(width(marker));
                     if *used || !claim {
-                        first.push(pad.clone(), Style::default());
+                        first.push(pad.clone(), Style::default().decor());
                     } else {
                         first.push(marker.clone(), Style::fg("bullet"));
                         *used = true;
@@ -338,7 +339,7 @@ impl Renderer {
             .max(1);
         for line in highlight::highlight(code.trim_end_matches('\n'), lang) {
             for part in line.wrap(avail, &Line::default()) {
-                let mut indented = Line::plain(&g.code_indent);
+                let mut indented = Line::plain(&g.code_indent).decor();
                 indented.extend(part);
                 lines.push(indented);
             }

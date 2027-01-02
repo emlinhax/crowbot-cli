@@ -1,8 +1,7 @@
 //! Highlighting with the left button, as a terminal's own selection does: a drag marks the cells
 //! from where it started to where the pointer is, row by row, and letting go copies them. It
 //! stands in for the terminal's, which the mouse reports take away.
-//! CEILING: it marks screen cells, so a wrapped line copies as the rows it shows and a drag past
-//! the top or bottom does not scroll.
+//! CEILING: it marks screen cells, so a drag past the top or bottom does not scroll.
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -55,7 +54,7 @@ impl Selection {
         Some((start, end))
     }
 
-    /// Shows the covered cells reversed.
+    /// Shows the cells it copies reversed.
     pub fn paint(&self, rows: &mut [Line]) {
         for (i, row) in rows.iter_mut().enumerate() {
             if let Some(range) = self.columns(i) {
@@ -64,20 +63,27 @@ impl Selection {
         }
     }
 
-    /// The covered text, one line per row, each without the spaces that end it.
+    /// The covered text, as it was before it was wrapped and put behind indents and borders, each
+    /// line without the spaces that end it.
     pub fn text(&self, rows: &[Line]) -> String {
-        let mut lines = Vec::new();
-        for (i, row) in rows.iter().enumerate() {
-            if let Some(range) = self.columns(i) {
-                let line: String = cells(row)
-                    .into_iter()
-                    .filter(|c| c.within(range))
-                    .map(|c| c.text)
-                    .collect();
-                lines.push(line.trim_end().to_owned());
+        let covered = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| Some((row, self.columns(i)?)));
+        let mut out = String::new();
+        for (i, (row, range)) in covered.enumerate() {
+            if i > 0 {
+                out.push_str(row.joins.as_deref().unwrap_or("\n"));
             }
+            let line: String = cells(row)
+                .into_iter()
+                .filter(|c| c.taken(row, range))
+                .map(|c| c.text)
+                .collect();
+            out.push_str(line.trim_end());
         }
-        lines.join("\n")
+        // Without the blank rows and borders it began or ended on.
+        out.trim_end().trim_start_matches('\n').to_owned()
     }
 }
 
@@ -90,9 +96,10 @@ struct Grapheme<'a> {
 }
 
 impl Grapheme<'_> {
-    /// Whether any of its columns is in `start..=end`, so a wide character is taken whole.
-    fn within(&self, (start, end): (usize, usize)) -> bool {
-        self.left <= end && self.right >= start
+    /// Whether a mark over the columns `start..=end` of its `row` takes it: whole when it is
+    /// wide, and not when it is only drawn around the text.
+    fn taken(&self, row: &Line, (start, end): (usize, usize)) -> bool {
+        self.left <= end && self.right >= start && !row.spans[self.span].style.decor
     }
 }
 
@@ -118,7 +125,7 @@ fn painted(row: &Line, range: (usize, usize)) -> Line {
     let mut out = Line::default();
     for cell in cells(row) {
         let mut style = row.spans[cell.span].style.clone();
-        if cell.within(range) {
+        if cell.taken(row, range) {
             style.reverse = !style.reverse;
         }
         out.push(cell.text, style);
@@ -129,6 +136,8 @@ fn painted(row: &Line, range: (usize, usize)) -> Line {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frontend::tui::boxed;
+    use crate::frontend::tui::feed::{Block, Feed};
     use crate::text::styled::Style;
 
     fn at(row: usize, column: usize) -> Cell {
@@ -179,6 +188,41 @@ mod tests {
             "[accent]a[/][accent+reverse]b[/][reverse]c[/]d"
         );
         assert_eq!(rows[1].to_tagged(), "untouched");
+    }
+
+    #[test]
+    fn a_wrapped_line_in_a_card_copies_whole_and_without_its_border() {
+        let command = "cargo test --locked --bins select";
+        let body = Line::plain(command).wrap(boxed::inner(20), &Line::plain("  "));
+        let rows = boxed::boxed(Line::plain("bash"), &body, 20);
+        assert!(body.len() > 2, "it wrapped: {body:?}");
+        let mut all = Selection::start(at(1, 0));
+        all.extend(at(rows.len() - 1, 19));
+        assert_eq!(all.text(&rows), command);
+        // From the middle of a row that goes on from the one above.
+        let mut rest = Selection::start(at(2, 0));
+        rest.extend(at(rows.len() - 1, 19));
+        assert_eq!(rest.text(&rows), "--locked --bins select");
+    }
+
+    #[test]
+    fn a_code_block_copies_as_it_was_written_without_the_replys_indent() {
+        let code = "def f():\n    return 1\n\nf()";
+        let mut feed = Feed::new();
+        feed.push(Block::Reply {
+            md: format!("Here:\n\n```py\n{code}\n```"),
+            first: true,
+        });
+        let total = feed.measure(60, crate::io::clock::instant());
+        let rows: Vec<Line> = feed
+            .rows(0, total)
+            .into_iter()
+            .map(|(row, _)| row)
+            .collect();
+        let first = rows.iter().position(|r| r.text().contains("def")).unwrap();
+        let mut selection = Selection::start(at(first, 0));
+        selection.extend(at(first + 3, 59));
+        assert_eq!(selection.text(&rows), code);
     }
 
     #[test]

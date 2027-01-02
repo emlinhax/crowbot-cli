@@ -64,7 +64,7 @@ fn tool_lines(
     if cols == 0 {
         return card;
     }
-    let rail = Line::styled("│ ".repeat(cols), Style::fg("muted"));
+    let rail = Line::styled("│ ".repeat(cols), Style::fg("muted").decor());
     card.into_iter()
         .map(|line| {
             let mut out = rail.clone();
@@ -79,7 +79,7 @@ pub fn thinking_lines(mark: &str, header: &str, text: &str, width: usize) -> Vec
     let words = &ui::get().thinking;
     let muted = Style::fg("muted");
     let mut lines = vec![Line::styled(format!("{mark} {header}"), muted.clone()).truncate(width)];
-    let gutter = Line::styled(&words.gutter, muted);
+    let gutter = Line::styled(&words.gutter, muted.decor());
     let style = Style::fg("reasoning").italic();
     for raw in text.trim().lines() {
         let mut line = gutter.clone();
@@ -93,7 +93,10 @@ pub fn thinking_lines(mark: &str, header: &str, text: &str, width: usize) -> Vec
 /// down its left edge.
 fn user_lines(text: &str, width: usize) -> Vec<Line> {
     let band = Style::fg("user_text").on("user_band");
-    let mark = Line::styled(&ui::get().user_mark, Style::fg("user").on("user_band"));
+    let mark = Line::styled(
+        &ui::get().user_mark,
+        Style::fg("user").on("user_band").decor(),
+    );
     let mut lines = vec![mark.clone()];
     for raw in text.lines() {
         let mut line = mark.clone();
@@ -106,8 +109,8 @@ fn user_lines(text: &str, width: usize) -> Vec<Line> {
 
 /// The model's prose under a hanging indent, marked where a stretch of it starts.
 pub fn reply_lines(md: &str, first: bool, width: usize) -> Vec<Line> {
-    let mark = Line::styled(&ui::get().reply_mark, Style::fg("reply").bold());
-    let indent = Line::plain(" ".repeat(mark.width()));
+    let mark = Line::styled(&ui::get().reply_mark, Style::fg("reply").bold().decor());
+    let indent = Line::plain(" ".repeat(mark.width())).decor();
     let mut unmarked = first;
     markdown::render(md, width.saturating_sub(indent.width()))
         .into_iter()
@@ -132,7 +135,7 @@ fn error_lines(error: &ErrorInfo, width: usize) -> Vec<Line> {
         format!("{} {}", ui::get().marks.done, entry.title),
         Style::fg("error").bold(),
     )];
-    let indent = Line::plain("  ");
+    let indent = Line::plain("  ").decor();
     let mut detail = indent.clone();
     detail.push(&error.message, Style::default().dim());
     lines.extend(detail.wrap(width, &indent));
