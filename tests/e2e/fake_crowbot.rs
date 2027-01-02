@@ -65,6 +65,8 @@ pub const FORUM_PASSWORD: &str = "hunter2";
 pub const FORUM_COOKIE: &str = "bbsessionhash=fake; path=/; HttpOnly";
 /// Where the fake forum lives on the fake server.
 pub const FORUM_PATH: &str = "/forum";
+/// The kinds of error crowbot itself marks as worth sending again.
+const RETRY: &[&str] = &["rate_limited", "no_provider", "upstream_unavailable"];
 
 /// One scripted reply to a chat request.
 pub enum Reply {
@@ -94,6 +96,8 @@ struct Inner {
     paths: Vec<String>,
     /// Whether the model list keeps its callers waiting.
     models_held: bool,
+    /// Models crowbot has stopped serving.
+    retired: Vec<&'static str>,
     /// Whether a chat request is kept waiting for its reply.
     chats_held: bool,
     /// Each chat request as it came.
@@ -228,6 +232,11 @@ impl Fake {
         self.inner.lock().unwrap().models_held = held;
     }
 
+    /// Takes `model` off the list, and turns away what is sent to it from now on.
+    pub fn retire(&self, model: &'static str) {
+        self.inner.lock().unwrap().retired.push(model);
+    }
+
     pub fn hold_chats(&self, held: bool) {
         self.inner.lock().unwrap().chats_held = held;
     }
@@ -291,10 +300,14 @@ fn funded() -> Value {
 }
 
 fn error(status: u16, kind: &str, retry_after: Option<u64>) -> Response {
+    let mut said = json!({"message": format!("fake {kind}"), "type": kind});
+    if RETRY.contains(&kind) {
+        said["retry"] = true.into();
+    }
     let mut resp = (
         StatusCode::from_u16(status).unwrap(),
         [("x-request-id", "req_fake")],
-        axum::Json(json!({"error": {"message": format!("fake {kind}"), "type": kind}})),
+        axum::Json(json!({ "error": said })),
     )
         .into_response();
     if let Some(secs) = retry_after {
@@ -390,12 +403,26 @@ async fn wait_while(inner: &Shared, held: impl Fn(&Inner) -> bool) {
 
 async fn models(State(inner): State<Shared>) -> impl IntoResponse {
     wait_while(&inner, |i| i.models_held).await;
-    ([(header::CONTENT_TYPE, "application/json")], MODELS)
+    axum::Json(listed(&inner))
+}
+
+/// The model list, without those retired.
+fn listed(inner: &Shared) -> Value {
+    let mut list: Value = serde_json::from_str(MODELS).unwrap();
+    let retired = &inner.lock().unwrap().retired;
+    let models = list["data"].as_array_mut().unwrap();
+    models.retain(|m| !retired.iter().any(|id| m["id"] == *id));
+    list
 }
 
 async fn chat(State(inner): State<Shared>, headers: HeaderMap, body: String) -> Response {
     if !authorized(&inner, &headers) {
         return error(401, "invalid_api_key", None);
+    }
+    let wanted = serde_json::from_str::<Value>(&body).unwrap_or_default()["model"].take();
+    let models = listed(&inner);
+    if !(models["data"].as_array().unwrap().iter()).any(|m| m["id"] == wanted) {
+        return error(404, "model_not_found", None);
     }
     let (reply, base, home) = {
         let mut inner = inner.lock().unwrap();
