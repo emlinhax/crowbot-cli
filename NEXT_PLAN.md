@@ -156,7 +156,7 @@ interstitial passed off as the article. The API stays on reqwest.
 - [x] CI: `.github/actions/setup` on every job; Linux ships static musl
 - [x] First CI run: the toolchain builds on all three OSes and `release-musl` passes, so Linux
       ships fully static
-- [ ] Manual: webfetch on a normal docs page and on a known protected page in a session
+- [x] Manual: webfetch on a normal docs page and on a known protected page in a session
 
 **Learned**
 - A vendored crate must not be a workspace member: cargo lints and formats every member it
@@ -1364,7 +1364,10 @@ What PRs #2 (jooaooalmeida) and #4 (keke2di) share. Presets already pick a model
       says why)
 - [x] 33.3 Rust 1.101
 - [x] 33.4 CI actions off Node 20; README, `docs/tools.md`, this file
-- [ ] 33.5 one release, tried as published
+- [x] 33.5 one release, tried as published: v0.2.0-14. v0.2.0-13 updated itself to it, and a start with
+      a retired model saved goes on with the next one, where v0.2.0-13 stops
+- e2e: one local batch on the final versions, all 96, and the battery's own 4; `make live`: all 10.
+  The code suite: 88 of 90, 8.4 turns each, $0.14 (the baseline: 86, 8.6, $0.14).
 
 **Learned**
 - Two versions of a library side by side on real pages showed more than either's changelog: the new
@@ -1374,6 +1377,8 @@ What PRs #2 (jooaooalmeida) and #4 (keke2di) share. Presets already pick a model
   written against the old version first.
 - A tool that is not always there takes the words that name it along. `decompile` went where kuna is
   missing, and the system prompt still sent the model to it.
+- What only Linux's tests use is dead code on the other systems, and lint here cannot see it. CI did.
+- Two suites at once on one machine made a key burst look like a paste. Suites that type run alone.
 
 **Open**
 - `bincode`, which syntect brings, is unmaintained (RUSTSEC-2025-0141); there is nothing to move to
