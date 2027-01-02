@@ -80,7 +80,7 @@ pub fn standing(me: &Me) -> String {
 
 /// That the account cannot spend, and where to fix it.
 pub fn cannot_spend() -> String {
-    fill(&TEXT.cannot_spend, &[("chat", &endpoints::origin("chat"))])
+    endpoints::named(&TEXT.cannot_spend)
 }
 
 #[cfg(test)]

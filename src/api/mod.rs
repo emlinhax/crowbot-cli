@@ -16,6 +16,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use crate::io::http::{Http, Request, Response, Streaming};
+use endpoints::Auth;
 use error::ApiError;
 
 #[derive(Clone)]
@@ -137,9 +138,9 @@ impl Api {
     fn request<'a>(&'a self, id: &str, call: &Call<'a>) -> Result<Request<'a>, ApiError> {
         let endpoint = endpoints::get(id);
         let bearer = match (endpoint.auth, self.key()) {
-            (false, _) => None,
-            (true, Some(key)) => Some(key),
-            (true, None) => return Err(ApiError::not_logged_in()),
+            (Auth::None, _) => None,
+            (Auth::Required, None) => return Err(ApiError::not_logged_in()),
+            (Auth::Offered | Auth::Required, key) => key,
         };
         #[cfg(test)]
         let url = match &self.base {

@@ -55,6 +55,8 @@ impl<'a> Tui<'a> {
             view.me = None;
             view.rejected = false;
             view.due = true;
+            // Another account may be offered other models.
+            self.list_due = true;
             self.feed.set_welcome(self.welcome());
         }
         let view = &mut self.account;

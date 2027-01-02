@@ -325,7 +325,11 @@ mod tests {
         );
         key(&mut picker, Action::Down);
         let shown = text(&picker);
-        let at = |word: &str| shown.iter().position(|l| l.contains(word)).unwrap();
+        // Whole names: one model's may start with another's.
+        let at = |name: &str| {
+            let name = format!(" {name} ");
+            shown.iter().position(|l| l.contains(&name)).unwrap()
+        };
         assert!(
             at(&last) < at("presets") && at("presets") < at("cheap"),
             "{shown:?}"

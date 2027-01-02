@@ -114,11 +114,6 @@ fn text() -> &'static AccountText {
     &ui::get().account
 }
 
-/// `template` with the chat's address, where the account number changes the account.
-fn in_chat(template: &str) -> String {
-    fill(template, &[("chat", &endpoints::origin("chat"))])
-}
-
 fn state(on: bool) -> &'static str {
     let text = text();
     if on { &text.on } else { &text.off }
@@ -229,7 +224,7 @@ impl Account {
         let title = fill(&text.keys, &[("n", &self.keys.len().to_string())]);
         let body = match self.manages() {
             true => Vec::new(),
-            false => Line::styled(in_chat(&text.manage_on_web), Style::fg("muted"))
+            false => Line::styled(endpoints::named(&text.manage_on_web), Style::fg("muted"))
                 .wrap(boxed::inner(self.width), &Line::default()),
         };
         Stage::Keys(Choice::new(title, body, options))
@@ -280,10 +275,10 @@ impl Card for Account {
             },
             Stage::Keys(choice) => match choice.key(action, key) {
                 Next::Answer(Reply::Choice(i)) if self.keys.get(i).is_some_and(|k| k.current) => {
-                    return Next::Error(in_chat(&text().current_kept));
+                    return Next::Error(endpoints::named(&text().current_kept));
                 }
                 Next::Answer(Reply::Choice(i)) if i < self.keys.len() && !self.manages() => {
-                    return Next::Error(in_chat(&text().manage_on_web));
+                    return Next::Error(endpoints::named(&text().manage_on_web));
                 }
                 Next::Answer(Reply::Choice(i)) if i < self.keys.len() => {
                     (self.confirm(i), Next::Stay)

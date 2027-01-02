@@ -9,7 +9,7 @@ model = "crow-2"
 effort = "high"
 
 [[rule]]
-model = "glm-5.3-flash-crow"
+model = "fake-flash"
 '''
 
 [[reply]]

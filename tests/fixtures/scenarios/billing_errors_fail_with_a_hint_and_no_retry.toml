@@ -6,5 +6,5 @@ error = { status = 402, kind = "insufficient_balance" }
 
 [expect]
 exit = 1
-stderr_contains = ["Out of funds", "req_fake", "Top up at {base}."]
+stderr_contains = ["Out of funds", "req_fake", "Top up at {base}/chat#buy."]
 hits = { "/v1/chat/completions" = 1 }

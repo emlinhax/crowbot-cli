@@ -30,9 +30,20 @@ pub struct Endpoint {
     pub origin: String,
     pub method: Method,
     pub path: String,
-    /// Whether the call needs the account key.
     #[serde(default)]
-    pub auth: bool,
+    pub auth: Auth,
+}
+
+/// Whether a call carries the account key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Auth {
+    #[default]
+    None,
+    /// When there is one.
+    Offered,
+    /// Without one the call is not made.
+    Required,
 }
 
 /// Endpoint ids are fixed strings in feature code, so an unknown one is a programming error.
@@ -60,6 +71,19 @@ pub fn path(endpoint: &Endpoint, args: &[(&str, &str)]) -> String {
     template::fill(&endpoint.path, args)
 }
 
+/// `text` with crowbot's addresses in it: `{api}`, `{chat}` and, where funds are added, `{topup}`.
+pub fn named(text: &str) -> String {
+    let page = |id| url(get(id), &[]);
+    template::fill(
+        text,
+        &[
+            ("api", &origin("api")),
+            ("chat", &page("chat_page")),
+            ("topup", &page("topup_page")),
+        ],
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,7 +105,7 @@ mod tests {
             origin: "api".into(),
             method: Method::Get,
             path: "/api/pair/{code}".into(),
-            auth: false,
+            auth: Auth::None,
         };
         assert!(url(&endpoint, &[("code", "abc")]).ends_with("/api/pair/abc"));
     }

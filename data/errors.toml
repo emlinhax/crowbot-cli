@@ -1,5 +1,5 @@
 # How the client treats each error. Keys are crowbot's `error.type`, plus our own kinds for failures
-# that never reached crowbot. A hint's {api} and {chat} are the configured sites. `retry`: whether
+# that never reached crowbot. A hint may name crowbot's addresses, {api}, {chat} and {topup}. `retry`: whether
 # to retry automatically where crowbot does not say; without it, 429 and 5xx retry and other
 # statuses do not. `retry_inside`: the same for one with no status, told inside a reply that had
 # already begun; a reply that has said something is never asked for again. `session`: what a session does next: `login` opens the login card, `account` shows where the account stands,
@@ -63,12 +63,12 @@ hint = "A card refund or chargeback froze it. Contact admin@crowbot.sh."
 
 [insufficient_balance]
 title = "Out of funds"
-hint = "Top up at {chat}."
+hint = "Top up at {topup}."
 session = "account"
 
 [plan_allowance_spent]
 title = "Your plan's allowance is used up for now"
-hint = "It refills over the day, or turn balance fallback back on: /account in a session, or at {chat}."
+hint = "It refills over the day. To go on from your balance now, turn balance fallback on in the chat at {chat}, under Account."
 session = "account"
 
 # Our own: a summary was called off at the question a reached `[budget]` cap asks.

@@ -1302,9 +1302,9 @@ one that is gone stops the start before the updater runs.
 - [x] 30.4 a model that goes mid-session gives way the same way
 - [x] 30.5 crowbot waits out the server's own limit on a silent vendor, which costs nothing, and asks
       again after a failure that came before any output
-- [ ] 30.6 addresses, hints, error kinds and the bundled model list as they are now; the key goes with
+- [x] 30.6 addresses, hints, error kinds and the bundled model list as they are now; the key goes with
       `/v1/models`
-- [ ] 30.7 as many subagents at once as the account allows
+- [x] 30.7 as many subagents at once as the account allows
 - [ ] 30.8 `/account` says when the plan ends, what it covers and what is next; `crowbot account`
 - [ ] 30.9 tools that cannot work here are not offered: `decompile` without kuna, `github_search`'s
       code without a token

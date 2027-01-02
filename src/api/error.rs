@@ -9,7 +9,6 @@ use crate::config::limits;
 use crate::conversation::error::ErrorInfo;
 use crate::data;
 use crate::io::http::{HttpError, Response};
-use crate::text::template;
 
 static CATALOG: LazyLock<BTreeMap<String, Entry>> = data::load!("errors.toml");
 
@@ -18,7 +17,7 @@ static CATALOG: LazyLock<BTreeMap<String, Entry>> = data::load!("errors.toml");
 #[serde(deny_unknown_fields)]
 pub struct Entry {
     pub title: String,
-    /// What to do about it; `{api}` and `{chat}` name crowbot's sites (endpoints.toml).
+    /// What to do about it; it may name crowbot's addresses (`endpoints::named`).
     #[serde(default)]
     hint: Option<String>,
     /// Whether it is worth trying again, where crowbot does not say; `None` leaves that to the
@@ -74,14 +73,7 @@ impl Entry {
 
     /// The hint, naming the sites this build talks to.
     pub fn hint(&self) -> Option<String> {
-        let sites = [
-            ("api", endpoints::origin("api")),
-            ("chat", endpoints::origin("chat")),
-        ];
-        let sites: Vec<(&str, &str)> = sites.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        self.hint
-            .as_deref()
-            .map(|hint| template::fill(hint, &sites))
+        self.hint.as_deref().map(endpoints::named)
     }
 }
 
@@ -160,7 +152,7 @@ mod tests {
         let low = Entry::of(&ErrorInfo::local("insufficient_balance", ""));
         assert_eq!(
             low.hint().as_deref(),
-            Some("Top up at https://chat.crowbot.sh.")
+            Some("Top up at https://crowbot.sh/chat#buy.")
         );
         assert_eq!(low.session, Some(Follow::Account));
         let refused = Entry::of(&ErrorInfo::local("invalid_api_key", ""));
