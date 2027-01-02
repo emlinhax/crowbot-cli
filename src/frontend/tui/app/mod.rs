@@ -27,7 +27,7 @@ use crate::app::App;
 use crate::commands::Session;
 use crate::config::limits;
 use crate::frontend::tui::card::{self, Card};
-use crate::frontend::tui::command::Work;
+use crate::frontend::tui::command::{self, Work};
 use crate::frontend::tui::editor::Editor;
 use crate::frontend::tui::feed::Feed;
 use crate::frontend::tui::palette::Palette;
@@ -43,17 +43,17 @@ use crate::live::event::{AgentEvent, Ended};
 use crate::live::prompt::Prompt;
 use crate::live::state::Shared;
 use crate::mcp::Servers;
-use crate::models::Catalog;
 use crate::models::choice::Choice;
+use crate::models::{Catalog, Want};
 use crate::release::{self, update};
 use crate::session::transcript::Transcript;
 use crate::snapshot::Shadow;
 use crate::text::template;
 use crate::text::theme;
 use crate::text::units;
-use crate::tools::Registry;
+use crate::tools::Toolbox;
 use account::AccountView;
-use conversation::Switch;
+use conversation::{Switch, TakenBack};
 use turn::{Job, NextTurn};
 
 type Turn<'a> = Pin<Box<dyn Future<Output = (Transcript, Ended)> + 'a>>;
@@ -61,7 +61,7 @@ type Turn<'a> = Pin<Box<dyn Future<Output = (Transcript, Ended)> + 'a>>;
 /// What every turn shares. The model and system prompt are not here: the session can switch
 /// them between turns.
 struct Turns<'a> {
-    tools: &'a Registry,
+    tools: &'a Toolbox,
     emit: &'a (dyn Fn(AgentEvent) + Send + Sync),
 }
 
@@ -78,6 +78,8 @@ enum Step<'a> {
     Undo {
         again: bool,
     },
+    /// Show what the conversation changed on disk.
+    Diff,
     /// Summarise earlier turns, keeping this in mind.
     Compact(Option<String>),
     /// Run beside input: a session command, or what one of them asked for.
@@ -104,7 +106,7 @@ pub async fn run(
         gone,
         shadow,
         mcp,
-    } = Setup::load(app, from).await?;
+    } = Setup::load(app, from, Want::Recent).await?;
     let session_file = transcript.file().display().to_string();
     let (tx, rx) = mpsc::unbounded_channel();
     let emit = move |event: AgentEvent| {
@@ -130,15 +132,14 @@ pub async fn run(
     if let Some(change) = update::on_start(&app.http, &app.paths, app.settings.auto_update) {
         tui.feed.notice(&change.say(), "done");
     }
-    for (_, note) in mcp.notes() {
-        tui.feed.notice(note, "warn");
-    }
+    tui.servers_say();
     let (spent, transcript) = tui.run(&mut raw, turns, transcript, rx).await;
     drop(raw);
     // The session is done with its servers; `tui` lends them until here.
     let earlier = std::mem::take(&mut tui.earlier);
     let file = tui.session_file.clone();
     drop(tui);
+    shared.jobs.end().await;
     mcp.stop().await;
 
     let text = &ui::get().text;
@@ -193,7 +194,6 @@ struct Tui<'a> {
     braille: bool,
     last_ctrl_c: Option<Instant>,
     toast: Option<Toast>,
-    cost_micros: u64,
     /// The current conversation's session file, and those of conversations `/new` put away.
     session_file: String,
     earlier: Vec<String>,
@@ -203,6 +203,8 @@ struct Tui<'a> {
     /// The model that answered last and the effort it was sent, which a preset may have picked.
     served: Option<(Model, Option<String>)>,
     account: AccountView,
+    /// Files are being put back, and nothing is sent until they are.
+    undoing: bool,
     /// The plan last put in the transcript, so an editor closed without a change adds nothing.
     plan: Option<String>,
 }
@@ -225,7 +227,7 @@ impl<'a> Tui<'a> {
         let mut tui = Self {
             app,
             catalog,
-            next: NextTurn::new(&app.paths, choice, effort, mcp.connected()),
+            next: NextTurn::new(choice, effort),
             shared,
             shadow,
             mcp,
@@ -245,12 +247,12 @@ impl<'a> Tui<'a> {
             braille: term::braille(),
             last_ctrl_c: None,
             toast: None,
-            cost_micros: 0,
             session_file,
             earlier: Vec::new(),
             context_tokens: None,
             served: None,
             account: AccountView::new(),
+            undoing: false,
             plan: None,
         };
         tui.feed.set_welcome(tui.welcome());
@@ -297,12 +299,13 @@ impl<'a> Tui<'a> {
             model: self.model_label(),
             preset: self.next.choice.preset().map(|p| p.path.clone()),
             effort: self.shown_effort().map(str::to_owned),
-            mode: self.shared.mode().label.clone(),
+            mode: self.shared.mode(),
             context_pct: self.context_pct(),
-            cost_micros: self.cost_micros,
+            cost_micros: self.shared.budget.spent(),
             file: self.session_file.clone(),
             snapshots_off: self.shadow.off(),
             mcp: self.mcp.report(),
+            jobs: self.shared.jobs.clone(),
         }
     }
 
@@ -331,8 +334,13 @@ impl<'a> Tui<'a> {
     ) -> (u64, Option<Transcript>) {
         let mut transcript = Some(transcript);
         let mut turn: Option<Turn<'a>> = None;
+        let mut undo: Option<BoxFuture<'a, TakenBack>> = None;
         let mut job: Option<BoxFuture<'a, card::Done>> = None;
         let mut work: FuturesUnordered<BoxFuture<'a, Work>> = FuturesUnordered::new();
+        work.push(command::start_servers(self.mcp));
+        if self.catalog.outdated() {
+            work.push(command::refresh_catalog(self.app, false));
+        }
         let mut inputs = Box::pin(term::inputs());
         let mut tick = clock::ticks(limits::get().tui.frame_ms.ms());
         let _shared = self.shared;
@@ -363,6 +371,15 @@ impl<'a> Tui<'a> {
                     }
                     Step::Continue
                 }
+                back = async { undo.as_mut().expect("guarded by the branch condition").await }, if undo.is_some() => {
+                    undo = None;
+                    let (owned, again) = self.taken_back(back);
+                    match again {
+                        Some(prompt) => turn = Some(self.start(Job::Prompt(prompt), owned, &turns)),
+                        None => transcript = Some(owned),
+                    }
+                    Step::Continue
+                }
                 done = async { job.as_mut().expect("guarded by the branch condition").await }, if job.is_some() => {
                     job = None;
                     self.job_done(done)
@@ -388,25 +405,30 @@ impl<'a> Tui<'a> {
                 // Typed text queues while a turn runs; only a command's message gets here.
                 Step::Send(text) => match transcript.take() {
                     Some(owned) => turn = Some(self.start(Job::Prompt(text), owned, &turns)),
-                    None => self.feed.notice(&ui::get().text.busy, "warn"),
+                    None => self.say_busy(),
                 },
                 Step::Compact(focus) => match transcript.take() {
                     Some(owned) => turn = Some(self.start(Job::Compact(focus), owned, &turns)),
-                    None => self.feed.notice(&ui::get().text.busy, "warn"),
+                    None => self.say_busy(),
                 },
-                // CEILING: the restore runs in the loop, so a huge one holds the screen up to
-                // `snapshot.timeout_secs`. Upgrade: run it as `Work` and hold sends meanwhile.
                 Step::Undo { again } => match transcript.take() {
-                    Some(mut owned) => match self.take_back(&mut owned, again).await {
-                        Some(prompt) => turn = Some(self.start(Job::Prompt(prompt), owned, &turns)),
+                    Some(mut owned) => match self.take_back(&mut owned) {
+                        Some(undone) => undo = Some(self.put_back(undone, owned, again)),
                         None => transcript = Some(owned),
                     },
-                    None => self.feed.notice(&ui::get().text.busy, "warn"),
+                    None => self.say_busy(),
+                },
+                Step::Diff => match &transcript {
+                    Some(owned) => {
+                        let before = owned.first_snapshot().map(|snap| snap.before.clone());
+                        work.push(command::diff(self.shadow, before));
+                    }
+                    None => self.say_busy(),
                 },
                 // A turn holds the transcript while it runs.
                 Step::Session(to) => match transcript.take() {
                     Some(old) => transcript = Some(self.switch_to(old, to)),
-                    None => self.feed.notice(&ui::get().text.busy, "warn"),
+                    None => self.say_busy(),
                 },
             }
             // Closing a card drops whatever it was waiting on.
@@ -414,7 +436,28 @@ impl<'a> Tui<'a> {
                 job = None;
             }
         }
-        (self.cost_micros, transcript)
+        // Files half put back are neither the user's nor the run's.
+        if let Some(undo) = undo {
+            transcript = Some(undo.await.transcript);
+        }
+        (self.shared.budget.spent(), transcript)
+    }
+
+    /// Why what was asked for has to wait: a turn or an undo has the transcript.
+    fn say_busy(&mut self) {
+        let text = &ui::get().text;
+        let why = match self.undoing {
+            true => &text.undoing,
+            false => &text.busy,
+        };
+        self.feed.notice(why, "warn");
+    }
+
+    /// Says what the user has yet to hear of the MCP servers.
+    fn servers_say(&mut self) {
+        for (_, note) in self.mcp.take_notes() {
+            self.feed.notice(&note, "warn");
+        }
     }
 
     /// The plan as the user left it in their editor goes in the transcript above its card;
@@ -443,7 +486,6 @@ impl<'a> Tui<'a> {
         match &event {
             AgentEvent::MessageEnd { message } => {
                 if let Some(usage) = message.usage {
-                    self.cost_micros += usage.cost_micros;
                     self.context_tokens = Some(usage.input);
                 }
                 self.served = (self.catalog.get(&message.model).cloned())
@@ -454,15 +496,8 @@ impl<'a> Tui<'a> {
                 self.account_reply_ended();
             }
             AgentEvent::RunEnd(_) => self.account_run_ended(),
-            AgentEvent::CompactionEnd { usage, error, .. } => {
-                if let Some(usage) = usage {
-                    self.cost_micros += usage.cost_micros;
-                }
-                // The next request's size is unknown until it is sent.
-                if error.is_none() {
-                    self.context_tokens = None;
-                }
-            }
+            // The next request's size is unknown until it is sent.
+            AgentEvent::CompactionEnd { error: None, .. } => self.context_tokens = None,
             AgentEvent::SnapshotOff { why } => {
                 let text = template::fill(&ui::get().undo.off, &[("why", why)]);
                 self.feed.notice(&text, "warn");
@@ -472,9 +507,12 @@ impl<'a> Tui<'a> {
                     self.queue.remove(i);
                 }
             }
-            // A subagent asks through this session's prompts, what it spends is this session's,
-            // and so are the servers it calls; the window it fills is its own.
-            AgentEvent::Prompt { .. } | AgentEvent::Child { .. } | AgentEvent::Mcp { .. } => {
+            // A subagent asks through this session's prompts, and the servers it calls and the
+            // budget it spends are this session's; the window it fills is its own.
+            AgentEvent::Prompt { .. }
+            | AgentEvent::Child { .. }
+            | AgentEvent::Mcp { .. }
+            | AgentEvent::Budget { .. } => {
                 match event.innermost() {
                     AgentEvent::Prompt { id, prompt, .. } => {
                         // The whole plan goes in the transcript, which scrolls; a card would cut it.
@@ -485,13 +523,9 @@ impl<'a> Tui<'a> {
                         let card = card::from_prompt(prompt, self.draw_width());
                         self.cards.push_back((*id, card));
                     }
-                    AgentEvent::MessageEnd { message } => {
-                        self.cost_micros += message.usage.map_or(0, |u| u.cost_micros);
+                    AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note } => {
+                        self.feed.notice(note, "warn");
                     }
-                    AgentEvent::CompactionEnd {
-                        usage: Some(usage), ..
-                    } => self.cost_micros += usage.cost_micros,
-                    AgentEvent::Mcp { note, .. } => self.feed.notice(note, "warn"),
                     _ => {}
                 }
             }

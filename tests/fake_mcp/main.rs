@@ -3,7 +3,7 @@
 //! server that file describes (sim/), as the MCP battery does, and `--record <dir>` keeps its state
 //! and every call there. `--exit` fails at once, saying so on stderr; `--log <file>` writes down
 //! each message it hears, a line each; `--instructions <text>` tells the client how to use its
-//! tools.
+//! tools; `--slow <ms>` has it answer nothing for that long.
 // A test program talking on stdin and stdout; the io-wrapper rule is for crowbot itself.
 #![allow(clippy::disallowed_methods, clippy::disallowed_macros)]
 
@@ -26,7 +26,7 @@ pub enum Call {
 
 /// The tools on offer and how they answer: the fixed set, or the one a file describes.
 enum Server {
-    Builtin,
+    Builtin(builtin::Server),
     Sim(Box<sim::Server>),
 }
 
@@ -34,14 +34,14 @@ impl Server {
     /// One page of `tools/list` from `cursor`.
     fn list(&self, cursor: Option<&str>) -> Value {
         match self {
-            Self::Builtin => json!({"tools": builtin::tools()}),
+            Self::Builtin(builtin) => json!({"tools": builtin.tools()}),
             Self::Sim(sim) => sim.list(cursor),
         }
     }
 
     fn call(&mut self, params: &Value) -> Call {
         match self {
-            Self::Builtin => builtin::call(params),
+            Self::Builtin(builtin) => builtin.call(params),
             Self::Sim(sim) => sim.call(params),
         }
     }
@@ -65,12 +65,15 @@ fn main() {
             &PathBuf::from(file),
             flag("--record").map(PathBuf::from),
         ))),
-        None => Server::Builtin,
+        None => Server::Builtin(builtin::Server::default()),
     };
     let instructions = flag("--instructions").or_else(|| match &server {
         Server::Sim(sim) => sim.instructions(),
-        Server::Builtin => None,
+        Server::Builtin(_) => None,
     });
+    if let Some(ms) = flag("--slow").and_then(|ms| ms.parse().ok()) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -93,7 +96,14 @@ fn main() {
             })),
             Some("tools/list") => Ok(server.list(message["params"]["cursor"].as_str())),
             Some("tools/call") => match server.call(&message["params"]) {
-                Call::Answer(result) => Ok(result),
+                Call::Answer(result) => {
+                    // Said before the answer, so a client has heard it by its next request.
+                    if message["params"]["name"] == "learn" {
+                        let changed = "notifications/tools/list_changed";
+                        let _ = writeln!(out, "{}", json!({"jsonrpc": "2.0", "method": changed}));
+                    }
+                    Ok(result)
+                }
                 Call::Never => continue,
                 Call::Unknown => Err(json!({"code": -32602, "message": "no such tool"})),
             },

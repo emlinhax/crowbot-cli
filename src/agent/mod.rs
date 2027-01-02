@@ -9,6 +9,7 @@ pub mod kinds;
 pub mod model_text;
 pub mod orient;
 pub mod overflow;
+pub mod request;
 pub mod run;
 pub mod setup;
 pub mod system_prompt;
@@ -16,6 +17,8 @@ pub mod system_prompt;
 pub mod testing;
 pub mod verify;
 pub mod written;
+
+use std::sync::atomic::AtomicBool;
 
 use tokio_util::sync::CancellationToken;
 
@@ -26,7 +29,7 @@ use crate::live::state::Shared;
 use crate::models::preset::{Routes, Signals};
 use crate::session::transcript::Transcript;
 use crate::snapshot::Shadow;
-use crate::tools::Registry;
+use crate::tools::Toolbox;
 
 /// What the frontend chooses for a run, fixed for its length.
 #[derive(Clone, Copy)]
@@ -40,7 +43,7 @@ pub struct RunCtx<'a> {
     /// The kind of subagent this run is; `None` for the run a frontend started.
     pub agent: Option<&'a str>,
     pub system: &'a str,
-    pub tools: &'a Registry,
+    pub tools: &'a Toolbox,
     pub emit: &'a (dyn Fn(AgentEvent) + Send + Sync),
     /// Keeps the files as they were before the run changed them, for /undo.
     pub shadow: &'a Shadow,
@@ -68,6 +71,20 @@ impl<'a> RunCtx<'a> {
         }
     }
 
+    /// Brings the tools up to date for the next request, saying what there is to say of the
+    /// servers they come from; `false` when `cancel` came first.
+    pub async fn refresh_tools(&self, cancel: &CancellationToken) -> bool {
+        let notes = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return false,
+            notes = self.tools.refresh() => notes,
+        };
+        for (server, note) in notes {
+            (self.emit)(AgentEvent::Mcp { server, note });
+        }
+        true
+    }
+
     /// What the session chose, as a prompt records it to go on with: the preset, else the model.
     pub fn chosen(&self) -> &str {
         self.preset.map_or(&self.model.id, |p| &p.id)
@@ -82,6 +99,8 @@ pub(crate) struct Run<'a> {
     /// Where PLAN mode writes its plan; the only file it may change. A subagent's is its
     /// parent's.
     plan_file: String,
+    /// Whether a call that may change files was cleared, a subagent's at its parent's (`root`).
+    changed: AtomicBool,
     /// The files before the prompt's first change, once a call that may change them is
     /// cleared; a subagent's change takes its parent's (`root`), so one prompt has one.
     before: tokio::sync::OnceCell<String>,

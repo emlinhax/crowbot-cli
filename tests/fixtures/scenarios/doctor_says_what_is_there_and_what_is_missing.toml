@@ -1,0 +1,13 @@
+description = "`crowbot doctor` names the account, the settings files, git and the programs tools use"
+args = ["doctor"]
+project_files = { ".crowbot/config.toml" = "mode = \"auto\"\n" }
+
+[expect]
+exit = 0
+stdout_contains = [
+  "- Account: ",
+  "without mode = \"auto\": `crowbot trust` says more",
+  "- Updates: none, since this crowbot was built from source",
+  "- Undo: takes back a prompt, not its files:",
+  "`obscura`, for `webfetch` to draw pages that scripts make",
+]

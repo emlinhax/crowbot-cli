@@ -1,0 +1,7 @@
+# What bash_job tells the model; {placeholders} are filled in. `state` is worded in data/jobs.toml.
+line = "{id}: {state}: {command}"
+state = "[job {id}: {state}]"
+quiet = "(nothing new)"
+none = "No commands run in the background."
+no_job = "`job` is needed for `{action}`: the number of the job"
+unknown = "There is no background command {id}.\n\n{jobs}"

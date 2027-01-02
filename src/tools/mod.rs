@@ -1,11 +1,14 @@
 //! Tools the model can call. Each is one file implementing `Tool`, registered once below.
 
+pub mod asks;
 mod bash;
+mod bash_job;
 mod decompile;
 mod edit;
 mod finish;
 pub mod forum;
 mod fs;
+mod github_search;
 mod glob;
 mod grep;
 mod many;
@@ -17,15 +20,18 @@ mod target;
 mod task;
 #[cfg(test)]
 pub mod testing;
-mod todowrite;
+pub mod todowrite;
+mod toolbox;
 mod webfetch;
 mod write;
+mod zword;
 
 pub use bash::shell;
 pub use finish::NAME as FINISH;
 pub use plan_exit::NAME as PLAN_EXIT;
 pub use target::plan_file;
 pub use task::NAME as TASK;
+pub use toolbox::Toolbox;
 
 use std::sync::{Arc, LazyLock};
 
@@ -38,6 +44,7 @@ use crate::app::App;
 use crate::config::limits;
 use crate::conversation::message::Usage;
 use crate::data;
+use crate::io::proc;
 use crate::live::event::AgentEvent;
 use crate::live::files::Files;
 use crate::live::prompt::{self, Prompt, Reply};
@@ -221,6 +228,9 @@ pub struct ToolCx<'a> {
     pub shared: &'a Shared,
     pub emit: &'a (dyn Fn(AgentEvent) + Send + Sync),
     pub call_id: &'a str,
+    /// Where a shell command starts: where the last one left the shell, else the project. Read
+    /// when the call is checked, and the call runs there whatever ran in between.
+    pub cwd: std::path::PathBuf,
     /// The only file PLAN mode may write.
     pub plan_file: &'a str,
     /// Fires when the user interrupts; long-running tools stop on it.
@@ -302,6 +312,7 @@ impl<T: Tool> AnyTool for T {
 }
 
 /// The tools a run offers, in the order the model is shown them.
+#[derive(Clone)]
 pub struct Registry {
     entries: Vec<Entry>,
 }
@@ -319,22 +330,35 @@ struct Entry {
 pub struct Taken;
 
 impl Registry {
-    /// Every tool, with bash running `shell` (the `shell` setting; `None` picks one).
+    /// Every tool there is a use for here, with bash running `shell` (the `shell` setting; `None`
+    /// picks one).
     pub fn builtin(shell: Option<&str>) -> Self {
+        Self::with(shell, proc::which(zword::PROGRAM).is_some())
+    }
+
+    /// Every tool, whatever is installed here.
+    #[cfg(test)]
+    pub fn every() -> Self {
+        Self::with(None, true)
+    }
+
+    fn with(shell: Option<&str>, zword: bool) -> Self {
         let shell = bash::shell::resolve(shell);
         let mut vars = limits::vars("tools");
         vars.push(("shell_note".to_owned(), shell.note.clone()));
         let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        let tools: Vec<Arc<dyn AnyTool>> = vec![
+        let mut tools: Vec<Arc<dyn AnyTool>> = vec![
             Arc::new(read::Read),
             Arc::new(write::Write),
             Arc::new(edit::Edit),
             Arc::new(fs::Fs),
             Arc::new(bash::Bash::new(shell)),
+            Arc::new(bash_job::BashJob),
             Arc::new(glob::Glob),
             Arc::new(grep::Grep),
             Arc::new(decompile::Decompile),
             Arc::new(webfetch::WebFetch),
+            Arc::new(github_search::GithubSearch),
             Arc::new(forum::Sections),
             Arc::new(forum::Topics),
             Arc::new(forum::ThreadTool),
@@ -346,6 +370,9 @@ impl Registry {
             Arc::new(task::Task),
             Arc::new(finish::Finish),
         ];
+        if zword {
+            tools.push(Arc::new(zword::Zword));
+        }
         let mut registry = Self {
             entries: Vec::new(),
         };
@@ -417,7 +444,7 @@ mod tests {
     #[test]
     fn every_schema_fits_its_arguments() {
         let project = Project::new();
-        let registry = Registry::builtin(None);
+        let registry = Registry::every();
         for tool in registry.entries.iter().map(|e| &e.tool) {
             let args = sample(&tool.spec().parameters);
             if let Err(Refusal::InvalidArgs(e)) = project.check(tool.as_ref(), &args) {
@@ -439,7 +466,7 @@ mod tests {
 
     #[test]
     fn wire_specs_fill_every_placeholder() {
-        for spec in Registry::builtin(None).wire() {
+        for spec in Registry::every().wire() {
             let text = spec["function"]["description"].as_str().unwrap();
             assert!(!text.contains('{'), "unfilled placeholder in: {text}");
         }

@@ -1,10 +1,29 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::config::paths::Paths;
 use crate::conversation::message::Message;
 use crate::io;
 use crate::release;
 use crate::session::entry::{self, Entry, FORMAT_VERSION, Parent, Snap, State, Summary};
+
+/// Where the subagents of session `parent` keep their files.
+fn children(paths: &Paths, parent: &str) -> PathBuf {
+    paths.sessions_dir().join(parent)
+}
+
+fn file(name: &str) -> String {
+    format!("{name}.jsonl")
+}
+
+/// The file of the subagent named `name` that session `parent` started, if there is one.
+pub fn child(paths: &Paths, parent: &str, name: &str) -> Option<PathBuf> {
+    let dir = children(paths, parent);
+    // Found among the files there, so a name that is really a path leads nowhere.
+    let files = io::fs::list_dir(&dir).ok()?;
+    let found = files.iter().find(|entry| entry.name == file(name))?;
+    Some(dir.join(&found.name))
+}
 
 /// Append-only JSONL session file and its only writer. Nothing is written before the first message.
 pub struct Store {
@@ -25,11 +44,11 @@ impl Store {
         let created = io::clock::now();
         let name = format!("{}_{id}", created.strftime("%Y%m%dT%H%M%S"));
         let dir = match &parent {
-            Some(parent) => paths.sessions_dir().join(&parent.session),
+            Some(parent) => children(paths, &parent.session),
             None => paths.sessions_dir(),
         };
         Self {
-            path: dir.join(format!("{name}.jsonl")),
+            path: dir.join(file(&name)),
             name,
             header: Some(Entry::Session {
                 v: FORMAT_VERSION,
@@ -77,6 +96,7 @@ impl Store {
         id: &str,
         message: &Message,
         state: Option<State>,
+        took: Option<Duration>,
     ) -> anyhow::Result<()> {
         if let Some(header) = &self.header {
             self.write(header)?;
@@ -89,6 +109,7 @@ impl Store {
             ts: io::clock::now(),
             message: message.clone(),
             state,
+            took_ms: took.map(|t| t.as_millis() as u64),
         })
     }
 
@@ -144,8 +165,12 @@ mod tests {
             !io::fs::exists(store.path()),
             "a session that has said nothing has no file"
         );
-        store.append("a", &Message::user_text("one"), None).unwrap();
-        store.append("b", &Message::user_text("two"), None).unwrap();
+        store
+            .append("a", &Message::user_text("one"), None, None)
+            .unwrap();
+        store
+            .append("b", &Message::user_text("two"), None, None)
+            .unwrap();
         let text = io::fs::read_string(store.path()).unwrap().unwrap();
         let entries = entry::parse(&text);
         assert!(matches!(entries[0], Entry::Session { .. }));

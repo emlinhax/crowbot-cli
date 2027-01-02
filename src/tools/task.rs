@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{Check, Output, Refusal, Spec, Tool, ToolCx};
-use crate::agent::child::{self, Done};
+use crate::agent::child::{self, Done, Job, Unavailable};
 use crate::agent::kinds::{self, Kind};
 use crate::data;
 use crate::live::event::Outcome;
@@ -45,8 +45,13 @@ struct Text {
     no_answer: String,
     turn_limit: String,
     failed: String,
+    stopped: String,
+    budget: String,
     rejected: String,
     no_run: String,
+    id: String,
+    unknown_id: String,
+    busy: String,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +59,8 @@ pub struct Args {
     description: String,
     prompt: String,
     subagent_type: String,
+    #[serde(default)]
+    task_id: Option<String>,
 }
 
 pub struct Task;
@@ -82,12 +89,32 @@ impl Tool for Task {
         Box::pin(async move {
             let run = cx.run.ok_or_else(|| TEXT.no_run.clone())?;
             let kind = kind(&args.subagent_type).map_err(|e| e.to_string())?;
-            let done = child::run_child(run, cx.call_id, kind, args.prompt).await;
-            let out = said(&done).with_usage(done.usage);
-            Ok(out.with_details(json!({
+            let job = Job {
+                call_id: cx.call_id,
+                kind,
+                label: &args.description,
+                prompt: args.prompt,
+                id: args.task_id.as_deref(),
+            };
+            let done = child::run_child(run, job).await.map_err(|why| {
+                let text = match why {
+                    Unavailable::Unknown => &TEXT.unknown_id,
+                    Unavailable::Busy => &TEXT.busy,
+                };
+                fill(text, &[("id", args.task_id.as_deref().unwrap_or_default())])
+            })?;
+            let mut out = match done.ended.outcome {
+                Outcome::Aborted if !cx.cancel.is_cancelled() => stopped(&done),
+                _ => said(&done),
+            };
+            if let Some(id) = &done.id {
+                out.content = fill(&TEXT.id, &[("answer", &out.content), ("id", id)]);
+            }
+            Ok(out.with_usage(done.usage).with_details(json!({
                 "agent": kind.id,
                 "description": args.description,
                 "session": done.session.display().to_string(),
+                "messages": [done.messages.start, done.messages.end],
                 "outcome": done.ended.outcome,
                 "turns": done.ended.turns,
                 "calls": done.calls,
@@ -105,6 +132,12 @@ fn kind(id: &str) -> Result<&'static Kind, Refusal> {
         );
         Refusal::Refused(why)
     })
+}
+
+/// The user stopped the subagent and not the run, which goes on with what there is.
+fn stopped(done: &Done) -> Output {
+    let answer = done.answer.clone().unwrap_or_default();
+    Output::error(fill(&TEXT.stopped, &[("answer", &answer)]))
 }
 
 /// What the model is told of the subagent's run: its reply, or why there is none.
@@ -126,6 +159,8 @@ fn said(done: &Done) -> Output {
         }
         // A plain No to the subagent is a No to the run that started it.
         Outcome::Rejected => Output::error(TEXT.rejected.clone()).stopping(),
+        // The run that started it stops at the same cap, before its next request.
+        Outcome::Budget => Output::error(TEXT.budget.clone()),
         Outcome::Aborted => Output::cancelled(),
     }
 }

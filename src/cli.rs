@@ -125,10 +125,11 @@ async fn dispatch(cli: Cli) -> anyhow::Result<ExitCode> {
     let command = match words.first().filter(|_| !headless) {
         Some(name) => match commands::lookup(name, Scope::Cli) {
             Ok(command) => Some(command),
-            Err(Missing::Elsewhere(spec)) => {
+            // With words after it, a session's `/copy` or `/diff` is the start of a prompt.
+            Err(Missing::Elsewhere(spec)) if words.len() == 1 => {
                 bail!(commands::elsewhere(spec, Scope::Cli))
             }
-            Err(Missing::Unknown) => None,
+            Err(_) => None,
         },
         None => None,
     };
@@ -137,8 +138,10 @@ async fn dispatch(cli: Cli) -> anyhow::Result<ExitCode> {
     if session {
         install::offer(&app.paths)?;
     }
-    if let Some(untrusted) = app.settings.untrusted.take()
-        && trust::settle(&app.paths, &untrusted, session)?
+    // What the project's config was refused concerns a run; `crowbot trust` tells it to who asks.
+    if command.is_none()
+        && let Some(untrusted) = &app.settings.untrusted
+        && trust::settle(&app.paths, untrusted, session)?
     {
         app.settings = settings::load(&app.paths, &flags)?;
     }

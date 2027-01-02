@@ -56,7 +56,11 @@ impl Target {
 /// Links are followed before deciding inside or outside, so a link out of the project asks to
 /// leave it and a link to `.env` is matched as `.env`.
 pub fn resolve(paths: &Paths, raw: &str) -> Result<Target, String> {
-    let project = &paths.project;
+    resolve_from(paths, &paths.project, raw)
+}
+
+/// `resolve`, for a path given from `dir`: a shell command's, whose shell may have moved.
+pub fn resolve_from(paths: &Paths, dir: &Path, raw: &str) -> Result<Target, String> {
     let raw = msys_to_windows(raw.trim());
     let raw = Path::new(&raw);
     if raw.components().next() == Some(Component::Normal(std::ffi::OsStr::new("~"))) {
@@ -72,11 +76,11 @@ pub fn resolve(paths: &Paths, raw: &str) -> Result<Target, String> {
     let joined = if raw.is_absolute() {
         raw.to_path_buf()
     } else {
-        project.join(raw)
+        dir.join(raw)
     };
     let link = io::fs::is_link(&joined);
     let path = io::fs::canonical(&joined);
-    let (shown, outside) = show(&io::fs::canonical(project), &path);
+    let (shown, outside) = show(&io::fs::canonical(&paths.project), &path);
     // crowbot's tmp dir holds the full output it pointed the model at; reading there is not
     // leaving the project (writes still meet the edit rules).
     let outside = outside && !path.starts_with(io::fs::canonical(&paths.tmp_dir()));

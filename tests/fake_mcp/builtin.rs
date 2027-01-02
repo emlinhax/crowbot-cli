@@ -4,7 +4,31 @@ use serde_json::{Value, json};
 
 use crate::Call;
 
-pub fn tools() -> Vec<Value> {
+#[derive(Default)]
+pub struct Server {
+    /// `learn` was called, so `learned` is offered too.
+    learned: bool,
+}
+
+impl Server {
+    pub fn tools(&self) -> Vec<Value> {
+        let mut tools = tools();
+        if self.learned {
+            tools.push(
+                json!({"name": "learned", "description": "Is there once `learn` was called.",
+                "inputSchema": {"type": "object"}}),
+            );
+        }
+        tools
+    }
+
+    pub fn call(&mut self, params: &Value) -> Call {
+        self.learned |= params["name"] == "learn";
+        call(params)
+    }
+}
+
+fn tools() -> Vec<Value> {
     vec![
         json!({"name": "echo", "description": "Says back what it is given; {max_lines} stays as written.",
          "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}),
@@ -17,10 +41,11 @@ pub fn tools() -> Vec<Value> {
          "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}}),
         json!({"name": "slow", "description": "Never answers.", "inputSchema": {"type": "object"}}),
         json!({"name": "die", "description": "Exits at once.", "inputSchema": {"type": "object"}}),
+        json!({"name": "learn", "description": "Adds a tool.", "inputSchema": {"type": "object"}}),
     ]
 }
 
-pub fn call(params: &Value) -> Call {
+fn call(params: &Value) -> Call {
     let text = |text: String| Call::Answer(json!({"content": [{"type": "text", "text": text}]}));
     let seen = |name: &str| std::env::var(name).unwrap_or_else(|_| "unset".into());
     match params["name"].as_str().unwrap_or_default() {
@@ -44,6 +69,8 @@ pub fn call(params: &Value) -> Call {
         })),
         "look" => text("looked, changed nothing".into()),
         "slow" => Call::Never,
+        "learn" => text("there is one more tool now".into()),
+        "learned" => text("this is the tool that was added".into()),
         "die" => {
             eprintln!("fake-mcp: dying as asked");
             std::process::exit(3);

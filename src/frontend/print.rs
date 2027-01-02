@@ -22,8 +22,8 @@ use crate::live::event::{AgentEvent, DeltaKind, Ended, Outcome};
 use crate::live::prompt::{Prompt, Reply};
 use crate::live::state::Shared;
 use crate::mode;
-use crate::models::Catalog;
 use crate::models::preset::Routes;
+use crate::models::{Catalog, Want};
 use crate::permission::gate;
 use crate::text::shorten;
 use crate::text::template::fill;
@@ -64,7 +64,7 @@ pub async fn run(
         shadow,
         mcp,
         ..
-    } = Setup::load(app, from).await?;
+    } = Setup::load(app, from, Want::Current).await?;
     if let Some(gone) = gone {
         term::warn(&words::model_gone(&gone, choice.id()));
     }
@@ -74,6 +74,7 @@ pub async fn run(
     {
         shared.set_account(me);
     }
+    mcp.start().await;
     let system = system_prompt::build(&app.paths, choice.id(), &mcp.connected(), true);
 
     let out = Printer {
@@ -86,11 +87,8 @@ pub async fn run(
         declined: Mutex::new(Vec::new()),
     };
     let emit = |event: AgentEvent| out.event(event);
-    for (server, note) in mcp.notes() {
-        emit(AgentEvent::Mcp {
-            server: server.clone(),
-            note: note.clone(),
-        });
+    for (server, note) in mcp.take_notes() {
+        emit(AgentEvent::Mcp { server, note });
     }
     let cx = RunCtx {
         app,
@@ -114,6 +112,7 @@ pub async fn run(
         ended = run::run(&cx, &mut transcript, &shared, prompt) => ended,
         () = interrupt => unreachable!("the interrupt future never finishes"),
     };
+    shared.jobs.end().await;
     mcp.stop().await;
     Ok(out.finish(ended))
 }
@@ -175,7 +174,7 @@ impl Printer<'_> {
                 AgentEvent::ToolStart {
                     name, arguments, ..
                 } => self.note(&call_line(&words::get().print.child_call, name, arguments)),
-                AgentEvent::Mcp { note, .. } => self.warn(note),
+                AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note } => self.warn(note),
                 _ => {}
             },
             AgentEvent::ToolEnd { result } if result.is_error => {
@@ -219,7 +218,7 @@ impl Printer<'_> {
                 words::get().retrying,
                 *delay_ms as f64 / 1000.0
             )),
-            AgentEvent::Mcp { note, .. } => self.warn(note),
+            AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note } => self.warn(note),
             AgentEvent::Unsaved { path, error } => {
                 self.warn(&fill(
                     &words::get().unsaved,
@@ -277,8 +276,8 @@ impl Printer<'_> {
                 }
                 ExitCode::FAILURE
             }
-            // Only a subagent hits a turn limit, and its task reports it.
-            Outcome::Rejected | Outcome::TurnLimit => ExitCode::FAILURE,
+            // Only a subagent hits a turn limit, and its task reports it; a cap was warned about.
+            Outcome::Rejected | Outcome::TurnLimit | Outcome::Budget => ExitCode::FAILURE,
             Outcome::Done => {
                 if let Some(cut) = last.filter(|m| m.finish == Finish::Length) {
                     let window = self.catalog.get(&cut.model).map_or(0, |m| m.context_window);

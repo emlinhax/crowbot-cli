@@ -39,6 +39,24 @@ impl Catalog {
     pub fn get(&self, id: &str) -> Option<&Model> {
         self.models.iter().find(|m| m.id == id)
     }
+
+    /// A cached list past its time that nobody has tried to fetch anew.
+    pub fn outdated(&self) -> bool {
+        let ttl = limits::get().models.cache_ttl_secs.signed_secs();
+        let fresh = |at| io::clock::fresh(at, io::clock::now(), ttl);
+        self.source == Source::Cache && self.note.is_none() && !self.fetched_at.is_some_and(fresh)
+    }
+}
+
+/// How current a list has to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Want {
+    /// Fetched now.
+    Live,
+    /// At most `models.cache_ttl_secs` old.
+    Current,
+    /// At most `models.cache_max_secs` old: enough to start on while a live one is fetched.
+    Recent,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -47,16 +65,20 @@ struct Cached {
     data: Vec<Model>,
 }
 
-/// Fresh cache, else live, else stale cache, else the bundled snapshot: never fails.
-pub async fn load(api: &Api, paths: &Paths, refresh: bool) -> Catalog {
+/// A cache as current as wanted, else live, else any cache, else the bundled snapshot: never fails.
+pub async fn load(api: &Api, paths: &Paths, want: Want) -> Catalog {
     let path = paths.models_cache();
     let cached = read_cache(&path);
     let now = io::clock::now();
-    let ttl = limits::get().models.cache_ttl_secs.signed_secs();
+    let limits = &limits::get().models;
+    let oldest = match want {
+        Want::Live => None,
+        Want::Current => Some(limits.cache_ttl_secs.signed_secs()),
+        Want::Recent => Some(limits.cache_max_secs.signed_secs()),
+    };
 
-    if !refresh
-        && let Some(cache) = &cached
-        && io::clock::fresh(cache.fetched_at, now, ttl)
+    if let (Some(cache), Some(oldest)) = (&cached, oldest)
+        && io::clock::fresh(cache.fetched_at, now, oldest)
     {
         return from_cache(cache, None);
     }

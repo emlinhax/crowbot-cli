@@ -17,6 +17,7 @@ pub struct ModelText {
     pub bad_json: String,
     pub invalid_arguments: String,
     pub denied: String,
+    pub locked: String,
     pub rejected: String,
     pub rejected_with_feedback: String,
     pub non_interactive: String,
@@ -28,6 +29,7 @@ pub struct ModelText {
     pub verify_failed: String,
     pub compact_focus: String,
     pub compacted: String,
+    pub summary_todos: String,
 }
 
 pub fn get() -> &'static ModelText {

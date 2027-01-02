@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
+use crate::auth::ByKind;
 use crate::data;
 use crate::text::units::Plural;
 
@@ -33,6 +34,7 @@ pub struct Ui {
     pub picker: PickerText,
     pub resume: ResumeText,
     pub undo: UndoText,
+    pub diff: DiffText,
     pub task: TaskText,
     pub login: LoginText,
     pub replace: ReplaceText,
@@ -102,12 +104,13 @@ pub struct ReplaceText {
 pub struct SignupText {
     pub title: String,
     pub number: String,
-    pub done: String,
-    pub closed: String,
     pub failed: String,
     pub retry: String,
     pub close: String,
     pub hint: String,
+    pub unsaved: String,
+    pub done: ByKind,
+    pub closed: ByKind,
 }
 
 #[derive(Debug, Deserialize)]
@@ -122,6 +125,7 @@ pub struct AccountText {
     pub key: String,
     pub current: String,
     pub current_kept: String,
+    pub manage_on_web: String,
     pub confirm: String,
     pub device_warning: String,
     pub account_warning: String,
@@ -191,10 +195,20 @@ pub struct UndoText {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DiffText {
+    pub none: String,
+    pub same: String,
+    pub failed: String,
+    pub cut: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ResumeText {
     pub title: String,
     pub hint: String,
     pub none: String,
+    pub no_match: String,
     pub saved: String,
 }
 
@@ -323,10 +337,12 @@ pub struct Text {
     pub copied: String,
     pub nothing_to_copy: String,
     pub busy: String,
+    pub undoing: String,
     pub effort_set: String,
     pub effort_unsent: String,
     pub new_conversation: String,
     pub new_saved: String,
+    pub jobs_stopped: Plural,
     pub spent: String,
 }
 

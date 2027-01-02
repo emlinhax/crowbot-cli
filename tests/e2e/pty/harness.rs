@@ -32,6 +32,8 @@ pub const LEFT: &str = "\x1b[D";
 pub const SHIFT_TAB: &str = "\x1b[Z";
 pub const CTRL_C: &str = "\x03";
 pub const CTRL_D: &str = "\x04";
+/// Ends the input of a question asked outside the session, where the terminal reads the line.
+pub const END_INPUT: &str = if cfg!(windows) { "\x1a" } else { CTRL_D };
 pub const CTRL_T: &str = "\x14";
 pub const BACKSPACE: &str = "\x7f";
 

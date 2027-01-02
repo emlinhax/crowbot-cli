@@ -1,397 +1,351 @@
-//! One MCP server: started as the program config.toml names or reached at its URL, introduced
-//! (`initialize`), its tools listed, called, and stopped with the session.
+//! One MCP server through a session: how it stands, and starting it again once it has stopped, at
+//! most `mcp.restarts` times.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
 
-use serde_json::{Value, json};
+use futures_util::future::BoxFuture;
+use serde_json::Value;
 
-use crate::auth;
+use super::State;
 use crate::config::limits;
-use crate::config::paths::Paths;
-use crate::io;
-use crate::io::http::Http;
-use crate::io::proc::child::{self, Process, Service, Stderr};
-use crate::mcp::config::{self, Reach};
-use crate::mcp::http;
-use crate::mcp::protocol::{self, CallResult, DATA, Initialized, ToolInfo, ToolPage};
-use crate::mcp::rpc::{self, Rpc};
+use crate::live::lock::lock;
+use crate::mcp::protocol::{CallResult, DATA, ToolInfo};
+use crate::mcp::running::{Failed, Running};
 use crate::text::template::fill;
-use crate::text::wildcard::wildcard;
+
+/// Starts it, the first time and again.
+pub type Start = Box<dyn Fn() -> BoxFuture<'static, Result<Running, String>> + Send + Sync>;
 
 pub struct Server {
     pub name: String,
-    /// The tools it offers: those it listed that its `tools` setting lets through.
-    pub tools: Vec<ToolInfo>,
-    /// What it said of how to use them, when it said anything.
-    pub instructions: Option<String>,
-    caller: Caller,
-    link: Link,
+    start: Start,
+    now: Mutex<Now>,
+    /// How often it was started again; held meanwhile, so calls that find it gone together start
+    /// it once.
+    restarts: tokio::sync::Mutex<usize>,
 }
 
-/// What crowbot holds of a running server, and so what stopping it takes.
-enum Link {
-    /// A program crowbot started; boxed, as on Windows its job handle makes it the far larger.
-    Program(Box<Process>),
-    /// A server at a URL: the task carrying crowbot's messages to it.
-    Url(http::Connection),
+enum Now {
+    Starting,
+    /// Started, though it may have stopped since: the next call finds out.
+    Running(Arc<Running>),
+    /// It never ran: why.
+    Failed(String),
+    /// It stopped for good: why, and its last run, whose tools stay listed.
+    Stopped(String, Arc<Running>),
 }
 
-/// The way to call a server's tools, which they all share.
-#[derive(Clone)]
-pub struct Caller {
-    server: String,
-    rpc: Arc<Rpc>,
-    /// How long a call may take.
-    limit: Duration,
-    /// What a program crowbot started prints on stderr; a server at a URL has none.
-    stderr: Option<Stderr>,
-    /// Whether a call has said yet that the server stopped.
-    told_stopped: Arc<AtomicBool>,
+/// What a call came to.
+pub struct Called {
+    pub answer: Result<CallResult, String>,
+    /// The server was started again on the way, so whatever it held open is gone.
+    pub again: bool,
+    /// What the user hears of the server, from the one call that found it so.
+    pub note: Option<String>,
 }
 
-/// Why a call came back with no answer.
-#[derive(Debug)]
-pub struct Failed {
-    pub why: String,
-    /// That the server stopped, for the first call to find it so: said once a session.
-    // CEILING: a server that stops stays stopped. Upgrade: start it again once, here.
-    pub stopped: Option<String>,
+impl Called {
+    fn answered(answer: Result<CallResult, String>) -> Self {
+        Self {
+            answer,
+            again: false,
+            note: None,
+        }
+    }
 }
 
 impl Server {
-    /// Starts server `name` in the project, or reaches it at its URL, and asks for its tools;
-    /// `Err` says why it is not running, with the end of what it printed when it printed anything.
-    pub async fn start(
-        name: &str,
-        cfg: &config::Server,
-        paths: &Paths,
-        web: &Http,
-    ) -> Result<Self, String> {
-        let text = &DATA.text;
-        let limits = &limits::get().mcp;
-        let limit = cfg
-            .timeout_secs
-            .map_or(limits.call_secs.secs(), Duration::from_secs);
-        let (rpc, link) = match &cfg.reach {
-            Reach::Program { command, args, env } => {
-                let running = run(command, args, env, paths)?;
-                let rpc = Rpc::new(running.outgoing, running.incoming, text.closed.clone());
-                (rpc, Link::Program(Box::new(running.process)))
-            }
-            Reach::Url { url, headers } => {
-                let opened = http::open(web, url, headers, limit);
-                let rpc = Rpc::new(opened.outgoing, opened.incoming, text.closed.clone());
-                (rpc, Link::Url(opened.connection))
-            }
+    pub fn new(name: &str, start: Start) -> Self {
+        Self {
+            name: name.to_owned(),
+            start,
+            now: Mutex::new(Now::Starting),
+            restarts: tokio::sync::Mutex::new(0),
+        }
+    }
+
+    /// Starts it for the first time.
+    pub async fn start(&self) {
+        let started = (self.start)().await;
+        *lock(&self.now) = match started {
+            Ok(running) => Now::Running(Arc::new(running)),
+            Err(why) => Now::Failed(why),
         };
-        let started = io::clock::timeout(limits.start_secs.secs(), handshake(&rpc)).await;
-        let listed = started.unwrap_or_else(|_| {
-            let secs = limits.start_secs.value.to_string();
-            Err(fill(&text.timed_out, &[("secs", &secs)]))
-        });
-        let stderr = match &link {
-            Link::Program(process) => Some(process.stderr()),
-            Link::Url(_) => None,
+    }
+
+    /// How it stands, for /status.
+    pub fn state(&self) -> State {
+        match &*lock(&self.now) {
+            Now::Running(running) if !running.stopped() => State::Running {
+                tools: running.tools().len(),
+            },
+            Now::Running(_) | Now::Stopped(..) => State::Stopped,
+            Now::Failed(why) => State::Failed(why.clone()),
+            Now::Starting => State::Starting,
+        }
+    }
+
+    /// The tools it offers; none until it has run.
+    pub fn tools(&self) -> Vec<ToolInfo> {
+        self.latest().map_or_else(Vec::new, |r| r.tools())
+    }
+
+    /// Asks for its tools again if it has said they changed.
+    pub async fn relist(&self) {
+        if let Ok(running) = self.running() {
+            running.relist().await;
+        }
+    }
+
+    /// Its run now, or its last one; `None` until it has run.
+    pub fn latest(&self) -> Option<Arc<Running>> {
+        match &*lock(&self.now) {
+            Now::Running(run) | Now::Stopped(_, run) => Some(Arc::clone(run)),
+            Now::Failed(_) | Now::Starting => None,
+        }
+    }
+
+    /// Calls its tool `tool`, by the server's name for it; `read_only` when the call was let
+    /// through as one that changes nothing. A server that has stopped is started again, and the
+    /// call made again if that can neither do a thing twice nor do more than was let through.
+    pub async fn call(&self, tool: &str, read_only: bool, arguments: Value) -> Called {
+        let running = match self.running() {
+            Ok(running) => running,
+            Err(why) => return Called::answered(Err(why)),
         };
-        match listed {
-            Ok(introduced) => Ok(Self {
-                name: name.to_owned(),
-                tools: offered(introduced.tools, cfg.tools.as_deref()),
-                instructions: introduced.instructions,
-                caller: Caller {
-                    server: name.to_owned(),
-                    rpc: Arc::new(rpc),
-                    limit,
-                    stderr,
-                    told_stopped: Arc::default(),
-                },
-                link,
-            }),
+        let (why, sent) = match running.call(tool, arguments.clone()).await {
+            Err(Failed::Stopped { why, sent }) => (why, sent),
+            answer => return Called::answered(answer.map_err(Failed::why)),
+        };
+        let (again, note) = self.start_again(&running, &why).await;
+        let again = match again {
+            Ok(again) => again,
             Err(why) => {
-                link.stop().await;
-                Err(said(&why, stderr.as_ref()).await)
+                return Called {
+                    note,
+                    ..Called::answered(Err(why))
+                };
             }
-        }
-    }
-
-    pub fn caller(&self) -> Caller {
-        self.caller.clone()
-    }
-
-    /// Whether it has stopped since it started.
-    pub fn stopped(&self) -> bool {
-        self.caller.rpc.closed().is_some()
-    }
-
-    /// Closes its stdin, gives it `mcp.stop_ms` to finish, then ends it; a server at a URL is
-    /// only let go.
-    pub async fn stop(self) {
-        self.link.stop().await;
-    }
-}
-
-impl Link {
-    async fn stop(self) {
-        match self {
-            Self::Program(process) => process.stop(limits::get().mcp.stop_ms.ms()).await,
-            Self::Url(connection) => drop(connection),
-        }
-    }
-}
-
-/// Starts `command` in the project, its environment `env` and never crowbot's key.
-fn run(
-    command: &str,
-    args: &[String],
-    env: &std::collections::BTreeMap<String, String>,
-    paths: &Paths,
-) -> Result<child::Running, String> {
-    let text = &DATA.text;
-    let program =
-        io::proc::which(command).ok_or_else(|| fill(&text.not_found, &[("command", command)]))?;
-    let env: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    let limits = &limits::get().mcp;
-    child::start(&Service {
-        program: &program,
-        args,
-        cwd: &paths.project,
-        env: &env,
-        unset: auth::hidden_env(),
-        line_bytes: limits.line_bytes.value,
-        stderr_bytes: limits.stderr_bytes.value,
-    })
-    .map_err(|e| fill(&text.no_start, &[("error", &e.to_string())]))
-}
-
-impl Caller {
-    /// Calls its tool `tool`, by the server's name for it. A server that stopped fails it at
-    /// once, with the end of what it printed.
-    pub async fn call(&self, tool: &str, arguments: Value) -> Result<CallResult, Failed> {
-        let params = protocol::call(tool, arguments);
-        let failed = |why| Failed { why, stopped: None };
-        match self.rpc.request("tools/call", params, self.limit).await {
-            Ok(answer) => serde_json::from_value(answer).map_err(|e| failed(e.to_string())),
-            Err(rpc::Error::Closed(why)) => {
-                let why = said(&why, self.stderr.as_ref()).await;
-                let first = !self.told_stopped.swap(true, Ordering::Relaxed);
-                let stopped = first.then(|| {
-                    fill(
-                        &DATA.text.stopped,
-                        &[("server", &self.server), ("why", &why)],
-                    )
-                });
-                Err(Failed { why, stopped })
+        };
+        // Read off the server as it is now: another version may have started.
+        let listed = again.tools().into_iter().find(|t| t.name == tool);
+        let answer = match listed.map(|t| t.annotations.read_only) {
+            Some(reads) if reads || !(sent || read_only) => {
+                again.call(tool, arguments).await.map_err(Failed::why)
             }
-            Err(e) => Err(failed(why(&e, self.limit))),
+            _ if sent => Err(fill(&DATA.text.unsure, &[("why", &why)])),
+            _ => Err(fill(&DATA.text.changed, &[("tool", tool)])),
+        };
+        Called {
+            answer,
+            again: true,
+            note,
         }
     }
-}
 
-/// The tools `allowed` names, by the server's names; all of them without it.
-fn offered(tools: Vec<ToolInfo>, allowed: Option<&[String]>) -> Vec<ToolInfo> {
-    let Some(allowed) = allowed else {
-        return tools;
-    };
-    tools
-        .into_iter()
-        .filter(|t| allowed.iter().any(|pattern| wildcard(pattern, &t.name)))
-        .collect()
-}
-
-/// `why`, with the end of what the server printed on stderr, if it printed anything.
-async fn said(why: &str, stderr: Option<&Stderr>) -> String {
-    let Some(stderr) = stderr else {
-        return why.to_owned();
-    };
-    let stderr = stderr.tail(limits::get().mcp.stop_ms.ms()).await;
-    match stderr.is_empty() {
-        true => why.to_owned(),
-        false => fill(&DATA.text.said, &[("why", why), ("stderr", &stderr)]),
-    }
-}
-
-/// What a server told crowbot when introduced.
-#[derive(Debug)]
-pub struct Introduced {
-    pub tools: Vec<ToolInfo>,
-    pub instructions: Option<String>,
-}
-
-/// Introduces crowbot, checks the version the server answers with, and lists its tools.
-// CEILING: the `initialize` handshake of 2025-06-18 and before; 2026-07-28 replaces it with
-// `server/discover`, which servers on that version alone would expect. Upgrade: probe
-// `server/discover` first and fall back to `initialize`.
-pub async fn handshake(rpc: &Rpc) -> Result<Introduced, String> {
-    let wait = limits::get().mcp.start_secs.secs();
-    let answer = rpc
-        .request("initialize", protocol::initialize(), wait)
-        .await
-        .map_err(|e| why(&e, wait))?;
-    let hello: Initialized = serde_json::from_value(answer).map_err(|e| e.to_string())?;
-    if !DATA.accepted.contains(&hello.protocol_version) {
-        let accepted = DATA.accepted.join(", ");
-        return Err(fill(
-            &DATA.text.version,
-            &[
-                ("version", &hello.protocol_version),
-                ("accepted", &accepted),
-            ],
-        ));
-    }
-    rpc.notify("notifications/initialized", json!({}));
-    let mut tools = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..limits::get().mcp.list_pages.value {
-        let params = cursor
-            .as_ref()
-            .map_or(json!({}), |c| json!({ "cursor": c }));
-        let page: ToolPage = rpc
-            .request("tools/list", params, wait)
-            .await
-            .map_err(|e| why(&e, wait))
-            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))?;
-        tools.extend(page.tools);
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            break;
+    /// Starts it again after its run `gone` stopped because of `why`, unless another call has:
+    /// the run to go on with or why there is none, and what the user hears of it.
+    async fn start_again(
+        &self,
+        gone: &Arc<Running>,
+        why: &str,
+    ) -> (Result<Arc<Running>, String>, Option<String>) {
+        let mut restarts = self.restarts.lock().await;
+        match self.running() {
+            Ok(now) if Arc::ptr_eq(&now, gone) => {}
+            settled => return (settled, None),
         }
-    }
-    Ok(Introduced {
-        tools,
-        instructions: hello.instructions.filter(|text| !text.trim().is_empty()),
-    })
-}
-
-/// An RPC failure in the words /status and the start notice use.
-fn why(error: &rpc::Error, waited: Duration) -> String {
-    match error {
-        rpc::Error::Closed(why) | rpc::Error::Remote(why) => why.clone(),
-        rpc::Error::TimedOut => {
-            let secs = waited.as_secs().to_string();
-            fill(&DATA.text.timed_out, &[("secs", &secs)])
-        }
-    }
-}
-
-/// A server's answer to `initialize`, for tests that play the server.
-#[cfg(test)]
-pub fn hello(version: &str) -> Value {
-    json!({"protocolVersion": version, "capabilities": {"tools": {}}})
-}
-
-/// Plays a server over an `Rpc`'s channels: each request's method and params answered by
-/// `answer`, or left unanswered when it gives `None`.
-#[cfg(test)]
-fn serve(answer: impl Fn(&str, &Value) -> Option<Value> + Send + 'static) -> Rpc {
-    let (out_tx, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-    let (in_tx, in_rx) = tokio::sync::mpsc::unbounded_channel();
-    tokio::spawn(async move {
-        while let Some(line) = out_rx.recv().await {
-            let message: Value = serde_json::from_str(&line).unwrap();
-            let (Some(id), Some(method)) = (message.get("id"), message["method"].as_str()) else {
-                continue;
-            };
-            if let Some(result) = answer(method, &message["params"]) {
-                let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
-                let _ = in_tx.send(Ok(reply.to_string()));
+        gone.stop().await;
+        let text = &DATA.text;
+        let started = match *restarts < limits::get().mcp.restarts.value {
+            true => (self.start)().await.map(Arc::new).map_err(|error| {
+                let vars = [("why", why), ("error", &error)];
+                fill(&text.not_again, &vars)
+            }),
+            false => Err(why.to_owned()),
+        };
+        let (now, words, why) = match &started {
+            Ok(running) => {
+                *restarts += 1;
+                (Now::Running(running.clone()), &text.started_again, why)
             }
+            // Trying at every call would hold each one up for as long as a start may take.
+            Err(why) => (
+                Now::Stopped(why.clone(), gone.clone()),
+                &text.stopped,
+                why.as_str(),
+            ),
+        };
+        *lock(&self.now) = now;
+        let note = fill(words, &[("server", &self.name), ("why", why)]);
+        (started, Some(note))
+    }
+
+    pub async fn stop(&self) {
+        if let Ok(running) = self.running() {
+            running.stop().await;
         }
-    });
-    Rpc::new(out_tx, in_rx, "it stopped".into())
-}
+    }
 
-/// A caller whose server is played by `answer`, as `serve` plays one; a call it leaves
-/// unanswered times out within a second.
-#[cfg(test)]
-pub fn playing(answer: impl Fn(&str, &Value) -> Option<Value> + Send + 'static) -> Caller {
-    played(serve(answer))
-}
-
-/// A caller whose server has stopped already.
-#[cfg(test)]
-pub fn stopped() -> Caller {
-    let (out_tx, out_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (in_tx, in_rx) = tokio::sync::mpsc::unbounded_channel();
-    drop((out_rx, in_tx));
-    played(Rpc::new(out_tx, in_rx, "it exited".into()))
+    /// Its run, or why it has none.
+    fn running(&self) -> Result<Arc<Running>, String> {
+        match &*lock(&self.now) {
+            Now::Running(running) => Ok(Arc::clone(running)),
+            Now::Failed(why) | Now::Stopped(why, _) => Err(why.clone()),
+            Now::Starting => Err(DATA.text.starting.clone()),
+        }
+    }
 }
 
 #[cfg(test)]
-fn played(rpc: Rpc) -> Caller {
-    Caller {
-        server: "fake".into(),
-        rpc: Arc::new(rpc),
-        limit: Duration::from_secs(1),
-        stderr: None,
-        told_stopped: Arc::default(),
+pub mod testing {
+    use super::*;
+    use crate::mcp::running::testing::played;
+    pub use crate::mcp::running::testing::{Played, said};
+
+    /// A server named `name`, each of its runs offering `tools` and answering calls as `answer`
+    /// does, given which run it is (0 is the first) and the call's params.
+    pub async fn playing(
+        name: &str,
+        tools: Vec<ToolInfo>,
+        answer: impl Fn(usize, &Value) -> Played + Clone + Send + Sync + 'static,
+    ) -> Server {
+        let runs = std::sync::atomic::AtomicUsize::new(0);
+        let start = move || {
+            let run = runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let answer = answer.clone();
+            let running = played(tools.clone(), move |params| answer(run, params));
+            let running: BoxFuture<'static, _> = Box::pin(async move { Ok(running) });
+            running
+        };
+        let server = Server::new(name, Box::new(start));
+        server.start().await;
+        server
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use serde_json::json;
+
+    use super::testing::{Played, playing, said};
     use super::*;
+    use crate::mcp::running::testing::stopped;
 
-    #[tokio::test]
-    async fn the_handshake_follows_pages_of_tools() {
-        let rpc = serve(|method, params| match method {
-            "initialize" => Some(hello("2025-06-18")),
-            "tools/list" if params.get("cursor").is_none() => {
-                Some(json!({"tools": [{"name": "a"}], "nextCursor": "2"}))
-            }
-            "tools/list" => Some(json!({"tools": [{"name": "b"}]})),
-            _ => None,
-        });
-        let tools = handshake(&rpc).await.unwrap().tools;
-        let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["a", "b"]);
+    fn tool(name: &str, read_only: bool) -> ToolInfo {
+        let info = json!({"name": name, "annotations": {"readOnlyHint": read_only}});
+        serde_json::from_value(info).unwrap()
+    }
+
+    /// Dies at the first call of its first run, and answers with the run it is after that.
+    async fn dies_once(read_only: bool) -> Server {
+        playing("fake", vec![tool("t", read_only)], |run, _| match run {
+            0 => Played::Dies,
+            _ => Played::Answer(said(&format!("run {run}"))),
+        })
+        .await
+    }
+
+    /// Has stopped since its tool, one that writes, was listed; its next run answers.
+    async fn stopped_since() -> Server {
+        let tools = vec![tool("t", false)];
+        let server = playing("fake", tools.clone(), |run, _| {
+            Played::Answer(said(&format!("run {run}")))
+        })
+        .await;
+        *lock(&server.now) = Now::Running(Arc::new(stopped(tools)));
+        server
+    }
+
+    fn text(called: &Called) -> String {
+        match &called.answer {
+            Ok(answer) => answer.content[0]["text"].as_str().unwrap().to_owned(),
+            Err(why) => why.clone(),
+        }
     }
 
     #[tokio::test]
-    async fn calls_to_a_server_that_stopped_fail_and_only_the_first_says_so() {
-        let caller = stopped();
-        let first = caller.call("echo", json!({})).await.unwrap_err();
-        let second = caller.call("echo", json!({})).await.unwrap_err();
-        let note = first.stopped.unwrap();
-        assert!(note.starts_with("MCP server fake stopped"), "{note}");
-        assert!(second.stopped.is_none(), "{second:?}");
-    }
-
-    #[test]
-    fn a_tools_setting_offers_only_what_it_names() {
-        let listed: Vec<ToolInfo> = ["get_issue", "get_pr", "delete_repo"]
-            .iter()
-            .map(|name| serde_json::from_value(json!({"name": name})).unwrap())
-            .collect();
-        let names = |allowed: Option<&[String]>| -> Vec<String> {
-            offered(listed.clone(), allowed)
-                .into_iter()
-                .map(|t| t.name)
-                .collect()
-        };
-        assert_eq!(names(None).len(), 3);
-        let allowed = ["get_*".to_owned()];
-        assert_eq!(names(Some(&allowed)), ["get_issue", "get_pr"]);
-    }
-
-    #[tokio::test]
-    async fn a_server_speaking_another_version_is_refused() {
-        let rpc = serve(|method, _| (method == "initialize").then(|| hello("1999-01-01")));
-        let why = handshake(&rpc).await.unwrap_err();
+    async fn a_read_cut_off_by_a_stop_is_made_again_and_a_write_is_not() {
+        let read = dies_once(true).await.call("t", true, json!({})).await;
+        assert_eq!(text(&read), "run 1");
+        assert!(read.again);
+        let note = read.note.unwrap();
         assert!(
-            why.contains("1999-01-01") && why.contains("2025-06-18"),
-            "{why}"
+            note.contains("fake stopped and was started again"),
+            "{note}"
+        );
+
+        let server = dies_once(false).await;
+        let write = server.call("t", false, json!({})).await;
+        assert!(
+            text(&write).contains("may or may not have"),
+            "{}",
+            text(&write)
+        );
+        assert!(write.again && write.note.is_some());
+        let next = server.call("t", false, json!({})).await;
+        assert_eq!(text(&next), "run 1");
+        assert!(!next.again && next.note.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_write_that_never_went_out_is_made_on_the_new_run() {
+        let called = stopped_since().await.call("t", false, json!({})).await;
+        assert_eq!(text(&called), "run 1");
+        assert!(called.again);
+    }
+
+    #[tokio::test]
+    async fn a_call_let_through_as_reading_is_not_made_once_its_tool_writes() {
+        // Its server says now that the tool changes things, which nobody has allowed.
+        let called = stopped_since().await.call("t", true, json!({})).await;
+        assert!(
+            text(&called).contains("t is no longer"),
+            "{}",
+            text(&called)
         );
     }
 
     #[tokio::test]
-    async fn a_server_that_lists_forever_is_cut_off() {
-        let rpc = serve(|method, _| match method {
-            "initialize" => Some(hello("2025-06-18")),
-            _ => Some(json!({"tools": [{"name": "again"}], "nextCursor": "more"})),
-        });
-        let tools = handshake(&rpc).await.unwrap().tools;
-        assert_eq!(tools.len(), limits::get().mcp.list_pages.value);
+    async fn calls_that_find_it_gone_together_start_it_once() {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        let server = playing("fake", vec![tool("t", true)], |run, _| match run {
+            0 => {
+                // Dies once both calls have reached it.
+                match CALLS.fetch_add(1, Ordering::SeqCst) {
+                    0 => Played::Silent,
+                    _ => Played::Dies,
+                }
+            }
+            _ => Played::Answer(said(&format!("run {run}"))),
+        })
+        .await;
+        let (a, b) = tokio::join!(
+            server.call("t", true, json!({})),
+            server.call("t", true, json!({}))
+        );
+        assert_eq!((text(&a), text(&b)), ("run 1".into(), "run 1".into()));
+        assert_eq!(
+            usize::from(a.note.is_some()) + usize::from(b.note.is_some()),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn one_that_keeps_stopping_is_left_stopped_and_said_so_once() {
+        let server = playing("fake", vec![tool("t", false)], |_, _| Played::Dies).await;
+        for _ in 0..limits::get().mcp.restarts.value {
+            let called = server.call("t", false, json!({})).await;
+            assert!(called.again);
+        }
+        let last = server.call("t", false, json!({})).await;
+        assert!(!last.again);
+        assert!(last.note.unwrap().contains("fail from here on"));
+        let after = server.call("t", false, json!({})).await;
+        assert!(after.answer.is_err() && after.note.is_none());
+        assert!(matches!(server.state(), State::Stopped));
+        assert_eq!(server.tools().len(), 1);
     }
 }

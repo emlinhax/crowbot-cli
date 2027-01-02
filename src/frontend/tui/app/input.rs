@@ -199,7 +199,7 @@ impl<'a> Tui<'a> {
     pub(super) fn job_done(&mut self, done: card::Done) -> Step<'a> {
         // The prompt names the forums to browse; an added or removed one changes it.
         if matches!(done, card::Done::Forums(forums::Done::Changed { .. })) {
-            self.next.reload(&self.app.paths);
+            self.next.reload();
         }
         // What the account card learned is what the bar and welcome show.
         if let card::Done::Account(done) = &done
@@ -262,16 +262,22 @@ impl<'a> Tui<'a> {
         }
         let prefix = Scope::Session.prefix();
         let escape = prefix.repeat(2);
-        // A doubled prefix sends the line as written, less one `/`: `//etc/hosts is odd`.
-        if text.trim_start().starts_with(&escape) {
-            self.editor.set_text(&text.replacen(&escape, prefix, 1));
-        } else if let Some(line) = text.trim().strip_prefix(prefix) {
+        let escaped = text.trim_start().starts_with(&escape);
+        if let Some(line) = text.trim().strip_prefix(prefix).filter(|_| !escaped) {
             // Checked before a run gets the text: a command queued as a message would send
             // its arguments (a `--key`) to the model.
             let line = line.to_owned();
             let shown = Scope::Session.invoke(&commands::redact_line(&line));
             self.editor.take_remembering(shown.clone());
             return self.command(&line, &shown);
+        }
+        if self.undoing {
+            self.say_busy();
+            return Step::Continue;
+        }
+        // A doubled prefix sends the line as written, less one `/`: `//etc/hosts is odd`.
+        if escaped {
+            self.editor.set_text(&text.replacen(&escape, prefix, 1));
         }
         if running {
             self.enqueue(Kind::Queued);

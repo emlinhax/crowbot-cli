@@ -24,9 +24,12 @@ impl<'a> Tui<'a> {
     /// Applies what a command finished with.
     pub(super) fn finish(&mut self, done: Work) -> Step<'a> {
         let outcome: CommandOutcome = match done {
-            Work::Catalog(catalog) => {
+            Work::Catalog { catalog, pick } => {
                 self.catalog = catalog;
-                self.open_models(Show::All);
+                self.read_choice_again();
+                if pick {
+                    self.open_models(Show::All);
+                }
                 return Step::Continue;
             }
             Work::Command(Err(e)) => {
@@ -36,6 +39,10 @@ impl<'a> Tui<'a> {
             Work::Command(Ok(outcome)) => outcome,
             Work::Account { changes, result } => {
                 self.account_landed(changes, result);
+                return Step::Continue;
+            }
+            Work::Servers => {
+                self.servers_say();
                 return Step::Continue;
             }
         };
@@ -67,7 +74,7 @@ impl<'a> Tui<'a> {
                     return self.panel_next(next);
                 }
                 Effect::PickModel { refresh: true } => {
-                    return Step::Work(command::refresh_catalog(self.app));
+                    return Step::Work(command::refresh_catalog(self.app, true));
                 }
                 Effect::PickModel { refresh: false } => self.open_models(Show::All),
                 Effect::PickPreset => self.open_models(Show::Presets),
@@ -79,6 +86,7 @@ impl<'a> Tui<'a> {
                 Effect::NewConversation => return Step::Session(Switch::New),
                 Effect::Undo => return Step::Undo { again: false },
                 Effect::Retry => return Step::Undo { again: true },
+                Effect::Diff => return Step::Diff,
                 Effect::Compact { focus } => return Step::Compact(focus),
                 Effect::Resume => {
                     let current = Path::new(&self.session_file);
@@ -100,6 +108,16 @@ impl<'a> Tui<'a> {
             }
         }
         Step::Continue
+    }
+
+    /// The session's model as the new list has it: its prices and limits may have changed, or it is
+    /// gone, which only its next request would tell.
+    fn read_choice_again(&mut self) {
+        let presets = preset::load(&self.app.paths);
+        match choice::find(&self.catalog, &presets, self.next.choice.id()) {
+            Ok(choice) => self.next.choice = choice,
+            Err(e) => self.feed.notice(&format!("{e:#}"), "warn"),
+        }
     }
 
     /// The model picker, on what `show` lists; presets are read again, so one just written shows.
@@ -155,7 +173,7 @@ impl<'a> Tui<'a> {
             Err(e) => return self.feed.notice(&format!("{e:#}"), "error"),
         };
         prefs::remember_model(&self.app.paths, id);
-        self.next.switch(&self.app.paths, choice);
+        self.next.switch(choice);
         self.served = None;
         let text = template::fill(&ui::get().picker.switched, &[("model", id)]);
         self.feed.notice(&text, "done");

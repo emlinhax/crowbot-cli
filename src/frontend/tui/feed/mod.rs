@@ -403,11 +403,12 @@ impl Feed {
                     route(&mut task.children, event);
                 }
             }
-            // The session words what an MCP server's event says, as a notice.
+            // The session shows what an MCP server's event or the budget's says, as a notice.
             AgentEvent::Retry { .. }
             | AgentEvent::Prompt { .. }
             | AgentEvent::SnapshotOff { .. }
-            | AgentEvent::Mcp { .. } => {}
+            | AgentEvent::Mcp { .. }
+            | AgentEvent::Budget { .. } => {}
         }
     }
 

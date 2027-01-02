@@ -1,6 +1,6 @@
 name = "login"
-summary = "Log in: pair this machine, or use an account number"
-usage = "login [--key <account number> | --status]"
+summary = "Log in: pair this machine, or use a key"
+usage = "login [--key <key> | --status]"
 secret = ["--key"]
 
 # What login says; {placeholders} are filled in. The session shows the same results.
@@ -12,9 +12,13 @@ Pair this machine with your crowbot account:
 
 Waiting for approval (Ctrl+C to cancel)…"""
 logged_in = "Logged in with {what} {hint}. {standing}"
+kept = "Already logged in with {what} {hint}. {standing} To use another account, run `{logout}` first."
 status = "Logged in with {what} {hint}."
 from_env = "Using CROWBOT_API_KEY from the environment."
 env_note = " CROWBOT_API_KEY is set in this environment and overrides any stored key."
 logged_out = "Not logged in. Run `{login}`."
+
+# What the key this machine keeps is called.
+[text.what]
 account = "account number"
 device = "device key"

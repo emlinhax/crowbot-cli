@@ -2,27 +2,29 @@
 //! session, not part of `App`: `logout` should not load the model catalog.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::anyhow;
 
 use crate::app::App;
 use crate::config::settings::{Overrides, Settings};
+use crate::live::budget::Meter;
 use crate::live::state::Shared;
 use crate::mcp::Servers;
 use crate::mode::{self, Mode};
 use crate::models::choice::{self, Choice};
-use crate::models::{self, Catalog, preset};
+use crate::models::{self, Catalog, Want, preset};
 use crate::session::entry::State;
 use crate::session::transcript::{Resumed, Transcript};
 use crate::snapshot::Shadow;
-use crate::tools::Registry;
+use crate::tools::{Registry, Toolbox};
 
 pub struct Setup {
     pub catalog: Catalog,
     pub choice: Choice,
     /// The effort to ask for: the command line's, else the resumed session's, else the setting.
     pub effort: Option<String>,
-    pub tools: Registry,
+    pub tools: Toolbox,
     pub shared: Shared,
     pub transcript: Transcript,
     /// Set when the session goes on from a file.
@@ -31,8 +33,8 @@ pub struct Setup {
     pub gone: Option<String>,
     /// The project's files before each prompt changed them, for /undo.
     pub shadow: Shadow,
-    /// The MCP servers config.toml names, started.
-    pub mcp: Servers,
+    /// The MCP servers config.toml names, for the frontend to start.
+    pub mcp: Arc<Servers>,
 }
 
 /// A session that goes on from a file.
@@ -53,13 +55,12 @@ pub struct Going {
 }
 
 impl Setup {
-    pub async fn load(app: &App, from: Option<Continue<'_>>) -> anyhow::Result<Self> {
-        // CEILING: a slow server holds the first screen for up to `mcp.start_secs`. Upgrade:
-        // start servers behind the welcome screen and hold only the first request for them.
-        let (catalog, shadow, mut mcp) = tokio::join!(
-            models::load(&app.api, &app.paths, false),
+    /// `want` is how current the model list has to be; one that lacks the wanted model is fetched
+    /// anew whatever it says.
+    pub async fn load(app: &App, from: Option<Continue<'_>>, want: Want) -> anyhow::Result<Self> {
+        let (mut catalog, shadow) = tokio::join!(
+            models::load(&app.api, &app.paths, want),
             Shadow::open(&app.paths),
-            Servers::start(&app.settings, &app.paths, &app.http),
         );
         let (transcript, resumed) = match &from {
             Some(from) => {
@@ -70,15 +71,20 @@ impl Setup {
         };
         let recorded = resumed.as_ref().and_then(|r| r.state.as_ref());
         let mode_too = from.as_ref().is_some_and(|f| f.mode);
-        let going = going_on(app, &catalog, recorded, mode_too)?;
-        let mut tools = Registry::builtin(app.settings.shell.as_deref());
-        crate::tools::mcp::join(&mut mcp, &mut tools);
+        let mut going = going_on(app, &catalog, recorded, mode_too);
+        if catalog.outdated() && going.as_ref().map_or(true, |g| g.gone.is_some()) {
+            catalog = models::load(&app.api, &app.paths, Want::Live).await;
+            going = going_on(app, &catalog, recorded, mode_too);
+        }
+        let going = going?;
+        let mcp = Arc::new(Servers::new(&app.settings, &app.paths, &app.http));
+        let own = Registry::builtin(app.settings.shell.as_deref());
         Ok(Self {
             catalog,
             choice: going.choice,
             effort: going.effort,
-            tools,
-            shared: Shared::new(going.mode),
+            tools: Toolbox::joined(own, mcp.clone()),
+            shared: Shared::new(going.mode, Meter::new(&app.settings.budget)),
             transcript,
             resumed,
             gone: going.gone,

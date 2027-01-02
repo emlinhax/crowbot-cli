@@ -7,6 +7,7 @@ mod chat;
 mod common;
 mod fake_crowbot;
 mod install;
+mod live;
 mod login;
 mod models;
 mod pty;
@@ -25,7 +26,7 @@ pub struct Sandbox {
     home: TempDir,
     user: TempDir,
     project: TempDir,
-    /// Variables a session in a pseudo-terminal starts with, beside `launch_env`'s.
+    /// Variables crowbot starts with, over `launch_env`'s.
     env: Vec<(String, String)>,
 }
 
@@ -54,7 +55,7 @@ impl Sandbox {
         self.project.path()
     }
 
-    /// Sets `name` for the sessions started in a pseudo-terminal (`pty::harness`).
+    /// Sets `name` for each crowbot started from now on.
     pub fn set_env(&mut self, name: &str, value: &str) {
         self.env.push((name.to_owned(), value.to_owned()));
     }
@@ -88,6 +89,7 @@ impl Sandbox {
             args,
             Some(api_url),
             key,
+            &self.env,
         )
         .await
     }

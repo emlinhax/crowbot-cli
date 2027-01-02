@@ -141,6 +141,10 @@ pub struct Grep {
     pub pattern: String,
     pub glob: Option<String>,
     pub ignore_case: bool,
+    /// The pattern is text, not a regular expression.
+    pub literal: bool,
+    /// The pattern may match across lines.
+    pub multiline: bool,
     pub report: Report,
     /// Stop after this many matching lines (`Lines`) or files (`Files`, `Counts`).
     pub max: usize,
@@ -149,6 +153,8 @@ pub struct Grep {
 fn grep_in(query: &Grep) -> Result<(Vec<FileHits>, bool), String> {
     let matcher = RegexMatcherBuilder::new()
         .case_insensitive(query.ignore_case)
+        .fixed_strings(query.literal)
+        .multi_line(query.multiline)
         .build(&query.pattern)
         .map_err(|e| e.to_string())?;
     let filter = query.glob.as_deref().map(compile).transpose()?;
@@ -159,6 +165,7 @@ fn grep_in(query: &Grep) -> Result<(Vec<FileHits>, bool), String> {
     let mut searcher = SearcherBuilder::new()
         .binary_detection(BinaryDetection::quit(b'\x00'))
         .line_number(true)
+        .multi_line(query.multiline)
         .before_context(context)
         .after_context(context)
         .build();
@@ -218,9 +225,9 @@ struct Collect {
 }
 
 impl Collect {
-    fn push(&mut self, number: Option<u64>, bytes: &[u8], matched: bool) {
+    fn push(&mut self, number: u64, bytes: &[u8], matched: bool) {
         self.lines.push(HitLine {
-            number: number.unwrap_or(0),
+            number,
             text: String::from_utf8_lossy(bytes)
                 .trim_end_matches(['\n', '\r'])
                 .to_owned(),
@@ -233,19 +240,25 @@ impl Sink for Collect {
     type Error = std::io::Error;
 
     fn matched(&mut self, _: &Searcher, m: &SinkMatch<'_>) -> Result<bool, Self::Error> {
-        self.matched += 1;
-        match self.report {
-            Report::Files => Ok(false),
-            Report::Counts => Ok(true),
-            Report::Lines { .. } => {
-                self.push(m.line_number(), m.bytes(), true);
-                Ok(self.matched < self.room)
+        // A match across lines is each of its lines, in what is shown and in what is counted.
+        for (number, line) in (m.line_number().unwrap_or(0)..).zip(m.lines()) {
+            self.matched += 1;
+            match self.report {
+                Report::Files => return Ok(false),
+                Report::Counts => {}
+                Report::Lines { .. } => {
+                    self.push(number, line, true);
+                    if self.matched >= self.room {
+                        return Ok(false);
+                    }
+                }
             }
         }
+        Ok(true)
     }
 
     fn context(&mut self, _: &Searcher, c: &SinkContext<'_>) -> Result<bool, Self::Error> {
-        self.push(c.line_number(), c.bytes(), false);
+        self.push(c.line_number().unwrap_or(0), c.bytes(), false);
         Ok(true)
     }
 }
@@ -341,6 +354,8 @@ mod tests {
             pattern: r"\brun\b".into(),
             glob: Some("*.rs".into()),
             ignore_case: false,
+            literal: false,
+            multiline: false,
             report: Report::Lines { context: 0 },
             max: 10,
         };
@@ -373,6 +388,8 @@ mod tests {
             pattern: "run".into(),
             glob: Some("main.rs".into()),
             ignore_case: false,
+            literal: false,
+            multiline: false,
             report,
             max: 10,
         };
@@ -392,5 +409,39 @@ mod tests {
         .unwrap();
         let total: usize = hits.iter().map(|f| f.matched).sum();
         assert_eq!((hits.len(), total), (3, 3));
+    }
+
+    #[test]
+    fn a_match_across_lines_is_each_of_its_lines_up_to_the_cap() {
+        let dir = tree();
+        let query = |pattern: &str, multiline, report, max| {
+            let (hits, capped) = grep_in(&Grep {
+                roots: vec![dir.path().join("src/main.rs")],
+                pattern: pattern.into(),
+                glob: None,
+                ignore_case: false,
+                literal: false,
+                multiline,
+                report,
+                max,
+            })
+            .unwrap();
+            let numbers: Vec<u64> = hits
+                .iter()
+                .flat_map(|f| f.lines.iter().map(|l| l.number))
+                .collect();
+            (
+                numbers,
+                hits.iter().map(|f| f.matched).sum::<usize>(),
+                capped,
+            )
+        };
+        let lines = Report::Lines { context: 0 };
+        let across = r"\{\n\s+run";
+        assert_eq!(query(across, false, lines, 10), (vec![], 0, false));
+        assert_eq!(query(across, true, lines, 10), (vec![1, 2], 2, false));
+        assert_eq!(query("(?s)fn.*", true, lines, 2), (vec![1, 2], 2, true));
+        assert_eq!(query("(?s)fn.*", true, Report::Counts, 9).1, 3);
+        assert_eq!(query("^}$", true, lines, 10).0, [3]);
     }
 }

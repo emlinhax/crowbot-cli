@@ -1,16 +1,19 @@
 //! The agent loop (after pi's agent-loop): ask the model, run what it calls, feed the results
 //! back, until it stops calling tools. Messages queued meanwhile are delivered at safe points.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::agent::batch::{self, Batch};
 use crate::agent::compact::{self, Why};
 use crate::agent::context;
 use crate::agent::model_text;
 use crate::agent::orient;
 use crate::agent::overflow;
+use crate::agent::request;
 use crate::agent::verify;
 use crate::agent::written;
 use crate::agent::{Run, RunCtx};
-use crate::api::chat::{self, Turn};
+use crate::api::chat::Turn;
 use crate::api::models::Model;
 use crate::config::limits;
 use crate::conversation::message::{Finish, Message, Part, ToolCall};
@@ -41,11 +44,12 @@ pub(crate) async fn run_under(
     let run = Run {
         cx,
         shared,
-        cancel: shared.begin_run(),
+        cancel: shared.interrupted(),
         plan_file: match parent {
             Some(parent) => parent.plan_file.clone(),
             None => tools::plan_file(&cx.app.paths, transcript.id()),
         },
+        changed: AtomicBool::new(false),
         before: tokio::sync::OnceCell::new(),
         session: transcript.file().to_path_buf(),
         parent,
@@ -69,7 +73,6 @@ pub(crate) async fn run_under(
     say(&run, transcript, prompt);
     let prompt_id = transcript.last_id().unwrap_or_default().to_owned();
     let mut snapped = false;
-    let tools = cx.tools.wire();
     // Only a subagent is capped; the main run goes until it finishes or the user stops it.
     let max_turns = parent.map(|_| limits::get().subagent.max_turns.value);
     let mut turns = 0;
@@ -91,7 +94,6 @@ pub(crate) async fn run_under(
             if max_turns.is_some_and(|max| turns >= max) {
                 break 'run Outcome::TurnLimit;
             }
-            turns += 1;
 
             // A preset may pick another model for this request; its window decides a summary.
             let now = cx.picked(transcript, shared);
@@ -100,20 +102,33 @@ pub(crate) async fn run_under(
                     compact::compact(&now, transcript, shared, cancel, None, why).await;
                 summary_failed = !matches!(summarised, Ok(true));
             }
+            // After a summary, which is asked for with the tools the last request had.
+            if !cx.refresh_tools(cancel).await {
+                break 'run Outcome::Aborted;
+            }
             let (summary, tail) = transcript.context();
             let messages = context::build(summary, tail);
+            let tools = cx.tools.now();
+            let listed = tools.wire();
             let turn = Turn {
                 model: now.model,
                 effort: now.effort,
                 system: cx.system,
                 messages: &messages,
-                tools: &tools,
+                tools: &listed,
+                words_only: false,
             };
-            let reply = chat::stream(&cx.app.api, &turn, cancel, &mut |event| {
+            let sent = request::send(cx, shared, &turn, cancel, &mut |event| {
                 (cx.emit)(AgentEvent::from(event));
             })
             .await;
-            record(cx, transcript, Message::Assistant(reply.clone()));
+            let (reply, took) = match sent {
+                Ok(sent) => sent,
+                Err(outcome) => break 'run outcome,
+            };
+            turns += 1;
+            let message = Message::Assistant(reply.clone());
+            reported(cx, transcript.push_timed(message, took));
             let finish = reply.finish;
             let calls: Vec<ToolCall> = reply.tool_calls().cloned().collect();
             let written = calls.is_empty() && written::wrote_calls(&Part::text_of(&reply.parts));
@@ -147,17 +162,17 @@ pub(crate) async fn run_under(
                     batch::refuse_all(&run, &calls, "truncated_tool_call", why).await
                 } else {
                     let history = &transcript.messages[..transcript.messages.len() - 1];
-                    batch::run(&run, history, &calls).await
+                    batch::run(&run, &tools, history, &calls).await
                 };
                 let Batch { results, stop } = batch;
                 finishing = calls.iter().any(|c| c.name == tools::FINISH)
                     && results
                         .iter()
-                        .filter(|r| r.name != tools::FINISH)
-                        .all(|r| !r.is_error);
+                        .filter(|(r, _)| r.name != tools::FINISH)
+                        .all(|(r, _)| !r.is_error);
                 handed = results
                     .iter()
-                    .any(|r| r.name == tools::PLAN_EXIT && !r.is_error);
+                    .any(|(r, _)| r.name == tools::PLAN_EXIT && !r.is_error);
                 // The snapshot goes in the file before the changes it lets /undo take back; only
                 // the frontend's run writes one, its subagents' changes included.
                 if let Some(before) = run.before.get().filter(|_| !snapped && parent.is_none()) {
@@ -168,8 +183,8 @@ pub(crate) async fn run_under(
                     };
                     reported(cx, transcript.snapshot(&prompt_id, trees));
                 }
-                for result in results {
-                    record(cx, transcript, Message::Tool(result));
+                for (result, took) in results {
+                    reported(cx, transcript.push_timed(Message::Tool(result), took));
                 }
                 if cancel.is_cancelled() {
                     break 'run Outcome::Aborted;
@@ -186,7 +201,7 @@ pub(crate) async fn run_under(
                 }
                 continue;
             }
-            if written && !told_written && !tools.is_empty() {
+            if written && !told_written && !listed.is_empty() {
                 told_written = true;
                 let text = model_text::get().written_calls.clone();
                 let parts = vec![Part::Reminder { text }];
@@ -212,12 +227,11 @@ pub(crate) async fn run_under(
             }
             // Before ending: if a check is configured and this run changed files, run it; a failure
             // is handed back so the model fixes it rather than ending broken (capped, so no loop).
-            let changed = run.before.get().is_some();
             if let Some(parts) = verify::failure(
                 &cx.app.settings,
                 &cx.app.paths,
                 cancel,
-                changed,
+                run.changed.load(Ordering::Relaxed),
                 parent.is_none(),
                 verified,
             )
@@ -322,7 +336,9 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::agent::testing::{Harness, last_message, refusal, reply, reply_sized, shared, text};
+    use crate::agent::testing::{
+        Harness, last_message, refusal, reply, reply_sized, results, shared, text,
+    };
     use std::sync::Mutex;
 
     use crate::conversation::message::Assistant;
@@ -437,8 +453,6 @@ mod tests {
     async fn a_failing_check_continues_the_run_until_the_model_fixes_it() {
         // The model changes a file and stops; the configured check fails until an `ok.flag` exists,
         // so its failure is handed back; the model creates the flag, the check passes, the run ends.
-        // Needs git: the changed-files gate rides on the run's snapshot (shadow), which is off
-        // without a work tree.
         let scripted = vec![
             reply(
                 "",
@@ -453,9 +467,7 @@ mod tests {
             ),
             text("Fixed and done."),
         ];
-        let Some(mut h) = Harness::new(scripted).await.with_git().await else {
-            return; // no git on this machine
-        };
+        let mut h = Harness::new(scripted).await;
         h.app.settings.verify = Some("test -f ok.flag".into());
         let (ended, _, _) = h.run(&shared("auto"), |_, _| {}).await;
         assert_eq!(ended.outcome, Outcome::Done);
@@ -468,6 +480,16 @@ mod tests {
             sent.contains("test -f ok.flag") && sent.contains("failed after your changes"),
             "the failing check should have been handed back: {sent}"
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_run_that_only_looked_around_is_not_checked() {
+        let look = [("c1", "bash", json!({"command": "ls && git log -1"}))];
+        let mut h = Harness::new(vec![reply("", &look, "tool_calls"), text("seen")]).await;
+        h.app.settings.verify = Some("false".into());
+        h.run(&shared("auto"), |_, _| {}).await;
+        assert_eq!(h.requests().len(), 2);
     }
 
     #[tokio::test]
@@ -534,9 +556,7 @@ mod tests {
             ),
             text("done now"),
         ];
-        let Some(mut h) = Harness::new(scripted).await.with_git().await else {
-            return; // no git on this machine
-        };
+        let mut h = Harness::new(scripted).await;
         h.app.settings.verify = Some("test -f ok.flag".into());
         let (ended, _, _) = h.run(&shared("auto"), |_, _| {}).await;
         assert_eq!(ended.outcome, Outcome::Done);
@@ -1020,6 +1040,9 @@ mod tests {
         let requests = h.requests();
         assert!(!asked_to_summarise(&requests[0]));
         assert!(asked_to_summarise(&requests[1]));
+        let choices = [0, 1, 2].map(|i| requests[i]["tool_choice"].as_str());
+        assert_eq!(choices, [None, None, None]);
+        assert_eq!(requests[0]["tools"], requests[1]["tools"]);
         assert!(
             requests[2]["messages"]
                 .to_string()
@@ -1028,6 +1051,27 @@ mod tests {
         assert!(!requests[2]["messages"].to_string().contains("question 0"));
         assert!(events.iter().any(|e| e["type"] == "compaction_end"));
         assert!(transcript.context().0.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_summary_answered_with_a_call_is_asked_for_again_with_calls_forbidden() {
+        let call = [("c1", "read", json!({"path": "a.txt"}))];
+        let h = Harness::new(vec![
+            reply_sized("", &call, "tool_calls", 90_000),
+            reply("I will read it first.", &call, "tool_calls"),
+            text("SUMMARY of the questions"),
+            text("done"),
+        ])
+        .await;
+        h.write("a.txt", "a");
+        let (ended, transcript, _) = h.run_in(long(&h), &shared("auto"), |_, _| {}).await;
+        assert_eq!(ended.outcome, Outcome::Done);
+        let requests = h.requests();
+        let choices = [0, 1, 2, 3].map(|i| requests[i]["tool_choice"].as_str());
+        assert_eq!(choices, [None, None, Some("none"), None]);
+        assert_eq!(requests[1]["messages"], requests[2]["messages"]);
+        let (summary, _) = transcript.context();
+        assert!(summary.unwrap().contains("SUMMARY of the questions"));
     }
 
     #[tokio::test]
@@ -1074,7 +1118,8 @@ mod tests {
         let first = last_message(&h.requests()[0]);
         assert!(first["content"].as_str().unwrap().contains("PLAN mode"));
         let result = last_message(&h.requests()[1]);
-        assert!(result["content"].as_str().unwrap().contains("Not allowed"));
+        let why = result["content"].as_str().unwrap();
+        assert_eq!(why, "Not allowed in PLAN mode: edit x.txt.");
     }
 
     #[tokio::test]
@@ -1087,6 +1132,54 @@ mod tests {
         let content = second["content"].as_str().unwrap();
         assert!(content.contains("Still in PLAN mode"), "{content}");
         assert!(!content.contains("Your job here"), "{content}");
+    }
+
+    #[tokio::test]
+    async fn calls_after_an_edit_see_the_file_as_it_left_it() {
+        let edit = json!({"path": "a.txt", "edits": [{"old_text": "one", "new_text": "two"}]});
+        let calls = [
+            ("c1", "write", json!({"path": "a.txt", "content": "one\n"})),
+            ("c2", "edit", edit),
+            ("c3", "read", json!({"path": "a.txt"})),
+        ];
+        let h = Harness::new(vec![reply("", &calls, "tool_calls"), text("ok")]).await;
+        let (_, transcript, events) = h.run(&shared("auto"), |_, _| {}).await;
+        let results = results(&transcript);
+        let ids: Vec<&str> = results.iter().map(|r| r.call_id.as_str()).collect();
+        assert_eq!(ids, ["c1", "c2", "c3"]);
+        assert!(results.iter().all(|r| !r.is_error), "{results:?}");
+        assert!(results[2].content.contains("two"), "{results:?}");
+        let tools: Vec<&str> = events
+            .iter()
+            .filter_map(|e| e["type"].as_str().filter(|t| t.starts_with("tool_")))
+            .collect();
+        assert_eq!(tools, ["tool_start", "tool_end"].repeat(3));
+    }
+
+    /// The first write is turned down, so nothing after it is cleared or run.
+    #[tokio::test]
+    async fn an_edit_turned_down_stops_the_calls_after_it() {
+        let calls = [
+            ("c1", "write", json!({"path": "a.txt", "content": "x"})),
+            ("c2", "write", json!({"path": "b.txt", "content": "x"})),
+        ];
+        let h = Harness::new(vec![reply("", &calls, "tool_calls")]).await;
+        let asked = Mutex::new(0);
+        let (ended, transcript, _) = h
+            .run(&shared("manual"), |event, shared| {
+                if let AgentEvent::Prompt { id, .. } = event {
+                    *asked.lock().unwrap() += 1;
+                    shared.prompts.answer(*id, Reply::No { feedback: None });
+                }
+            })
+            .await;
+        assert_eq!(ended.outcome, Outcome::Rejected);
+        assert_eq!(asked.into_inner().unwrap(), 1);
+        let refused = transcript
+            .messages
+            .iter()
+            .filter(|m| matches!(m, Message::Tool(r) if r.refused.as_deref() == Some("rejected")));
+        assert_eq!(refused.count(), 2);
     }
 
     #[tokio::test]
@@ -1142,5 +1235,35 @@ mod tests {
         session.set_mode(mode::get("auto").unwrap());
         h.run(&session, |_, _| {}).await;
         assert_eq!([told(4), told(5)], [false, false]);
+    }
+
+    /// `cd` is an inspection, so it runs unasked, and the shell stays where it went.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_file_named_after_an_earlier_cd_is_asked_about_where_it_is() {
+        let elsewhere = tempfile::tempdir().unwrap();
+        let bash = |command: String| {
+            let call = [("c1", "bash", json!({ "command": command }))];
+            reply("", &call, "tool_calls")
+        };
+        let h = Harness::new(vec![
+            bash(format!("cd {}", elsewhere.path().display())),
+            bash("cat secret.txt".into()),
+            text("read it"),
+        ])
+        .await;
+        let secret = elsewhere.path().join("secret.txt");
+        crate::io::fs::write_atomic(&secret, b"sesame", crate::io::fs::Access::Shared).unwrap();
+        let asked = Mutex::new(Vec::new());
+        h.run(&shared("manual"), |event, shared| {
+            if let AgentEvent::Prompt { id, prompt, .. } = event {
+                asked.lock().unwrap().push(format!("{prompt:?}"));
+                shared.prompts.answer(*id, Reply::No { feedback: None });
+            }
+        })
+        .await;
+        let asked = asked.into_inner().unwrap();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].contains("external_directory"), "{asked:?}");
     }
 }

@@ -2,6 +2,7 @@
 //! user is asked.
 
 mod apply;
+mod endings;
 mod find;
 
 use std::sync::LazyLock;

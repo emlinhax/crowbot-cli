@@ -27,9 +27,13 @@ macro_rules! permissions {
     };
 }
 
-/// Whether permission `name` lets a call change files or run commands, which may change them:
-/// what the run snapshots the project before.
-pub fn changes_things(name: &str) -> bool {
+/// Every permission a rule can name.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    ALL.iter().map(|p| p.name)
+}
+
+/// Whether permission `name` lets a call change files or run commands, which may change them.
+pub(super) fn changes_things(name: &str) -> bool {
     ALL.iter()
         .find(|p| p.name == name)
         .is_some_and(|p| matches!(p.effect, Effect::ChangesFiles | Effect::RunsCommands))
@@ -49,6 +53,8 @@ permissions! {
     /// Asked beside read, search or edit when the path leaves the project.
     EXTERNAL_DIRECTORY = "external_directory", Other;
     WEBFETCH = "webfetch", Other;
+    /// Searching GitHub, per kind of thing to find.
+    GITHUB = "github", Other;
     /// Reading a forum (sections, topics, threads, search); default-allowed, per host.
     FORUM = "forum", Other;
     /// Posting to a forum; the user confirms every post, whatever the rules allow.
@@ -104,7 +110,7 @@ mod tests {
             .filter(|p| matches!(p.effect, Effect::ChangesFiles | Effect::RunsCommands))
         {
             let got = policy.decide(&[Ask::new(p.name, "make install")]);
-            assert!(matches!(got, Decision::Deny(_)), "{}: {got:?}", p.name);
+            assert!(matches!(got, Decision::Deny { .. }), "{}: {got:?}", p.name);
         }
     }
 }

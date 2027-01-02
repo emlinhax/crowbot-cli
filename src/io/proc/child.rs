@@ -20,8 +20,6 @@ pub struct Service<'a> {
     pub args: &'a [String],
     pub cwd: &'a Path,
     pub env: &'a [(String, String)],
-    /// Inherited variables it must not see; one `env` sets is set all the same.
-    pub unset: &'a [String],
     /// The longest line it may print; a longer one ends what is read from it.
     pub line_bytes: usize,
     /// How much of what it prints on stderr is kept, from the end, to say why it failed.
@@ -47,7 +45,8 @@ pub struct Process {
 }
 
 pub fn start(service: &Service<'_>) -> io::Result<Running> {
-    let mut command = tokio::process::Command::new(service.program);
+    let mut command: tokio::process::Command =
+        super::command(service.program, &[], service.env).into();
     command
         .args(service.args)
         .current_dir(service.cwd)
@@ -55,10 +54,6 @@ pub fn start(service: &Service<'_>) -> io::Result<Running> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    for name in service.unset {
-        command.env_remove(name);
-    }
-    command.envs(service.env.iter().map(|(k, v)| (k, v)));
     group::contain(&mut command);
     let mut child = command.spawn()?;
     let tree = Tree::adopt(&child)?;
@@ -212,7 +207,6 @@ mod tests {
             args,
             cwd,
             env: &[],
-            unset: &[],
             line_bytes,
             stderr_bytes: 2,
         }

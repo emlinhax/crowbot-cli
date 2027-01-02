@@ -47,7 +47,10 @@ impl App {
         Ok(Self {
             api: Api::new(http.clone(), key),
             http,
-            fetch: Fetch::new(limits.fetch_timeout_secs.secs())?,
+            fetch: Fetch::new(
+                limits.fetch_timeout_secs.secs(),
+                limits.fetch_max_bytes.value,
+            )?,
             paths,
             settings,
             flags: Overrides::default(),

@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 
 use crate::api::chat::Turn;
+use crate::api::models::Model;
 use crate::conversation::error::ErrorInfo;
 use crate::conversation::message::{Message, Part};
 
@@ -14,6 +15,8 @@ pub struct Request {
     pub messages: Vec<WireMessage>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_choice: Option<&'static str>,
     pub stream: bool,
     pub stream_options: StreamOptions,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -69,6 +72,15 @@ pub struct Replay<'a> {
     pub reasoning: bool,
 }
 
+impl<'a> Replay<'a> {
+    pub fn to(model: &'a Model) -> Self {
+        Self {
+            model: &model.id,
+            reasoning: model.capabilities.reasoning,
+        }
+    }
+}
+
 /// What wraps a reminder: the model trusts what is inside as crowbot's own.
 const TAG: &str = "system-reminder";
 
@@ -90,10 +102,7 @@ fn defang(text: &str) -> Cow<'_, str> {
 /// streaming with usage.
 impl From<&Turn<'_>> for Request {
     fn from(turn: &Turn<'_>) -> Self {
-        let replay = Replay {
-            model: &turn.model.id,
-            reasoning: turn.model.capabilities.reasoning,
-        };
+        let replay = Replay::to(turn.model);
         let mut messages = vec![WireMessage::System {
             content: turn.system.to_owned(),
         }];
@@ -106,6 +115,8 @@ impl From<&Turn<'_>> for Request {
             model: turn.model.id.clone(),
             messages,
             tools: turn.tools.to_vec(),
+            // A vendor may refuse the choice in a request without tools.
+            tool_choice: (turn.words_only && !turn.tools.is_empty()).then_some("none"),
             stream: true,
             stream_options: StreamOptions {
                 include_usage: true,

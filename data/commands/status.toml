@@ -27,6 +27,7 @@ mcp_none = "no servers in config.toml"
 # `{name}` below is one of these: the server's name, or it and the apps it was found in.
 mcp_name = "`{name}`"
 mcp_found = "`{name}` ({from})"
+mcp_starting = "{name} starting"
 mcp_running = { one = "{name}, {n} tool", many = "{name}, {n} tools" }
 mcp_failed = "{name} not running ({why})"
 mcp_stopped = "{name} stopped"

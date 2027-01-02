@@ -1,9 +1,8 @@
 //! A server reached at a URL over MCP's streamable HTTP: each message crowbot sends is a POST, and
 //! the messages that answer it (one JSON body, or an SSE stream of them) come back as lines, so
 //! `Rpc` talks to it as to a program's stdin and stdout.
-// CEILING: no GET stream for messages a server starts on its own, no OAuth, no closing DELETE,
-// and a server that forgets the session (a restart) is not introduced to again. Upgrade: each as
-// a step of this carrier.
+// CEILING: no GET stream for messages a server starts on its own, no OAuth, no closing DELETE.
+// Upgrade: each as a step of this carrier.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -16,13 +15,15 @@ use tokio::task::JoinSet;
 
 use crate::config::limits;
 use crate::io::http::{Http, Method, Request, Streaming};
+use crate::live::lock::lock;
 use crate::mcp::protocol::DATA;
+use crate::mcp::rpc::Gone;
 use crate::text::sse::Parser;
 use crate::text::template::fill;
 
 /// The lines a server sends and the way to send it lines, as a started program has them.
 pub struct Opened {
-    pub incoming: mpsc::UnboundedReceiver<Result<String, String>>,
+    pub incoming: mpsc::UnboundedReceiver<Result<String, Gone>>,
     pub outgoing: mpsc::UnboundedSender<String>,
     pub connection: Connection,
 }
@@ -83,27 +84,42 @@ pub fn open(http: &Http, url: &str, headers: &BTreeMap<String, String>, limit: D
     }
 }
 
-/// POSTs one message and passes on what answers it. A request whose POST fails is answered with
-/// a JSON-RPC error saying why, so only that call fails; a notification's failure goes unsaid.
-async fn exchange(
-    link: Arc<Link>,
-    line: String,
-    answers: mpsc::UnboundedSender<Result<String, String>>,
-) {
-    let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
-    if let Err(why) = post(&link, &message, &answers).await
-        && let Some(id) = message.get("id")
-    {
-        let failed = json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": why}});
-        let _ = answers.send(Ok(failed.to_string()));
+type Answers = mpsc::UnboundedSender<Result<String, Gone>>;
+
+/// Why a POST came to nothing.
+enum Failure {
+    /// The server no longer knows the session: it has started anew since, and did not act on it.
+    Forgotten,
+    Failed(String),
+}
+
+impl From<String> for Failure {
+    fn from(why: String) -> Self {
+        Self::Failed(why)
     }
 }
 
-async fn post(
-    link: &Link,
-    message: &Value,
-    answers: &mpsc::UnboundedSender<Result<String, String>>,
-) -> Result<(), String> {
+/// POSTs one message and passes on what answers it. A request whose POST fails is answered with
+/// a JSON-RPC error saying why, so only that call fails; a notification's failure goes unsaid. A
+/// server that forgot the session has stopped, as a program that exits has.
+async fn exchange(link: Arc<Link>, line: String, answers: Answers) {
+    let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+    let id = message.get("id");
+    let answer = match (post(&link, &message, &answers).await, id) {
+        (Err(Failure::Forgotten), _) => Err(Gone {
+            why: DATA.text.forgotten.clone(),
+            refused: id.and_then(Value::as_u64),
+        }),
+        (Err(Failure::Failed(why)), Some(id)) => {
+            let error = json!({"code": -32000, "message": why});
+            Ok(json!({"jsonrpc": "2.0", "id": id, "error": error}).to_string())
+        }
+        _ => return,
+    };
+    let _ = answers.send(answer);
+}
+
+async fn post(link: &Link, message: &Value, answers: &Answers) -> Result<(), Failure> {
     let session = lock(&link.session).clone();
     let version = lock(&link.version).clone();
     let mut headers = vec![("Accept", "application/json, text/event-stream")];
@@ -132,21 +148,18 @@ async fn post(
     match answer.head.status {
         // A notification or an answer taken: nothing comes back.
         202 => Ok(()),
-        200..=299 => read(link, answer, answers).await,
-        status => Err(fill(
-            &DATA.text.http_status,
-            &[("status", &status.to_string())],
-        )),
+        200..=299 => Ok(read(link, answer, answers).await?),
+        404 if session.is_some() => Err(Failure::Forgotten),
+        status => {
+            let status = status.to_string();
+            Err(fill(&DATA.text.http_status, &[("status", &status)]).into())
+        }
     }
 }
 
 /// Passes on each message of an answer: an SSE stream event by event as they arrive, or a JSON
 /// body (one message, or a batch of them).
-async fn read(
-    link: &Link,
-    mut answer: Streaming,
-    answers: &mpsc::UnboundedSender<Result<String, String>>,
-) -> Result<(), String> {
+async fn read(link: &Link, mut answer: Streaming, answers: &Answers) -> Result<(), String> {
     let most = limits::get().mcp.line_bytes.value;
     let pass = |message: &str| {
         note_version(link, message);
@@ -190,10 +203,6 @@ fn note_version(link: &Link, message: &str) {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -207,7 +216,7 @@ mod tests {
     use crate::config::paths::Paths;
     use crate::io::http::Http;
     use crate::mcp::config::{Reach, Server as Config};
-    use crate::mcp::server::Server;
+    use crate::mcp::running::{Failed, Running};
 
     /// A server over streamable HTTP: it opens session `s1` at `initialize` and refuses any later
     /// request without it or without the version it answered; it answers in SSE when `streamed`.
@@ -229,6 +238,10 @@ mod tests {
                 "capabilities": {"tools": {}}
             }),
             "tools/list" => json!({"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}),
+            // As a server that was restarted answers a session it opened before.
+            "tools/call" if body["params"]["name"] == "forget" => {
+                return StatusCode::NOT_FOUND.into_response();
+            }
             "tools/call" => {
                 let said = &body["params"]["arguments"]["text"];
                 json!({"content": [{"type": "text", "text": said}]})
@@ -269,7 +282,7 @@ mod tests {
         .await
     }
 
-    async fn start(url: String) -> Result<Server, String> {
+    async fn start(url: String) -> Result<Running, String> {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::at(dir.path().join("home"), dir.path().to_path_buf());
         let config = Config {
@@ -283,7 +296,7 @@ mod tests {
             from: None,
         };
         let web = Http::new(std::time::Duration::from_secs(2)).unwrap();
-        Server::start("web", &config, &paths, &web).await
+        Running::start(&config, &paths, &web).await
     }
 
     #[tokio::test]
@@ -291,16 +304,24 @@ mod tests {
         let base = stand_in().await;
         for route in ["json", "sse"] {
             let server = start(format!("{base}/{route}")).await.unwrap();
-            let names: Vec<&str> = server.tools.iter().map(|t| t.name.as_str()).collect();
+            let names: Vec<String> = server.tools().into_iter().map(|t| t.name).collect();
             assert_eq!(names, ["echo"], "{route}");
-            let done = server
-                .caller()
-                .call("echo", json!({"text": "hi"}))
-                .await
-                .unwrap();
+            let done = server.call("echo", json!({"text": "hi"})).await.unwrap();
             assert_eq!(done.content[0]["text"], "hi", "{route}");
             server.stop().await;
         }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_forgot_the_session_has_stopped_without_the_call() {
+        let base = stand_in().await;
+        let server = start(format!("{base}/json")).await.unwrap();
+        let why = match server.call("forget", json!({})).await {
+            Err(Failed::Stopped { why, sent: false }) => why,
+            other => panic!("{other:?}"),
+        };
+        assert!(why.contains("no longer knows"), "{why}");
+        assert!(server.stopped());
     }
 
     #[tokio::test]

@@ -72,9 +72,13 @@ pub struct Limits {
     pub pair: PairLimits,
     pub signup: SignupLimits,
     pub account: AccountLimits,
+    pub proc: ProcLimits,
     pub snapshot: SnapshotLimits,
     pub compaction: CompactionLimits,
     pub subagent: SubagentLimits,
+    pub jobs: JobLimits,
+    pub webfetch: WebfetchLimits,
+    pub github: GithubLimits,
     pub mcp: McpLimits,
     pub agent: AgentLimits,
     pub session: SessionLimits,
@@ -96,6 +100,7 @@ pub struct HttpLimits {
     pub error_body_bytes: Limit<usize>,
     pub error_text_chars: Limit<usize>,
     pub fetch_timeout_secs: Limit<u64>,
+    pub fetch_max_bytes: Limit<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -103,6 +108,7 @@ pub struct HttpLimits {
 pub struct ModelLimits {
     pub fetch_timeout_ms: Limit<u64>,
     pub cache_ttl_secs: Limit<u64>,
+    pub cache_max_secs: Limit<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,6 +143,7 @@ pub struct PairLimits {
 pub struct McpLimits {
     pub start_secs: Limit<u64>,
     pub stop_ms: Limit<u64>,
+    pub restarts: Limit<usize>,
     pub line_bytes: Limit<usize>,
     pub stderr_bytes: Limit<usize>,
     pub list_pages: Limit<usize>,
@@ -156,11 +163,41 @@ pub struct SubagentLimits {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct WebfetchLimits {
+    pub quiet_secs: Limit<u64>,
+    pub draw_secs: Limit<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GithubLimits {
+    pub hits: Limit<u32>,
+    pub field_chars: Limit<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobLimits {
+    pub max: Limit<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CompactionLimits {
     pub threshold_pct: Limit<u64>,
+    pub reply_pct: Limit<u64>,
     pub length_overflow_pct: Limit<u64>,
     pub keep_tokens: Limit<usize>,
+    pub keep_pct: Limit<usize>,
     pub bytes_per_token: Limit<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProcLimits {
+    pub capture_bytes: Limit<u64>,
+    pub output_chunks: Limit<usize>,
+    pub clipboard_ms: Limit<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -216,8 +253,9 @@ pub struct ToolLimits {
     pub bash_memory_bytes: Limit<usize>,
     pub bash_spill_max_bytes: Limit<usize>,
     pub bash_spill_keep_days: Limit<u64>,
-    pub webfetch_max_bytes: Limit<usize>,
     pub decompile_timeout_secs: Limit<u64>,
+    pub zword_timeout_secs: Limit<u64>,
+    pub zword_store_bytes: Limit<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -248,6 +286,7 @@ pub struct EditLimits {
     pub anchor_similarity_pct: Limit<u64>,
     pub size_tolerance_pct: Limit<u64>,
     pub similarity_max_chars: Limit<usize>,
+    pub match_max_cells: Limit<usize>,
     pub hint_max_cells: Limit<usize>,
     pub hint_similarity_pct: Limit<u64>,
 }
@@ -263,6 +302,7 @@ pub struct TextLimits {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TuiLimits {
+    pub diff_lines: Limit<usize>,
     pub frame_ms: Limit<u64>,
     pub spinner_ms: Limit<u64>,
     pub paste_gap_ms: Limit<u64>,

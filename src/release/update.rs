@@ -25,6 +25,7 @@ static TEXT: LazyLock<Text> = data::load!("update.toml", "text");
 struct Text {
     updated: String,
     up_to_date: String,
+    available: String,
     development: String,
     listing: String,
     no_platform: String,
@@ -38,6 +39,7 @@ struct Text {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     UpToDate(String),
+    Available(Change),
     Updated(Change),
 }
 
@@ -51,6 +53,7 @@ impl Outcome {
     pub fn say(&self) -> String {
         match self {
             Self::UpToDate(tag) => fill(&TEXT.up_to_date, &[("tag", tag)]),
+            Self::Available(change) => change.fill(&TEXT.available),
             Self::Updated(change) => change.say(),
         }
     }
@@ -58,7 +61,11 @@ impl Outcome {
 
 impl Change {
     pub fn say(&self) -> String {
-        fill(&TEXT.updated, &[("from", &self.from), ("to", &self.to)])
+        self.fill(&TEXT.updated)
+    }
+
+    fn fill(&self, text: &str) -> String {
+        fill(text, &[("from", &self.from), ("to", &self.to)])
     }
 }
 
@@ -71,7 +78,7 @@ struct State {
     #[serde(default)]
     pub updated: Option<Change>,
     #[serde(default)]
-    /// Read by people, not code: the only trace of a failed background look.
+    /// The only trace of a failed background look, for `/doctor`.
     pub last_error: Option<String>,
 }
 
@@ -85,6 +92,11 @@ fn load(paths: &Paths) -> State {
 fn save(paths: &Paths, state: &State) {
     // Losing the state costs one early check or one missed notice, nothing more.
     let _ = io::fs::write_json(&paths.update_state(), state, Access::Shared);
+}
+
+/// Why the last look for an update failed, if it did.
+pub fn last_error(paths: &Paths) -> Option<String> {
+    load(paths).last_error
 }
 
 /// The update an earlier run installed, once: reading it clears it.
@@ -136,11 +148,35 @@ fn swept() -> anyhow::Result<std::path::PathBuf> {
     Ok(exe)
 }
 
+fn current() -> anyhow::Result<&'static str> {
+    release::tag().ok_or_else(|| anyhow!(TEXT.development.clone()))
+}
+
+fn latest_url() -> String {
+    endpoints::url(endpoints::get("latest_release"), &[])
+}
+
+/// Whether there is a newer release. Nothing is recorded, so the daily look still comes.
+pub async fn check(http: &Http) -> anyhow::Result<Outcome> {
+    look(http, &latest_url(), current()?).await
+}
+
+async fn look(http: &Http, latest_url: &str, current: &str) -> anyhow::Result<Outcome> {
+    let latest = newest(http, latest_url).await?.tag_name;
+    Ok(match latest == current {
+        true => Outcome::UpToDate(latest),
+        false => Outcome::Available(Change {
+            from: current.to_owned(),
+            to: latest,
+        }),
+    })
+}
+
 /// Checks and updates this binary now, recording the look and its result.
 pub async fn now(http: &Http, paths: &Paths, tell: Tell) -> anyhow::Result<Outcome> {
-    let current = release::tag().ok_or_else(|| anyhow!(TEXT.development.clone()))?;
+    let current = current()?;
     let exe = swept()?;
-    let latest = endpoints::url(endpoints::get("latest_release"), &[]);
+    let latest = latest_url();
     let mut state = load(paths);
     state.checked_at = Some(io::clock::now());
     let result = run(http, &latest, current, &exe, release::signing()).await;
@@ -173,6 +209,13 @@ struct Remote {
     browser_download_url: String,
 }
 
+async fn newest(http: &Http, latest_url: &str) -> anyhow::Result<Latest> {
+    let listing = get(http, latest_url, limits::get().http.request_timeout_ms.ms()).await;
+    listing
+        .and_then(|body| Ok(serde_json::from_slice(&body)?))
+        .map_err(|e| anyhow!(fill(&TEXT.listing, &[("error", &format!("{e:#}"))])))
+}
+
 /// Replaces `exe` (release `current`) with the release at `latest_url` once its checksums carry a
 /// signature by a key `signing` names and the download matches them.
 async fn run(
@@ -182,10 +225,7 @@ async fn run(
     exe: &Path,
     signing: &Signing,
 ) -> anyhow::Result<Outcome> {
-    let listing = get(http, latest_url, limits::get().http.request_timeout_ms.ms()).await;
-    let latest: Latest = listing
-        .and_then(|body| Ok(serde_json::from_slice(&body)?))
-        .map_err(|e| anyhow!(fill(&TEXT.listing, &[("error", &format!("{e:#}"))])))?;
+    let latest = newest(http, latest_url).await?;
     if latest.tag_name == current {
         return Ok(Outcome::UpToDate(current.to_owned()));
     }
@@ -357,6 +397,13 @@ mod tests {
             async move { run(http, &url, current, exe, signing).await }
         };
         let url = signed_release(&key, "v0.2.0-2", b"new build", b"new build").await;
+        let seen = look(&http, &url, "v0.2.0-1").await.unwrap().say();
+        assert!(seen.starts_with("crowbot v0.2.0-2 is out"), "{seen}");
+        assert_eq!(io::fs::read_bytes(&exe).unwrap(), b"old build");
+        assert_eq!(
+            look(&http, &url, "v0.2.0-2").await.unwrap(),
+            Outcome::UpToDate("v0.2.0-2".into())
+        );
         let outcome = run(url.clone(), "v0.2.0-1").await.unwrap();
         assert_eq!(
             outcome,

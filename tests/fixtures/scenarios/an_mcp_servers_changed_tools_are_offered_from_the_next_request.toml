@@ -1,0 +1,31 @@
+description = "A server that says its tools changed is asked for them again before the next request, and the new one can be called"
+args = ["--mode", "auto", "-p", "learn it"]
+home_files = { "config.toml" = "[mcp.fake]\ncommand = '{fake_mcp}'\n" }
+
+[[reply]]
+calls = [{ name = "fake__learn", arguments = '{}' }]
+
+[[reply]]
+calls = [{ name = "fake__learned", arguments = '{}' }]
+
+[[reply]]
+text = "Done."
+
+[expect]
+exit = 0
+stdout = "Done.\n"
+
+[[expect.tools]]
+index = 0
+has = ["fake__learn"]
+lacks = ["fake__learned"]
+
+[[expect.tools]]
+index = 1
+has = ["fake__learn", "fake__learned"]
+
+[[expect.requests]]
+index = 2
+message = -1
+role = "tool"
+contains = "this is the tool that was added"

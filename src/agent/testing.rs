@@ -14,15 +14,16 @@ use crate::agent::{RunCtx, run};
 use crate::api::Api;
 use crate::api::models::Model;
 use crate::app::App;
-use crate::conversation::message::Part;
+use crate::conversation::message::{Message, Part, ToolResult};
 use crate::io::http::Http;
+use crate::live::budget::Meter;
 use crate::live::event::{AgentEvent, Ended};
 use crate::live::state::Shared;
 use crate::mode;
 use crate::models::preset::Routes;
 use crate::session::transcript::Transcript;
 use crate::snapshot::Shadow;
-use crate::tools::Registry;
+use crate::tools::{Registry, Toolbox};
 
 type Script = Arc<Mutex<(VecDeque<String>, Vec<Value>)>>;
 
@@ -46,20 +47,10 @@ pub fn refusal(status: u16, kind: &str) -> String {
 
 /// `reply`, as though the request had sent `input` tokens.
 pub fn reply_sized(text: &str, calls: &[(&str, &str, Value)], finish: &str, input: u64) -> String {
-    let mut frames = Vec::new();
-    if !text.is_empty() {
-        frames.push(json!({"choices": [{"index": 0, "delta": {"content": text}}]}));
-    }
-    for (i, (id, name, args)) in calls.iter().enumerate() {
-        frames.push(json!({"choices": [{"index": 0, "delta": {"tool_calls": [
-            {"index": i, "id": id, "type": "function",
-             "function": {"name": name, "arguments": args.to_string()}}]}}]}));
-    }
-    frames.push(json!({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]}));
-    frames.push(json!({"choices": [], "usage": {"prompt_tokens": input, "completion_tokens": 2}}));
-    let mut body: String = frames.iter().map(|f| format!("data: {f}\n\n")).collect();
-    body.push_str("data: [DONE]\n\n");
-    body
+    let calls = calls
+        .iter()
+        .map(|(id, name, args)| (id.to_string(), name.to_string(), args.to_string()));
+    crate::testing::sse::stream(text, calls, finish, (input, 2))
 }
 
 pub fn text(t: &str) -> String {
@@ -151,6 +142,11 @@ impl Harness {
         Some(self)
     }
 
+    /// More replies, for a script that depends on how the first ones went.
+    pub fn then(&self, replies: impl IntoIterator<Item = String>) {
+        self.script.lock().unwrap().0.extend(replies);
+    }
+
     pub fn write(&self, path: &str, text: &str) {
         crate::io::fs::write_atomic(
             &self.app.paths.project.join(path),
@@ -178,7 +174,8 @@ impl Harness {
         shared: &Shared,
         on: impl Fn(&AgentEvent, &Shared) + Send + Sync,
     ) -> (Ended, Transcript, Vec<Value>) {
-        let registry = Registry::builtin(self.app.settings.shell.as_deref());
+        let shell = self.app.settings.shell.as_deref();
+        let tools = Toolbox::fixed(Registry::builtin(shell));
         let events = Mutex::new(Vec::new());
         let emit = |event: AgentEvent| {
             on(&event, shared);
@@ -194,11 +191,12 @@ impl Harness {
             preset: self.preset.as_ref(),
             agent: None,
             system: "sys",
-            tools: &registry,
+            tools: &tools,
             emit: &emit,
             shadow: &self.shadow,
         };
         let prompt = vec![Part::Text { text: "go".into() }];
+        shared.begin_run();
         let ended = run::run(&cx, &mut transcript, shared, prompt).await;
         (ended, transcript, events.into_inner().unwrap())
     }
@@ -214,7 +212,7 @@ impl Harness {
 }
 
 pub fn shared(mode: &str) -> Shared {
-    Shared::new(mode::get(mode).unwrap())
+    Shared::new(mode::get(mode).unwrap(), Meter::default())
 }
 
 pub fn last_message(request: &Value) -> Value {
@@ -224,4 +222,14 @@ pub fn last_message(request: &Value) -> Value {
         .last()
         .unwrap()
         .clone()
+}
+
+/// The conversation's tool results, in order.
+pub fn results(transcript: &Transcript) -> Vec<&ToolResult> {
+    let each = transcript.messages.iter();
+    each.filter_map(|m| match m {
+        Message::Tool(result) => Some(result),
+        _ => None,
+    })
+    .collect()
 }

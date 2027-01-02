@@ -46,7 +46,14 @@ session = "login"
 # Our own: a key refused while login checks it, so it was never in use here.
 [key_unknown]
 title = "crowbot does not know that key"
-hint = "Check the account number, or pair this device instead."
+hint = "Check the key, or pair this device instead."
+
+# crowbot's when a live key may not do what was asked, and ours when login is given a number
+# that is not an API key. A session follows it only from a reply, where the key may not spend.
+[key_cannot]
+title = "This key cannot do that"
+hint = "To spend here, this machine needs its own key: `crowbot login` pairs it. Changing the account takes the account number, in the chat at {chat}."
+session = "login"
 
 [account_disabled]
 title = "This account is frozen"
@@ -62,6 +69,11 @@ title = "Your plan's allowance is used up for now"
 hint = "It refills over the day, or turn balance fallback back on: /account in a session, or at {chat}."
 session = "account"
 
+# Our own: a summary was called off at the question a reached `[budget]` cap asks.
+[summary_unsent]
+title = "The summary was not asked for"
+hint = "The budget is used up, or you stopped it; the conversation is unchanged."
+
 # Our own: a summary of earlier turns came back with no text (the model called a tool instead).
 [summary_empty]
 title = "The summary came back empty"
@@ -69,7 +81,7 @@ hint = "Try /compact again; the conversation is unchanged."
 
 [cannot_revoke_current]
 title = "That is the key this session uses"
-hint = "Revoke it from another device, or /logout here."
+hint = "Revoke it in the chat at {chat}, or /logout here."
 
 [not_found]
 title = "crowbot has no such thing"

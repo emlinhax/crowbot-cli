@@ -5,6 +5,35 @@ use crate::Sandbox;
 use crate::fake_crowbot::{ENV_KEY, Fake, Reply};
 
 #[tokio::test(flavor = "multi_thread")]
+async fn trusting_a_folder_from_the_command_line_takes_a_person() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    sandbox.write_project(".crowbot/config.toml", "mode = \"auto\"\n");
+    let piped = sandbox.run(&fake.url, &["trust", "allow"], None).await;
+    assert_eq!(piped.code(), Some(1));
+    piped.stderr_has("needs a terminal");
+    let status = sandbox.run(&fake.url, &["trust"], None).await;
+    status.success().stdout_has("mode = \"auto\"");
+    let url = fake.url.clone();
+    let sandbox = tokio::task::spawn_blocking(move || {
+        let mut s = Session::start_as(&sandbox, &url, None, &["trust", "allow"]);
+        s.wait_for("Trust this folder");
+        s.send("y\r");
+        s.wait_for("is trusted");
+        assert!(s.wait_exit(), "{}", s.contents());
+        sandbox
+    })
+    .await
+    .unwrap();
+    let status = sandbox.run(&fake.url, &["trust", "status"], None).await;
+    status.success().stdout_has("applies in full");
+    let revoked = sandbox.run(&fake.url, &["trust", "revoke"], None).await;
+    revoked.success().stdout_has("no longer trusted");
+    let status = sandbox.run(&fake.url, &["trust"], None).await;
+    status.success().stdout_has("is not trusted");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_untrusted_folder_is_asked_about_once_before_its_config_loosens_anything() {
     let fake = Fake::start().await;
     let sandbox = Sandbox::default();
@@ -205,8 +234,7 @@ async fn a_plan_edited_in_the_users_editor_is_what_the_model_implements() {
     fake.set_home(sandbox.home());
     sandbox.write_home("config.toml", "mode = \"plan\"\n");
     let editor = sandbox.user().join("editor.sh");
-    let script =
-        "#!/bin/sh\nprintf 'EDITING> '\nIFS= read -r line\nprintf '%s\\n' \"$line\" >> \"$1\"\n";
+    let script = "#!/bin/sh\nprintf 'EDITING key=%s> ' \"${CROWBOT_API_KEY-none}\"\nIFS= read -r line\nprintf '%s\\n' \"$line\" >> \"$1\"\n";
     std::fs::write(&editor, script).unwrap();
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
     sandbox.set_env("VISUAL", &editor.display().to_string());
@@ -217,7 +245,8 @@ async fn a_plan_edited_in_the_users_editor_is_what_the_model_implements() {
         s.wait_for("1. fix the sum");
         // After the three choices in data/tools/plan_exit.toml.
         s.send("4");
-        s.wait_for("EDITING>");
+        // It is a program crowbot starts, so it never sees the key.
+        s.wait_for("EDITING key=none>");
         s.send("2. and test it\r");
         s.wait_for("The plan as you left it");
         s.wait_for("2. and test it");
@@ -229,4 +258,31 @@ async fn a_plan_edited_in_the_users_editor_is_what_the_model_implements() {
     assert!(approved.contains("edited the plan"), "{approved}");
     assert!(approved.contains("2. and test it"), "{approved}");
     assert!(approved.contains("MANUAL"), "{approved}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn at_a_budgets_cap_the_session_asks_and_goes_on_or_stops() {
+    let fake = Fake::start().await;
+    fake.script([
+        Reply::call("glob", r#"{"pattern": "*"}"#),
+        Reply::text("Looked around."),
+        Reply::call("glob", r#"{"pattern": "*"}"#),
+    ]);
+    let sandbox = Sandbox::default();
+    sandbox.write_home(
+        "config.toml",
+        "mode = \"auto\"\n[budget]\ntask_usd = 0.000001\n",
+    );
+    in_session(&fake, sandbox, Some(ENV_KEY), |s| {
+        s.submit("look around");
+        s.wait_for("This prompt has cost $0.000004, and its cap is $0.000001. Go on?");
+        s.send("1");
+        s.wait_done("Looked around.");
+        s.submit("again");
+        s.wait_for("Stop here");
+        s.send("2");
+        s.wait_for("so crowbot stopped here.");
+    })
+    .await;
+    assert_eq!(fake.chats().len(), 3);
 }

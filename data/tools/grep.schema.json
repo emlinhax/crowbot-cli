@@ -11,6 +11,8 @@
     },
     "glob": { "type": "string", "description": "Only files whose path matches this glob" },
     "ignore_case": { "type": "boolean", "description": "Case-insensitive matching" },
+    "literal": { "type": "boolean", "description": "Match the pattern as plain text, not a regular expression" },
+    "multiline": { "type": "boolean", "description": "Let the pattern match across lines" },
     "context": { "type": "integer", "description": "Lines to show before and after each match" },
     "output": { "type": "string", "enum": ["content", "files", "count"], "description": "Matching lines (default), only the files that match, or a count per file" }
   },

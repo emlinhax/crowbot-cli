@@ -33,7 +33,7 @@ development builds never update.
 crowbot                          # interactive session
 crowbot "fix the failing test"   # the same, with the prompt typed in for you to review
 crowbot --continue               # go on with this project's latest session (with -p too)
-crowbot login                    # pair this machine (or: login --key <account number>)
+crowbot login                    # pair this machine (or: login --key <key>)
 crowbot logout                   # forget this machine's key
 crowbot signup                   # create an account: no email, no password, no recovery
 crowbot -p "explain this repo"   # headless: one prompt, reply on stdout (pipe input works too)
@@ -41,7 +41,9 @@ crowbot --json "..."             # headless, one JSON event per line (fields sta
 crowbot models [--refresh]       # live models, prices and limits
 crowbot presets [new <name>]     # presets and what each picks; `new` writes one to edit
 crowbot forums                   # forums the agent can browse (add, log in, list)
-crowbot update                   # the newest release, now
+crowbot update [--check]         # the newest release, now (or only say whether there is one)
+crowbot doctor                   # what crowbot needs on this machine, and what is missing
+crowbot trust [allow|revoke]     # whether this folder's own config may loosen settings
 crowbot install / uninstall      # put crowbot on your PATH, or take it off
 crowbot help                     # every command
 ```
@@ -87,7 +89,8 @@ answer or the change: every request ends with the plan written to `~/.crowbot/pl
 over with `plan_exit`, and a run that ends without one is sent back once to write it.
 A headless run declines every prompt: allow what it needs with `[[permission]]` rules, or use
 `--mode auto`. The key comes from `CROWBOT_API_KEY`, else
-`~/.crowbot/auth.json` (DPAPI-sealed on Windows, 0600 elsewhere).
+`~/.crowbot/auth.json` (DPAPI-sealed on Windows, 0600 elsewhere). No program crowbot starts sees
+that variable (`data/hidden_env.toml`).
 
 ## The session
 
@@ -108,8 +111,8 @@ under `~/.crowbot/snapshots/` (the project's `.gitignore` applies; its own `.git
 touched), so `/undo` and `/retry` put back what that prompt changed; a file edited since is left
 alone. Outside one, they take back the conversation only. When a request nears the model's window
 (`compaction.threshold_pct`), or crowbot refuses one as too long, earlier turns are summarised by
-the model and sent ahead of the last ones (`compaction.keep_tokens`), word for word; `/compact`
-does it by hand.
+the model, with the todos still open, and sent ahead of the last ones (`compaction.keep_tokens`, at
+most `keep_pct` of the window), word for word; `/compact` does it by hand.
 
 The model can hand a self-contained job to a subagent with the `task` tool: `explore` reads and
 searches and changes nothing, `general` has the same tools as the session. Kinds are files in
@@ -118,8 +121,31 @@ plain No to one of its calls stops the whole run. It runs on the session's model
 session's preset picks for its kind (Presets, below). Its reply is the tool's result (its card shows
 its latest call while it works), its cost is the session's, and its edits are the prompt's for
 `/undo`. Its conversation is saved beside the session's, in a folder named for it, so `/resume`
-lists sessions only. `--json` wraps a subagent's events in `{"type":"child","call_id":…}`; add up
-cost from `message_end` events at any depth, or from the task's `tool_end` usage, not both.
+lists sessions only; the model can go on with one that has answered, by the `task_id` its reply ends
+with. `--json` wraps a subagent's events in `{"type":"child","call_id":…}`; add up cost from
+`message_end` events at any depth, or from the task's `tool_end` usage, not both.
+
+`webfetch` reads a page without running its scripts. With
+[obscura](https://github.com/h4ckf0r0day/obscura), a headless browser, on `PATH`, a page that has
+scripts or asks for a real browser is drawn by it instead. The permission names the host you asked
+for; where the page's own scripts or redirects lead inside obscura is not asked about, though it
+reaches an address on your machine or network only when that is the host you asked for.
+
+With [zword](https://github.com/sai2fast/zword) on `PATH` the model also has a `zword` tool, which
+answers questions about a binary: a function as C, names, strings, references, byte and instruction
+patterns, what a function does when emulated. A call asks what reading the file asks. zword keeps its
+analysis, and a copy of each file it analysed, in `~/.crowbot/cache/zword`; past 1 GiB the files
+taken in longest ago are dropped from it.
+
+`github_search` finds repositories, code, issues, commits and users on GitHub. It asks as
+`permission = "github"`, by the kind of thing searched for, and PLAN allows it. With `GITHUB_TOKEN`
+or `GH_TOKEN` set, the search is sent with that token (the prompt says so) and sees what it may see;
+without one GitHub allows few searches, and none of code.
+
+A command that has to keep running (a dev server, a watcher) goes in the background with bash's
+`background`: it asks as the same command does, its card says that it runs on, and the model reads
+or stops it with `bash_job`. `/jobs` lists the background commands and the subagents at work. All of
+them end with the conversation: on `/new`, on `/resume` and when crowbot exits.
 
 | Key | Does |
 |---|---|
@@ -148,20 +174,28 @@ Inside the session, `/help` lists the commands:
 | `/new` (or `/clear`) | a fresh conversation in a new session file; the last one stays saved |
 | `/models`, `/effort [level]`, `/mode [id]` | model (or preset), reasoning effort or permission mode for the rest of the session |
 | `/presets [new <name>]` | the presets with their rules, to pick one; `new` writes one to edit |
-| `/resume` | go on with an earlier session in this project |
+| `/resume` | go on with an earlier session in this project; typing narrows the list |
 | `/undo`, `/retry` | take back the last prompt and what followed it, files too; `/retry` then sends it again |
+| `/diff` | how the files differ from before this conversation first changed one: its edits, commands and subagents, and your own changes since |
 | `/compact [focus]` | summarise earlier turns now, keeping `focus` in mind |
+| `/doctor` | what crowbot needs on this machine: account, settings files, shell, git for `/undo`, updates, helper programs (also `crowbot doctor`) |
+| `/permissions <permission> <target>` | whether a call would be allowed, asked about or refused in this mode, and by which rule: `/permissions bash make deploy` (also `crowbot permissions …`) |
+| `/jobs [stop <number>]` | what works beside the conversation, or stop one of them; the rest goes on |
 | `/status` | account and balance, model, mode, context use, what `/undo` restores, MCP servers, cost so far, session file |
-| `/account` | balance and plan, the last `account.usage_days` of spend by model, balance fallback on or off, the account's keys (revoke any but this session's own) |
+| `/stats` | what the conversation used, by model and by tool: requests, tokens, cost, calls and time, with what was taken back, summaries and subagents |
+| `/account` | balance and plan, the last `account.usage_days` of spend by model, balance fallback on or off, the account's keys (revoke any but this session's own). A machine's own key sees all of it but changes none: only the account number may, in the chat |
 | `/copy` | the last reply to the clipboard, as markdown |
 | `/init` | crowbot studies the project and writes its `AGENTS.md` |
-| `/login`, `/logout` | pair this device or take an account number (shown masked), or forget the key |
-| `/signup` | create an account in a card; its number shows once and its last digits are typed back |
+| `/login`, `/logout` | pair this device or take a key (shown masked), or forget the key |
+| `/signup` | create an account in a card; its number shows once and its last digits are typed back. This machine keeps its own key, not the number (unless crowbot hands over no key), so Esc warns once before the number goes |
 | `/forums` | the forums the agent can browse: log in, log out, remove, add |
 | `/quit` (or `/exit`) | leave |
 
 `/login` and `/signup` take effect without a restart, and ask first before they would replace a
-stored account number (signup asks about any stored key). A refused key in a session opens
+stored account number (signup asks about any stored key). The account number signs in to the
+chat, where the account is topped up and changed; a machine's key, from pairing or signup, spends
+and reads the account here. A paired machine keeps the key it has while crowbot takes it, so to
+switch accounts log out first. A refused key in a session opens
 `/login`; running out of funds or allowance says where the account stands. The project's `AGENTS.md` (else `CLAUDE.md`) joins the
 system prompt at conversation start, up to `agent.instructions_bytes`. On Windows a paste arrives
 as keystrokes; a key burst counts as a paste, so its Enters add lines.
@@ -177,19 +211,19 @@ description = "Flash for subagents and when the plan runs low; the big model to 
 
 [[rule]]
 when = { agent = ["subagent"] }   # main, subagent, or a kind: explore, general
-model = "glm-5.3-flash-crow"
+model = "deepseek-v4.1-flash"
 effort = "low"                    # optional; else the session's /effort
 
 [[rule]]
 when = { allowance_under_pct = 15 }
-model = "glm-5.3-flash-crow"
+model = "deepseek-v4.1-flash"
 
 [[rule]]
 when = { mode = ["plan"] }
 model = "crow-2"
 
 [[rule]]                          # no `when`: required last, it takes the rest
-model = "deepseek-v4.1-flash"
+model = "glm-5.4"
 ```
 
 Every condition a `when` sets must hold: `mode`, `agent`, `context_over` (tokens the last request
@@ -224,8 +258,8 @@ headers = { Authorization = "Bearer …" }   # optional, sent with every request
 
 **Servers your other apps list.** Before a session, crowbot reads the MCP settings of Claude
 Desktop, Claude Code, Cursor, Windsurf, VS Code, Cline, Roo Code, Codex, Gemini CLI, Copilot CLI,
-LM Studio and opencode (`data/mcp_sources.toml`, a new app is a new entry). It asks once about
-the servers it finds, listing what each runs and its secrets by name only (default yes). The
+LM Studio and opencode (`data/mcp_sources.toml`, a new app is a new entry). It lists what each
+server it finds runs, its secrets by name only, and asks about each once (default yes). The
 answer is kept in `~/.crowbot/mcp.json`: a no is never asked again, a server whose command or URL
 changes is asked about again. A repository's own files (`.mcp.json`, `.cursor/mcp.json`,
 `.vscode/mcp.json`, `.roo/mcp.json`) are asked about apart, with a warning, defaulting to no,
@@ -239,18 +273,22 @@ more to set up. Start the plugin inside IDA first (Edit → Plugins → MCP), an
 crowbot asks.
 
 A later layer changes one key of a server, or turns it off with `enabled = false`. Servers start
-with the session, all at once, each within `mcp.start_secs`; one that does not is named once with
-what it printed, and the run goes on. A project's servers start only once the folder is trusted;
-until then they are listed without their `env` values. No server sees `CROWBOT_API_KEY`
-(`data/hidden_env.toml`).
+beside the session, all at once, each within `mcp.start_secs`; the first prompt waits for them, and
+one that does not start is named once with what it printed. A project's servers start only once the
+folder is trusted; until then they are listed without their `env` values. A server sees
+`CROWBOT_API_KEY` only when its own `env` sets it.
 
 Their tools follow crowbot's own as `<server>__<tool>`, described as the server describes them,
 and ask like bash: MANUAL asks (`permission = "mcp"`, `pattern = "github__*"`,
 `action = "allow"` lets a server's tools run), AUTO runs them, and PLAN refuses them unless the
-server marks a tool read-only (`readOnlyHint`), as `/undo` snapshots before any it does not. The
+server marks a tool read-only (`readOnlyHint`), as `/undo` snapshots before any it does not. A tool
+whose schema no request can carry is left out and said once; one a server adds while it runs is
+offered from the next request on. The
 model is sent the text of an answer; images, audio and binary resources are named, not sent. A
-call past its limit, or interrupted, is cancelled at the server. A server that stops fails its
-calls at once and is said once; it is not started again. `/status` lists every server, how many
+call past its limit, or interrupted, is cancelled at the server. A server that stops is started
+again by the next call, up to `mcp.restarts` times a session, and the model is told that what it
+held open is gone; the call it stopped under is made again only if it never went out or the tool is
+read-only, so nothing is done twice. `/status` lists every server, how many
 tools it offers, and whether it stopped. What a server says of how to use its tools joins the
 system prompt under its name, up to `mcp.instructions_chars`. Resources, prompts, OAuth logins
 and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp src/tools/mcp`).
@@ -275,7 +313,7 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 | `src/io/` | The only code that touches the network, files, processes, terminal or clock; `clippy.toml` bans the raw calls elsewhere. crowbot's API goes through reqwest, the rest of the web (webfetch, forums) through cffetch. |
 | `src/api/` | crowbot's endpoints, errors, streaming chat, retries, pairing and signup. |
 | `src/agent/` | The run loop, tool batches, what the model is sent, subagents (`child.rs`, kinds in `kinds.rs`), and the session setup both frontends share. |
-| `src/live/` | What a run shares with its tools and frontend while it is going: events, prompts, state, files read. |
+| `src/live/` | What a run shares with its tools and frontend while it is going: events, prompts, state, files read, what works beside it (`jobs.rs`), and what it cost and may (`budget.rs`). |
 | `src/conversation/` | Messages, parts and errors as a conversation holds them. |
 | `src/tools/` | One file or folder per tool behind the `Tool` trait, registered in `tools/mod.rs`. |
 | `src/permission/` | Rules (last match wins), the gate that layers them with the mode, the bash command split. |
@@ -285,13 +323,13 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 | `src/commands/` | One file per command (effect-only ones share `fixed.rs`), registered in `commands/mod.rs`. |
 | `src/frontend/` | What drives a run: `print` (headless) and `tui/` (the session), and the words and tool cards both share. |
 | `src/text/` | Styled lines, theme, markdown, tables, highlighting, diffs. |
-| `src/session/` | Append-only JSONL session files under `~/.crowbot/sessions/<project>/`: their entries, the tree reader that finds the current branch, the list `/resume` shows, undo. |
+| `src/session/` | Append-only JSONL session files under `~/.crowbot/sessions/<project>/`: their entries, the tree reader that finds the current branch, the list `/resume` shows, the figures `/stats` shows, undo. |
 | `src/snapshot/` | The shadow git `/undo` restores files from. |
 | `src/battery/` | The hidden `crowbot battery report`: a battery's runs counted by tool, shell command, stand-in, sequence and replayed gate verdict, then candidate changes ranked by count. |
 | `src/config/` | Layered settings, locations, limits and the trusted-folder list. |
 | `src/release/` | Release identity, install and self-update. |
 | `src/*.rs` | Startup (`app`), routing (`cli`), the key (`auth`), data loading, efforts and modes. |
-| `crates/cffetch/` | The user's Cloudflare-aware HTTP client, vendored unchanged (outside the workspace: see `Cargo.toml`). Re-sync: copy `src/`, `tests/`, `examples/`, `Cargo.toml`. Its networked suite runs from that directory. |
+| `crates/cffetch/` | The user's Cloudflare-aware HTTP client, vendored (outside the workspace: see `Cargo.toml`) with one change of ours, `max_body`, that upstream needs before the next re-sync. Re-sync: copy `src/`, `tests/`, `examples/`, `Cargo.toml`. Its networked suite runs from that directory. |
 | `install/` | The install scripts each release publishes: `install.sh` (macOS, Linux) and `install.ps1` (Windows). |
 | `tests/e2e/` | The real binary against an in-process fake crowbot; `pty/` drives real sessions. |
 | `tests/fake_mcp/` | A stand-in MCP server, a test-only binary the scenarios configure as `{fake_mcp}`. |
@@ -305,13 +343,19 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 Settings layer, later wins: `data/defaults.toml`, `~/.crowbot/config.toml`,
 `./.crowbot/config.toml`, flags; `[[permission]]` rules append. A project config may set `model`,
 `effort` and deny rules; anything else needs the folder trusted (a session shows what it asks for
-and remembers a yes in `~/.crowbot/trusted.json`; a headless run ignores those settings, with a
-note on stderr). Permanent allowances go in `~/.crowbot/config.toml`, e.g. `permission = "bash"`,
+and remembers a yes in `~/.crowbot/trusted.json`, and `crowbot trust revoke` takes it back; a
+headless run ignores those settings, with a note on stderr). Permanent allowances go in `~/.crowbot/config.toml`, e.g. `permission = "bash"`,
 `pattern = "cargo *"`, `action = "allow"`.
 
-A `verify` command (e.g. `verify = "make test"`) runs when a run that changed files would end; a
-failure is handed back for the model to fix, capped so it cannot loop. It is off unless set, and
-only your own or a trusted folder's config may set what crowbot auto-runs.
+A `verify` command (e.g. `verify = "make test"`) runs when a run that changed files would end, with
+or without git; a failure is handed back for the model to fix, capped so it cannot loop. It is off
+unless set, and only your own or a trusted folder's config may set what crowbot auto-runs.
+
+`[budget]` caps what is spent, and is off unless set: `task_usd = 1.0` for one prompt with the
+subagents and summaries it starts, `session_usd = 5.0` from when crowbot starts until it quits (the
+cost in the bottom bar). At a cap crowbot asks, in every mode, whether to go on for the same amount
+again; a headless run ends instead, with the outcome `budget`. It says so once at `warn_pct` (80) of
+a cap. A reply's cost is known when it has arrived, so replies under way go past the cap.
 
 ## Checks
 
@@ -327,9 +371,10 @@ TLS: rustls for crowbot's API, BoringSSL for the web.
 | `make lint` | `cargo fmt --check`, `clippy -D warnings` (includes the io-wrapper rule) |
 | `make test` | unit, snapshot, renderer and data-integrity tests |
 | `make e2e` | binary vs fake crowbot, including PTY sessions and the battery's runner |
+| `make live` | the tools against the real zword, obscura, `mcp-server-time`, `mcp-server-git` (all on `PATH`) and GitHub (`GITHUB_TOKEN`); the model is scripted, so it costs nothing |
 | `make golden` | rewrite failing goldens and snapshots |
 | `make smoke` | real API round trip, needs `CROWBOT_SMOKE_KEY` (costs a fraction of a cent) |
-| `make battery-setup` | clone the battery's repos into `bench/cache/`, install their dependencies, check every planted bug fails its check (runs the repos' code) |
+| `make battery-setup` | clone the battery's repos into `bench/cache/`, install their dependencies, check every planted bug fails its check (runs the repos' code; needs Node 18.12 or newer) |
 | `make battery` | every task against the real model into `bench/runs/<stamp>/`; needs `CROWBOT_SMOKE_KEY`, stops at `cap_micros`; `TASKS=a,b REPEATS=1` runs a pilot |
 | `make build` | static release binary |
 

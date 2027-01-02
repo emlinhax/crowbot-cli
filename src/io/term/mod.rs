@@ -74,8 +74,8 @@ pub fn read_line() -> io::Result<Option<String>> {
     Ok(Some(line.trim_end_matches(['\n', '\r']).to_owned()))
 }
 
-/// Asks a yes/no question; an empty answer takes `default`. `None` at end of input (Ctrl+D), so
-/// a closed stdin never counts as an answer.
+/// Asks a yes/no question; an empty answer takes `default`. `None` at end of input (Ctrl+D, or
+/// Ctrl+Z on Windows), so a closed stdin never counts as an answer.
 pub fn confirm(prompt: &str, default: bool) -> io::Result<Option<bool>> {
     out(&format!(
         "{prompt} {} ",

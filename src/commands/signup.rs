@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::{Command, Ctx, Effect, Outcome, Scope, Spec};
 use crate::api::endpoints;
-use crate::auth;
+use crate::auth::{self, ByKind, KeyKind};
 use crate::data;
 use crate::io::term;
 use crate::text::template::fill;
@@ -21,7 +21,7 @@ struct Text {
     logged_in: String,
     creating: String,
     number: String,
-    about: String,
+    about: ByKind,
     next: String,
     confirm: String,
     mismatch: String,
@@ -56,12 +56,14 @@ impl Command for Signup {
                 bail!(fill(&TEXT.logged_in, &[("logout", &logout)]));
             }
             term::out(&format!("{}\n", TEXT.creating));
-            // Saved before it is shown, so an interrupted terminal cannot lose the only copy.
+            // What this machine keeps is saved before the number is shown, so an interrupted
+            // terminal never loses it.
             let account = auth::sign_up(&app.api, &app.paths).await?;
             let path = app.paths.auth().display().to_string();
+            let about = about(&path, account.kept);
             term::out(&fill(
                 &TEXT.number,
-                &[("number", &account.formatted), ("about", &about(&path))],
+                &[("number", &account.formatted), ("about", &about)],
             ));
             confirm(&account.number)?;
             Ok(next().into())
@@ -91,9 +93,11 @@ pub fn creating() -> &'static str {
     &TEXT.creating
 }
 
-/// What the number is, and where its copy is kept.
-pub fn about(path: &str) -> String {
-    fill(&TEXT.about, &[("path", path)])
+/// What the number is for, and what this machine `kept` at `path`: the number, or only its own
+/// key.
+pub fn about(path: &str, kept: KeyKind) -> String {
+    let chat = endpoints::origin("chat");
+    fill(TEXT.about.get(kept), &[("path", path), ("chat", &chat)])
 }
 
 /// The request for the number's last digits.

@@ -1,4 +1,4 @@
-//! MCP servers the user names in config.toml (`[mcp.<name>]`): started with the session, in
+//! MCP servers the user names in config.toml (`[mcp.<name>]`): started beside the session, in
 //! parallel, each within `mcp.start_secs`; those that fail are said once and shown in /status.
 // CEILING: tools and their instructions only; a server's resources, prompts, sampling and roots
 // are not used. Upgrade: each as its own capability, behind the same `Server`.
@@ -8,26 +8,37 @@ pub mod discover;
 mod http;
 pub mod protocol;
 mod rpc;
+mod running;
+pub mod schema;
 pub mod server;
 
-use futures_util::future::join_all;
+use std::sync::{Arc, Mutex};
+
+use futures_util::future::{BoxFuture, join_all};
+use tokio::sync::watch;
 
 use crate::config::paths::Paths;
 use crate::config::settings::Settings;
 use crate::io::http::Http;
+use crate::live::lock::lock;
 use crate::text::template::fill;
 use protocol::DATA;
+use running::Running;
 use server::Server;
 
-/// The session's servers: those running, and why the others are not.
+/// What the user hears once of a server: its name, and whole sentences.
+pub type Note = (String, String);
+
+/// The session's servers, by name.
 pub struct Servers {
-    running: Vec<Server>,
-    failed: Vec<(String, String)>,
+    enabled: Vec<Arc<Server>>,
     off: Vec<String>,
-    /// What is said of a server once, when the session starts: by its name, whole sentences.
-    notes: Vec<(String, String)>,
+    /// What the user has yet to hear of them.
+    notes: Mutex<Vec<Note>>,
     /// The apps listing each server found in their settings, by name.
     from: std::collections::BTreeMap<String, String>,
+    /// Whether each has started, or failed to.
+    settled: watch::Sender<bool>,
 }
 
 /// A running server as the system prompt names it.
@@ -47,6 +58,7 @@ pub struct Standing {
 
 /// How one server stands, for /status.
 pub enum State {
+    Starting,
     Running {
         tools: usize,
     },
@@ -57,75 +69,75 @@ pub enum State {
 }
 
 impl Servers {
-    /// Starts every enabled server, all at once.
-    pub async fn start(settings: &Settings, paths: &Paths, web: &Http) -> Self {
+    /// The servers `settings` names, not started yet.
+    pub fn new(settings: &Settings, paths: &Paths, web: &Http) -> Self {
         let (enabled, off): (Vec<_>, Vec<_>) =
             settings.mcp.iter().partition(|(_, cfg)| cfg.enabled);
-        let started =
-            join_all(enabled.iter().map(|(name, cfg)| async move {
-                (name, Server::start(name, cfg, paths, web).await)
-            }))
-            .await;
-        let mut servers = Self {
-            running: Vec::new(),
-            failed: Vec::new(),
+        let enabled = enabled.into_iter().map(|(name, cfg)| {
+            let (cfg, paths, web) = (cfg.clone(), paths.clone(), web.clone());
+            let start = move || -> BoxFuture<'static, _> {
+                let (cfg, paths, web) = (cfg.clone(), paths.clone(), web.clone());
+                Box::pin(async move { Running::start(&cfg, &paths, &web).await })
+            };
+            Arc::new(Server::new(name, Box::new(start)))
+        });
+        Self {
+            enabled: enabled.collect(),
             off: off.into_iter().map(|(name, _)| name.clone()).collect(),
-            notes: settings.found_notes.clone(),
+            notes: Mutex::new(settings.found_notes.clone()),
             from: settings
                 .mcp
                 .iter()
                 .filter_map(|(name, cfg)| Some((name.clone(), cfg.from.clone()?)))
                 .collect(),
-        };
-        for (name, started) in started {
-            match started {
-                Ok(server) => servers.running.push(server),
-                Err(why) => {
-                    let note = fill(&DATA.text.not_running, &[("server", name), ("why", &why)]);
-                    servers.note(name, note);
-                    servers.failed.push((name.to_string(), why));
-                }
+            settled: watch::Sender::new(false),
+        }
+    }
+
+    /// Starts them all at once, and notes those that did not. Dropping this ends the ones still
+    /// on their way.
+    pub async fn start(&self) {
+        join_all(self.enabled.iter().map(|s| s.start())).await;
+        for server in &self.enabled {
+            if let State::Failed(why) = server.state() {
+                let vars = [("server", server.name.as_str()), ("why", &why)];
+                self.note((server.name.clone(), fill(&DATA.text.not_running, &vars)));
             }
         }
-        servers
+        self.settled.send_replace(true);
     }
 
-    /// Those running, in name order.
-    pub fn running(&self) -> &[Server] {
-        &self.running
+    /// Waits until `start` is through.
+    pub async fn settled(&self) {
+        // The sender lives as long as `self`, so this only ends once it is so.
+        let _ = self.settled.subscribe().wait_for(|settled| *settled).await;
     }
 
-    /// What is said of the servers once, when the session starts: those that did not start,
-    /// and tools left out.
-    pub fn notes(&self) -> &[(String, String)] {
-        &self.notes
+    /// Those the session uses, in name order.
+    pub fn enabled(&self) -> &[Arc<Server>] {
+        &self.enabled
     }
 
-    pub fn note(&mut self, server: &str, note: String) {
-        self.notes.push((server.to_owned(), note));
+    /// Keeps `note` for whoever next asks what there is to say.
+    pub fn note(&self, note: Note) {
+        lock(&self.notes).push(note);
+    }
+
+    /// What the user has yet to hear, handed over once.
+    pub fn take_notes(&self) -> Vec<Note> {
+        std::mem::take(&mut lock(&self.notes))
+    }
+
+    /// Asks each server that has said its tools changed for them again, all at once.
+    pub async fn relist(&self) {
+        join_all(self.enabled.iter().map(|s| s.relist())).await;
     }
 
     /// Every server and how it stands, by name.
     pub fn report(&self) -> Vec<Standing> {
-        let mut report: Vec<(String, State)> = self
-            .running
-            .iter()
-            .map(|s| {
-                let state = match s.stopped() {
-                    true => State::Stopped,
-                    false => State::Running {
-                        tools: s.tools.len(),
-                    },
-                };
-                (s.name.clone(), state)
-            })
-            .chain(
-                self.failed
-                    .iter()
-                    .map(|(n, why)| (n.clone(), State::Failed(why.clone()))),
-            )
-            .chain(self.off.iter().map(|n| (n.clone(), State::Off)))
-            .collect();
+        let enabled = self.enabled.iter().map(|s| (s.name.clone(), s.state()));
+        let off = self.off.iter().map(|name| (name.clone(), State::Off));
+        let mut report: Vec<(String, State)> = enabled.chain(off).collect();
         report.sort_by(|a, b| a.0.cmp(&b.0));
         report
             .into_iter()
@@ -139,17 +151,29 @@ impl Servers {
 
     /// Each running server, for the system prompt: its name and what it said of its tools.
     pub fn connected(&self) -> Vec<Connected> {
-        self.running
-            .iter()
-            .map(|s| Connected {
-                name: s.name.clone(),
-                instructions: s.instructions.clone(),
+        let running = self.enabled.iter().filter_map(|s| Some((s, s.latest()?)));
+        running
+            .map(|(server, run)| Connected {
+                name: server.name.clone(),
+                instructions: run.instructions.clone(),
             })
             .collect()
     }
 
+    /// These servers, already started, for a test that plays them.
+    #[cfg(test)]
+    pub fn of(servers: Vec<Server>) -> Self {
+        Self {
+            enabled: servers.into_iter().map(Arc::new).collect(),
+            off: Vec::new(),
+            notes: Mutex::default(),
+            from: std::collections::BTreeMap::new(),
+            settled: watch::Sender::new(true),
+        }
+    }
+
     /// Stops every server, all at once.
-    pub async fn stop(self) {
-        join_all(self.running.into_iter().map(Server::stop)).await;
+    pub async fn stop(&self) {
+        join_all(self.enabled.iter().map(|s| s.stop())).await;
     }
 }

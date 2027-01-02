@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Path, Request, State};
@@ -10,18 +11,54 @@ use axum::routing::{get, post};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 
+use crate::common::{mobiquo, sse};
+
 const MODELS: &str = include_str!("../fixtures/api/models.json");
 const USAGE: &str = include_str!("../fixtures/api/usage.json");
 
 /// Keys the fake accepts, and what each stands for.
 pub const ENV_KEY: &str = "test-key";
-pub const DEVICE_KEY: &str = "device-key-9999";
+/// Shaped as crowbot mints a machine's key: `crow_` and 32 characters.
+pub const DEVICE_KEY: &str = "crow_fakefakefakefakefakefakefake9999";
 pub const ACCOUNT_NUMBER: &str = "1234567890123456";
-/// Each accepted key as `/api/me/keys` lists it: the key, its reference, name and hint.
-const KEYS: [(&str, &str, &str, &str); 3] = [
-    (ACCOUNT_NUMBER, "000000000001", "account", "•••• 3456"),
-    (DEVICE_KEY, "000000000002", "laptop", "•••• 9999"),
-    (ENV_KEY, "000000000003", "ci", "•••• -key"),
+
+/// One accepted key as `/api/me/keys` lists it, and what its role may do (crowbot's keys.yaml).
+struct Held {
+    secret: &'static str,
+    reference: &'static str,
+    name: &'static str,
+    hint: &'static str,
+    role: &'static str,
+    can: &'static [&'static str],
+}
+
+/// A number from before roles may do everything; a machine's key spends and reads.
+const OLD_NUMBER: &[&str] = &["web", "manage", "read", "api"];
+const KEYS: [Held; 3] = [
+    Held {
+        secret: ACCOUNT_NUMBER,
+        reference: "000000000001",
+        name: "account",
+        hint: "•••• 3456",
+        role: "login_api",
+        can: OLD_NUMBER,
+    },
+    Held {
+        secret: DEVICE_KEY,
+        reference: "000000000002",
+        name: "laptop",
+        hint: "•••• 9999",
+        role: "device",
+        can: &["api", "read"],
+    },
+    Held {
+        secret: ENV_KEY,
+        reference: "000000000003",
+        name: "ci",
+        hint: "•••• -key",
+        role: "login_api",
+        can: OLD_NUMBER,
+    },
 ];
 /// The one password the fake forum's Tapatalk plugin accepts, and the session it hands back.
 pub const FORUM_PASSWORD: &str = "hunter2";
@@ -55,7 +92,10 @@ struct Inner {
     /// the session's plan, found under it in the request.
     home: String,
     paths: Vec<String>,
-    chat_bodies: Vec<Value>,
+    /// Whether the model list keeps its callers waiting.
+    models_held: bool,
+    /// Each chat request as it came.
+    chats: Vec<String>,
     script: VecDeque<Reply>,
     /// Answers to pairing polls before the approval, in order.
     pair_polls: VecDeque<PairPoll>,
@@ -108,35 +148,19 @@ impl Reply {
     }
 }
 
-/// The stream every templated reply makes: its frames, the finish, the usage and the end,
-/// with `fill` applied to what the model says.
-/// CEILING: twin of agent/run.rs's test turns, and the forum replies below of
-/// forums/mobiquo.rs's fake; crowbot is bin-only, so see src/testing.rs for the upgrade.
+/// The stream a templated reply makes, with `fill` applied to what the model says; `None` for a
+/// reply that is not templated.
 fn stream(reply: &Reply, fill: impl Fn(&str) -> String) -> Option<String> {
-    let (mut frames, finish) = match reply {
-        Reply::Text(text) => (
-            vec![json!({"choices": [{"index": 0, "delta": {"content": fill(text)}}]})],
-            "stop",
-        ),
-        Reply::Calls(calls) => (
-            calls
-                .iter()
-                .enumerate()
-                .map(|(i, call)| {
-                    let call = json!({"index": i, "id": format!("c{}", i + 1), "type": "function",
-                        "function": {"name": call.name, "arguments": fill(&call.arguments)}});
-                    json!({"choices": [{"index": 0, "delta": {"tool_calls": [call]}}]})
-                })
-                .collect(),
-            "tool_calls",
-        ),
+    let (text, calls, finish) = match reply {
+        Reply::Text(text) => (fill(text), [].as_slice(), "stop"),
+        Reply::Calls(calls) => (String::new(), calls.as_slice(), "tool_calls"),
         _ => return None,
     };
-    frames.push(json!({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]}));
-    frames.push(json!({"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 10}}));
-    let mut out: String = frames.iter().map(|f| format!("data: {f}\n\n")).collect();
-    out.push_str("data: [DONE]\n\n");
-    Some(out)
+    let calls = calls.iter().enumerate().map(|(i, call)| {
+        let id = format!("c{}", i + 1);
+        (id, call.name.clone(), fill(&call.arguments))
+    });
+    Some(sse::stream(&text, calls, finish, (100, 10)))
 }
 
 impl Fake {
@@ -155,6 +179,7 @@ impl Fake {
             .route("/api/pow", get(pow))
             .route("/api/signup", post(signup))
             .route("/web/ok", get(web_ok))
+            .route("/search/{kind}", get(github_search))
             .route("/web/blocked", get(web_blocked))
             .route("/forum/mobiquo/mobiquo.php", post(mobiquo))
             .route("/mcp", post(mcp))
@@ -186,9 +211,19 @@ impl Fake {
         self.inner.lock().unwrap().pair_polls.extend(polls);
     }
 
+    /// The key `secret` is refused from now on, as after a revoke on another machine.
+    pub fn revoke(&self, secret: &'static str) {
+        self.inner.lock().unwrap().revoked.push(secret);
+    }
+
     /// What `/api/me` answers from now on, as crowbot words it.
     pub fn set_me(&self, me: Value) {
         self.inner.lock().unwrap().me = Some(me);
+    }
+
+    /// The model list answers nobody until this is called again with `false`.
+    pub fn hold_models(&self, held: bool) {
+        self.inner.lock().unwrap().models_held = held;
     }
 
     pub fn stale_proofs(&self, count: usize) {
@@ -201,7 +236,14 @@ impl Fake {
     }
 
     pub fn chat_bodies(&self) -> Vec<Value> {
-        self.inner.lock().unwrap().chat_bodies.clone()
+        let chats = self.chats();
+        let read = chats.iter().map(|body| serde_json::from_str(body));
+        read.map(|body| body.unwrap_or(Value::Null)).collect()
+    }
+
+    /// The chat requests byte for byte, for what a vendor's cache goes by.
+    pub fn chats(&self) -> Vec<String> {
+        self.inner.lock().unwrap().chats.clone()
     }
 }
 
@@ -221,15 +263,25 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .and_then(|v| v.strip_prefix("Bearer "))
 }
 
+/// The accepted key a request signed in with, revoked or not.
+fn held(headers: &HeaderMap) -> Option<&'static Held> {
+    let bearer = bearer(headers)?;
+    KEYS.iter().find(|k| k.secret == bearer)
+}
+
 fn authorized(inner: &Shared, headers: &HeaderMap) -> bool {
-    let bearer = bearer(headers);
-    let revoked = inner
-        .lock()
-        .unwrap()
-        .revoked
-        .iter()
-        .any(|k| Some(*k) == bearer);
-    matches!(bearer, Some(ENV_KEY | DEVICE_KEY | ACCOUNT_NUMBER)) && !revoked
+    let revoked = &inner.lock().unwrap().revoked;
+    held(headers).is_some_and(|k| !revoked.contains(&k.secret))
+}
+
+/// Whether the request's key may `cap`, as crowbot's require_tenant decides.
+fn may(headers: &HeaderMap, cap: &str) -> bool {
+    held(headers).is_some_and(|k| k.can.contains(&cap))
+}
+
+/// What `/api/me` answers when no test scripted it: a funded account with no plan.
+fn funded() -> Value {
+    json!({"balance_microdollars": 12_300_000, "can_spend": true})
 }
 
 fn error(status: u16, kind: &str, retry_after: Option<u64>) -> Response {
@@ -288,26 +340,11 @@ async fn web_ok() -> impl IntoResponse {
 /// A forum's Tapatalk plugin, as far as logging in: `FORUM_PASSWORD` gets a session cookie, any
 /// other password the refusal a real plugin sends.
 async fn mobiquo(body: String) -> Response {
-    use base64::Engine;
-    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
-    let member = |name: &str, value: &str| {
-        format!("<member><name>{name}</name><value>{value}</value></member>")
+    let ok = body.contains(&mobiquo::b64(FORUM_PASSWORD));
+    let xml = match ok {
+        true => mobiquo::logged_in("crow"),
+        false => mobiquo::refused("Wrong password"),
     };
-    let ok = body.contains(&b64(FORUM_PASSWORD));
-    let members = if ok {
-        member("result", "<boolean>1</boolean>")
-            + &member("username", &format!("<base64>{}</base64>", b64("crow")))
-    } else {
-        member("result", "<boolean>0</boolean>")
-            + &member(
-                "result_text",
-                &format!("<base64>{}</base64>", b64("Wrong password")),
-            )
-    };
-    let xml = format!(
-        "<?xml version=\"1.0\"?><methodResponse><params><param><value><struct>{members}\
-         </struct></value></param></params></methodResponse>"
-    );
     let mut resp = ([(header::CONTENT_TYPE, "text/xml")], xml).into_response();
     if ok {
         resp.headers_mut()
@@ -332,7 +369,17 @@ async fn web_blocked() -> Response {
         .into_response()
 }
 
-async fn models() -> impl IntoResponse {
+/// GitHub's search, with one hit whatever is asked.
+async fn github_search() -> Response {
+    let hit = json!({"full_name": "acme/rocket", "stargazers_count": 42, "language": "Rust",
+        "description": null, "html_url": "https://github.com/acme/rocket"});
+    axum::Json(json!({"total_count": 1, "items": [hit]})).into_response()
+}
+
+async fn models(State(inner): State<Shared>) -> impl IntoResponse {
+    while inner.lock().unwrap().models_held {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     ([(header::CONTENT_TYPE, "application/json")], MODELS)
 }
 
@@ -342,9 +389,7 @@ async fn chat(State(inner): State<Shared>, headers: HeaderMap, body: String) -> 
     }
     let (reply, base, home) = {
         let mut inner = inner.lock().unwrap();
-        inner
-            .chat_bodies
-            .push(serde_json::from_str(&body).unwrap_or(Value::Null));
+        inner.chats.push(body.clone());
         (
             inner.script.pop_front(),
             inner.base.clone(),
@@ -403,13 +448,18 @@ async fn chat(State(inner): State<Shared>, headers: HeaderMap, body: String) -> 
     }
 }
 
+/// What `/api/me` answers, and what the asking key may do unless a test scripted that too.
 async fn me(State(inner): State<Shared>, headers: HeaderMap) -> Response {
     if !authorized(&inner, &headers) {
         return error(401, "invalid_api_key", None);
     }
-    let me = inner.lock().unwrap().me.clone();
-    axum::Json(me.unwrap_or_else(|| json!({"balance_microdollars": 12_300_000, "can_spend": true})))
-        .into_response()
+    let mut me = inner.lock().unwrap().me.clone().unwrap_or_else(funded);
+    if me.get("key").is_none()
+        && let Some(key) = held(&headers)
+    {
+        me["key"] = json!({"role": key.role, "can": key.can});
+    }
+    axum::Json(me).into_response()
 }
 
 async fn me_usage(State(inner): State<Shared>, headers: HeaderMap) -> Response {
@@ -424,6 +474,9 @@ async fn me_fallback(State(inner): State<Shared>, headers: HeaderMap, body: Stri
     if !authorized(&inner, &headers) {
         return error(401, "invalid_api_key", None);
     }
+    if !may(&headers, "manage") {
+        return error(403, "key_cannot", None);
+    }
     let Some(on) = serde_json::from_str::<Value>(&body)
         .ok()
         .and_then(|b| b["on"].as_bool())
@@ -431,9 +484,7 @@ async fn me_fallback(State(inner): State<Shared>, headers: HeaderMap, body: Stri
         return error(400, "bad_request", None);
     };
     let mut inner = inner.lock().unwrap();
-    let me = inner
-        .me
-        .get_or_insert_with(|| json!({"balance_microdollars": 12_300_000, "can_spend": true}));
+    let me = inner.me.get_or_insert_with(funded);
     me["spend_balance_when_dry"] = json!(on);
     axum::Json(json!({"ok": true, "spend_balance_when_dry": on})).into_response()
 }
@@ -445,10 +496,11 @@ async fn me_keys(State(inner): State<Shared>, headers: HeaderMap) -> Response {
     let revoked = inner.lock().unwrap().revoked.clone();
     let keys: Vec<Value> = KEYS
         .iter()
-        .filter(|(key, ..)| !revoked.contains(key))
-        .map(|(key, reference, name, hint)| {
-            json!({"ref": reference, "name": name, "hint": hint,
-                "created_at": "2026-10-01T09:00:00+00:00", "current": bearer(&headers) == Some(key)})
+        .filter(|k| !revoked.contains(&k.secret))
+        .map(|k| {
+            json!({"ref": k.reference, "name": k.name, "hint": k.hint, "role": k.role,
+                "can": k.can, "created_at": "2026-10-01T09:00:00+00:00",
+                "current": bearer(&headers) == Some(k.secret)})
         })
         .collect();
     axum::Json(json!({ "keys": keys })).into_response()
@@ -462,17 +514,20 @@ async fn me_key_revoke(
     if !authorized(&inner, &headers) {
         return error(401, "invalid_api_key", None);
     }
+    if !may(&headers, "manage") {
+        return error(403, "key_cannot", None);
+    }
     let mut inner = inner.lock().unwrap();
-    let Some((key, ..)) = KEYS
+    let Some(key) = KEYS
         .iter()
-        .find(|(key, r, ..)| *r == reference && !inner.revoked.contains(key))
+        .find(|k| k.reference == reference && !inner.revoked.contains(&k.secret))
     else {
         return error(404, "not_found", None);
     };
-    if bearer(&headers) == Some(key) {
+    if bearer(&headers) == Some(key.secret) {
         return error(409, "cannot_revoke_current", None);
     }
-    inner.revoked.push(key);
+    inner.revoked.push(key.secret);
     axum::Json(json!({"ok": true})).into_response()
 }
 
@@ -497,6 +552,8 @@ async fn pair_poll(State(inner): State<Shared>, Path(code): Path<String>) -> Res
         None => {}
     }
     inner.pair_collected = true;
+    // Each pairing mints a key; the fake's one spelling of it is a new, live one.
+    inner.revoked.retain(|key| *key != DEVICE_KEY);
     axum::Json(json!({"status": "ready", "api_key": DEVICE_KEY})).into_response()
 }
 
@@ -506,7 +563,7 @@ async fn pow() -> impl IntoResponse {
     axum::Json(json!({"challenge": "fakechallenge", "bits": POW_BITS, "ttl": 60}))
 }
 
-async fn signup(State(inner): State<Shared>, headers: HeaderMap) -> Response {
+async fn signup(State(inner): State<Shared>, headers: HeaderMap, body: String) -> Response {
     use sha2::{Digest, Sha256};
     let proof = headers
         .get("x-pow")
@@ -529,10 +586,15 @@ async fn signup(State(inner): State<Shared>, headers: HeaderMap) -> Response {
         inner.stale_proofs = inner.stale_proofs.saturating_sub(1);
         return error(428, "pow_required", None);
     }
-    axum::Json(json!({
+    let mut made = json!({
         "account_number": ACCOUNT_NUMBER,
         "formatted": "1234 5678 9012 3456",
         "api_base": "https://api.crowbot.sh/v1"
-    }))
-    .into_response()
+    });
+    // As crowbot does: a signup that names its machine is handed that machine's own key.
+    let machine = serde_json::from_str::<Value>(&body).unwrap_or_default();
+    if machine.get("client").is_some() {
+        made["api_key"] = json!(DEVICE_KEY);
+    }
+    axum::Json(made).into_response()
 }

@@ -1,6 +1,7 @@
 //! A subagent's run: a conversation of its own, kept beside its parent's, run under the run whose
 //! `task` call starts it. It answers with its last reply.
 
+use std::ops::Range;
 use std::path::PathBuf;
 
 use crate::agent::kinds::{self, Kind};
@@ -8,60 +9,96 @@ use crate::agent::{Run, RunCtx, run};
 use crate::conversation::message::{Assistant, Message, Part, Usage};
 use crate::live::event::{AgentEvent, Ended, Outcome};
 use crate::session::entry::Parent;
+use crate::session::store;
 use crate::session::transcript::Transcript;
+use crate::tools::Toolbox;
+
+/// What a `task` call asks of a subagent.
+pub struct Job<'a> {
+    pub call_id: &'a str,
+    pub kind: &'a Kind,
+    /// A few words for the job, which list it while it works.
+    pub label: &'a str,
+    pub prompt: String,
+    /// The subagent to go on with, by `Done::id`; `None` starts a fresh one.
+    pub id: Option<&'a str>,
+}
+
+/// Why a subagent cannot be gone on with.
+pub enum Unavailable {
+    /// The session has none of that id.
+    Unknown,
+    /// It is still at work.
+    Busy,
+}
 
 /// How a subagent's run went.
 pub struct Done {
     pub ended: Ended,
+    /// What names it, to go on with it later; `None` when it never got to work.
+    pub id: Option<String>,
     /// Its last reply's words, if it said any.
     pub answer: Option<String>,
     /// Why its last reply failed, if it did.
     pub error: Option<String>,
     pub session: PathBuf,
+    /// Its messages in `session` that this run added.
+    pub messages: Range<usize>,
     pub calls: usize,
-    /// What all its requests cost.
+    /// What this run's requests cost.
     pub usage: Usage,
 }
 
-/// Runs `prompt` as a subagent of `kind`, started by `parent`'s call `call_id`. What it says
-/// reaches the frontend wrapped in that call; it asks the user through `parent`'s prompts.
-// CEILING: every call starts a fresh subagent, which knows nothing of an earlier one. Upgrade: a
-// `task_id` argument that reopens its file with `Transcript::open`.
-pub async fn run_child(parent: &Run<'_>, call_id: &str, kind: &Kind, prompt: String) -> Done {
+/// Has a subagent do `job` for `parent`. What it says reaches the frontend wrapped in the call that
+/// asks for it; it asks the user through `parent`'s prompts.
+pub async fn run_child(parent: &Run<'_>, job: Job<'_>) -> Result<Done, Unavailable> {
     let cx = parent.cx;
+    let Job { call_id, kind, .. } = job;
     // It waits for one of its parent's places, or for the interrupt that ends the wait.
     let slot = tokio::select! {
         slot = parent.slots.acquire() => slot.ok(),
         () = parent.cancel.cancelled() => None,
     };
     let Some(_slot) = slot else {
-        return Done {
+        return Ok(Done {
             ended: Ended {
                 outcome: Outcome::Aborted,
                 turns: 0,
             },
+            id: None,
             answer: None,
             error: None,
             session: PathBuf::new(),
+            messages: 0..0,
             calls: 0,
             usage: Usage::default(),
-        };
+        });
     };
-    let tools = kinds::tools(kind, cx.tools, parent.depth() + 1);
+    let tools = Toolbox::fixed(kinds::tools(kind, &cx.tools.now(), parent.depth() + 1));
     let shared = parent.shared.child(parent.cancel.clone());
     let session = parent
         .session
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let mut transcript = Transcript::child(
-        &cx.app.paths,
-        Parent {
-            session,
-            call: call_id.to_owned(),
-            agent: kind.id.clone(),
-        },
-    );
+    let mut transcript = match job.id {
+        Some(id) => {
+            let file = store::child(&cx.app.paths, &session, id).ok_or(Unavailable::Unknown)?;
+            Transcript::open(&file).map_err(|_| Unavailable::Unknown)?.0
+        }
+        None => Transcript::child(
+            &cx.app.paths,
+            Parent {
+                session,
+                call: call_id.to_owned(),
+                agent: kind.id.clone(),
+            },
+        ),
+    };
+    let _listed = (shared.jobs)
+        .subagent(&kind.id, transcript.id(), job.label, shared.interrupted())
+        .ok_or(Unavailable::Busy)?;
+    let (before, spent) = (transcript.messages.len(), transcript.usage());
     // The parent's prompt and the kind's words, the same for every subagent of this kind, so
     // the vendor can cache them.
     // CEILING: its tool list differs from the parent's, so the parent's cached prefix is not
@@ -85,26 +122,27 @@ pub async fn run_child(parent: &Run<'_>, call_id: &str, kind: &Kind, prompt: Str
         emit: &emit,
         shadow: cx.shadow,
     };
-    let prompt = vec![Part::Text { text: prompt }];
+    let prompt = vec![Part::Text { text: job.prompt }];
     let ended = run::run_under(&child, &mut transcript, &shared, prompt, Some(parent)).await;
-    let last = transcript.messages.iter().rev().find_map(|m| match m {
+    let added = &transcript.messages[before..];
+    let last = added.iter().rev().find_map(|m| match m {
         Message::Assistant(reply) => Some(reply),
         _ => None,
     });
-    Done {
+    Ok(Done {
         ended,
+        id: transcript.path().map(|_| transcript.id().to_owned()),
         answer: last.and_then(answer),
         error: last
             .and_then(|reply| reply.error.as_ref())
             .map(crate::api::error::headline),
         session: transcript.file().to_path_buf(),
-        calls: transcript
-            .messages
-            .iter()
+        messages: before..transcript.messages.len(),
+        calls: (added.iter())
             .filter(|m| matches!(m, Message::Tool(_)))
             .count(),
-        usage: transcript.usage(),
-    }
+        usage: transcript.usage() - spent,
+    })
 }
 
 /// What a subagent's last reply says: its words, else the summary it ended with through
@@ -128,10 +166,9 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use crate::agent::testing::{Harness, last_message, reply, shared, text};
+    use crate::agent::testing::{Harness, last_message, reply, results, shared, text};
     use crate::api::models::Model;
-    use crate::conversation::message::Message;
-    use crate::conversation::message::Part;
+    use crate::conversation::message::{Part, ToolResult};
     use crate::live::event::{AgentEvent, Outcome};
     use crate::models::{Catalog, Source, preset};
     use crate::session::list;
@@ -195,7 +232,10 @@ mod tests {
         assert_eq!(ended.outcome, Outcome::Done);
         let requests = h.requests();
         let child = &requests[1];
-        assert_eq!(tool_names(child), ["read", "glob", "grep", "webfetch"]);
+        assert_eq!(
+            tool_names(child),
+            ["read", "glob", "grep", "webfetch", "github_search"]
+        );
         let messages = child["messages"].as_array().unwrap();
         assert!(
             messages[0]["content"]
@@ -206,7 +246,8 @@ mod tests {
         // Its prompt alone: no PLAN reminder, and nothing of the parent's conversation.
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[1]["content"], "find the parser");
-        assert_eq!(last_message(&requests[2])["content"], "THE CHILD'S ANSWER");
+        let told = last_message(&requests[2])["content"].to_string();
+        assert!(told.contains("THE CHILD'S ANSWER"), "{told}");
         assert!(events.iter().any(|e| e["type"] == "child"));
 
         let parent = transcript.path().unwrap();
@@ -225,7 +266,7 @@ mod tests {
 
         // What the subagent spent is the task result's, and a reopened session counts it.
         let spent = |t: &Transcript| t.usage().cost_micros;
-        let child = result_usage(&transcript).unwrap();
+        let child = results(&transcript)[0].usage.unwrap();
         assert_eq!((child.input, child.output), (10, 2));
         assert!(child.cost_micros > 0);
         let (reopened, resumed) = Transcript::open(parent).unwrap();
@@ -234,12 +275,77 @@ mod tests {
         assert!(spent(&transcript) > child.cost_micros);
     }
 
-    /// The usage recorded with the transcript's task result.
-    fn result_usage(transcript: &Transcript) -> Option<crate::conversation::message::Usage> {
-        transcript.messages.iter().find_map(|m| match m {
-            Message::Tool(result) if result.name == "task" => result.usage,
-            _ => None,
-        })
+    fn go_on(call: &str, id: &str, prompt: &str) -> (String, String, Value) {
+        let args = json!({"description": "more", "prompt": prompt, "subagent_type": "explore",
+            "task_id": id});
+        (call.to_owned(), "task".to_owned(), args)
+    }
+
+    fn calling(calls: &[(String, String, Value)]) -> String {
+        let calls: Vec<(&str, &str, Value)> = calls
+            .iter()
+            .map(|(id, name, args)| (id.as_str(), name.as_str(), args.clone()))
+            .collect();
+        reply("", &calls, "tool_calls")
+    }
+
+    #[tokio::test]
+    async fn a_subagent_gone_on_with_knows_what_it_did_and_costs_what_is_new() {
+        let h = Harness::new(vec![task("find it"), text("it is in a.rs"), text("ok")]).await;
+        let session = shared("auto");
+        let (_, transcript, _) = h.run(&session, |_, _| {}).await;
+        let first = results(&transcript)[0].clone();
+        let id = first.content.rsplit_once("[task_id: ").unwrap().1;
+        let id = id.trim_end_matches(']').to_owned();
+
+        h.then([
+            calling(&[go_on("c2", &id, "which line?")]),
+            text("line 7"),
+            text("done"),
+        ]);
+        let (_, transcript, _) = h.run_in(transcript, &session, |_, _| {}).await;
+        let asked = h.requests()[4]["messages"].to_string();
+        for known in ["find it", "it is in a.rs", "which line?"] {
+            assert!(asked.contains(known), "{asked}");
+        }
+        let second = results(&transcript)[1];
+        assert!(second.content.starts_with("line 7\n"), "{}", second.content);
+        assert!(second.content.contains(&id), "{}", second.content);
+        assert_eq!(second.usage, first.usage);
+        let of = |r: &ToolResult, key: &str| r.details.as_ref().unwrap()[key].clone();
+        assert_eq!(of(second, "session"), of(&first, "session"));
+        assert_eq!(of(&first, "messages"), json!([0, 2]));
+        assert_eq!(of(second, "messages"), json!([2, 4]));
+    }
+
+    #[tokio::test]
+    async fn a_subagent_at_work_or_of_another_conversation_is_not_gone_on_with() {
+        let slow = std::time::Duration::from_millis(50);
+        let h = Harness::answering(vec![task("find it"), text("found"), text("ok")], slow).await;
+        let session = shared("auto");
+        let (_, transcript, _) = h.run(&session, |_, _| {}).await;
+        let details = results(&transcript)[0].details.clone().unwrap();
+        let file = std::path::PathBuf::from(details["session"].as_str().unwrap());
+        let id = file.file_stem().unwrap().to_str().unwrap();
+        let parent = transcript.id().to_owned();
+
+        h.then([
+            calling(&[
+                go_on("c2", id, "more"),
+                go_on("c3", id, "and more"),
+                go_on("c4", &format!("../{parent}"), "x"),
+            ]),
+            text("more found"),
+            text("done"),
+        ]);
+        let (_, transcript, _) = h.run_in(transcript, &session, |_, _| {}).await;
+        let said: Vec<&str> = results(&transcript)[1..]
+            .iter()
+            .map(|r| r.content.as_str())
+            .collect();
+        assert!(said[0].starts_with("more found"), "{said:?}");
+        assert!(said[1].contains("is still at work"), "{said:?}");
+        assert!(said[2].contains("has no subagent"), "{said:?}");
     }
 
     #[tokio::test]
@@ -260,8 +366,36 @@ mod tests {
         assert_eq!(ended.outcome, Outcome::Aborted);
         assert_eq!(h.requests().len(), 2);
         // Waited for, not dropped: what the subagent spent before the interrupt is kept.
-        let kept = result_usage(&transcript).unwrap();
+        let kept = results(&transcript)[0].usage.unwrap();
         assert_eq!((kept.input, kept.output), (10, 2));
+    }
+
+    #[tokio::test]
+    async fn a_subagent_stopped_on_its_own_leaves_its_parent_running() {
+        let h = Harness::new(vec![
+            task("look around"),
+            text("never heard"),
+            text("went on without it"),
+        ])
+        .await;
+        let seen = std::sync::Mutex::new(Vec::new());
+        let session = shared("manual");
+        let (ended, _, _) = h
+            .run(&session, |event, shared| {
+                if matches!(event, AgentEvent::Child { .. }) {
+                    for job in shared.jobs.all() {
+                        seen.lock().unwrap().push((job.id, job.label.clone()));
+                        job.stop();
+                    }
+                }
+            })
+            .await;
+        assert_eq!(ended.outcome, Outcome::Done);
+        assert_eq!(seen.lock().unwrap()[0], (1, "look".to_owned()));
+        assert!(session.jobs.all().is_empty());
+        let told = last_message(h.requests().last().unwrap());
+        let told = told["content"].as_str().unwrap();
+        assert!(told.starts_with("The user stopped the subagent"), "{told}");
     }
 
     #[tokio::test]
@@ -335,16 +469,11 @@ mod tests {
         let (ended, transcript, _) = h.run(&shared("auto"), |_, _| {}).await;
         assert_eq!(ended.outcome, Outcome::Done);
         assert_eq!(h.most_in_flight(), place);
-        let results: Vec<&str> = transcript
-            .messages
-            .iter()
-            .filter_map(|m| match m {
-                Message::Tool(r) => Some(r.call_id.as_str()),
-                _ => None,
-            })
+        let answered: Vec<&str> = (results(&transcript).iter())
+            .map(|r| r.call_id.as_str())
             .collect();
         let ids: Vec<String> = (0..place + 1).map(|i| format!("c{i}")).collect();
-        assert_eq!(results, ids);
+        assert_eq!(answered, ids);
     }
 
     fn general(id: &str, prompt: &str) -> (String, &'static str, Value) {
@@ -473,7 +602,8 @@ mod tests {
                 .to_string()
                 .contains("not that site")
         );
-        assert_eq!(last_message(&h.requests()[3])["content"], "child goes on");
+        let told = last_message(&h.requests()[3])["content"].to_string();
+        assert!(told.starts_with("\"child goes on"), "{told}");
 
         let (h, outcome) = asked(Reply::Unavailable).await;
         assert_eq!(outcome, Outcome::Done);
@@ -491,12 +621,8 @@ mod tests {
         let h = Harness::new(vec![task("type it"), finish, text("done")]).await;
         let (ended, transcript, _) = h.run(&shared("auto"), |_, _| {}).await;
         assert_eq!(ended.outcome, Outcome::Done);
-        let result = transcript.messages.iter().find_map(|m| match m {
-            Message::Tool(r) if r.name == "task" => Some(r.clone()),
-            _ => None,
-        });
-        let result = result.unwrap();
+        let result = results(&transcript)[0];
         assert!(!result.is_error);
-        assert_eq!(result.content, summary);
+        assert!(result.content.starts_with(summary), "{}", result.content);
     }
 }

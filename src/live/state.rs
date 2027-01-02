@@ -8,7 +8,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::api::account::Me;
 use crate::conversation::message::Part;
+use crate::live::budget::Meter;
 use crate::live::files::Files;
+use crate::live::jobs::Jobs;
 use crate::live::prompt::Prompts;
 use crate::mode::Mode;
 
@@ -23,15 +25,18 @@ pub enum Reminder {
 }
 
 pub struct Shared {
+    /// Ends the run under way; a subagent's ends with the run that started it.
     cancel: Mutex<CancellationToken>,
-    /// A subagent's runs end with the run that started it.
-    under: Option<CancellationToken>,
     steer: Mutex<VecDeque<Vec<Part>>>,
     follow: Mutex<VecDeque<Vec<Part>>>,
     /// Shared with subagents, so the frontend answers their prompts as it answers these.
     pub prompts: Arc<Prompts>,
     /// Shared with subagents, so a switch reaches them mid-run.
     mode: Arc<Mutex<&'static Mode>>,
+    /// What works beside the conversation; shared with subagents, so `/jobs` shows theirs.
+    pub jobs: Arc<Jobs>,
+    /// What was spent and may be; shared with subagents, whose requests count too.
+    pub budget: Arc<Meter>,
     /// Where the account stood when the frontend last asked, for a preset's conditions; shared
     /// with subagents, as the mode is.
     account: Arc<Mutex<Option<Me>>>,
@@ -45,14 +50,15 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(mode: &'static Mode) -> Self {
+    pub fn new(mode: &'static Mode, budget: Meter) -> Self {
         Self {
             cancel: Mutex::new(CancellationToken::new()),
-            under: None,
             steer: Mutex::default(),
             follow: Mutex::default(),
             prompts: Arc::default(),
             mode: Arc::new(Mutex::new(mode)),
+            jobs: Arc::default(),
+            budget: Arc::new(budget),
             account: Arc::default(),
             reminded: Mutex::default(),
             cwd: Mutex::default(),
@@ -68,11 +74,12 @@ impl Shared {
     pub fn child(&self, under: CancellationToken) -> Self {
         Self {
             cancel: Mutex::new(under.child_token()),
-            under: Some(under),
             steer: Mutex::default(),
             follow: Mutex::default(),
             prompts: Arc::clone(&self.prompts),
             mode: Arc::clone(&self.mode),
+            jobs: Arc::clone(&self.jobs),
+            budget: Arc::clone(&self.budget),
             account: Arc::clone(&self.account),
             reminded: Mutex::new(Some(self.mode())),
             cwd: Mutex::new(self.cwd.lock().unwrap().clone()),
@@ -82,14 +89,16 @@ impl Shared {
         }
     }
 
-    /// A fresh interrupt for a new run, one that stops with the run above it, if any.
-    pub fn begin_run(&self) -> CancellationToken {
-        let token = match &self.under {
-            Some(under) => under.child_token(),
-            None => CancellationToken::new(),
-        };
-        *self.cancel.lock().unwrap() = token.clone();
-        token
+    /// The frontend's next run: a fresh interrupt, which stops it from here on, and a cap of its
+    /// own.
+    pub fn begin_run(&self) {
+        self.budget.begin_task();
+        *self.cancel.lock().unwrap() = CancellationToken::new();
+    }
+
+    /// What `interrupt` fires for the run under way.
+    pub fn interrupted(&self) -> CancellationToken {
+        self.cancel.lock().unwrap().clone()
     }
 
     pub fn interrupt(&self) {
@@ -143,7 +152,8 @@ impl Shared {
         *self.reminded.lock().unwrap() = None;
     }
 
-    /// The directory bash runs in, when the model `cd`'d somewhere that should stick.
+    /// Where the last bash call left the shell, when that is not the project; a call starts at its
+    /// `ToolCx::cwd`.
     pub fn cwd(&self) -> Option<PathBuf> {
         self.cwd.lock().unwrap().clone()
     }

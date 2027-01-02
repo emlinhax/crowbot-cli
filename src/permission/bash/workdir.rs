@@ -1,5 +1,5 @@
-//! Where a command line runs: a command that names the project as its directory is read as if it
-//! named nothing (data/workdir.toml), so `cd <project> && cargo test` asks about `cargo test`.
+//! Where a command line runs: a command that names the folder the shell is already in is read as
+//! if it named nothing (data/workdir.toml), so `cd <project> && cargo test` asks about `cargo test`.
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -24,9 +24,9 @@ struct Strip {
     keep: usize,
 }
 
-/// `command` (one command of a split line) as the gate should read it, or `None` when naming the
-/// project was all it did.
-pub fn strip(command: &str, project: &Path) -> Option<String> {
+/// `command` (one command of a split line) as the gate should read it, or `None` when naming where
+/// the shell already is was all it did.
+pub fn strip(command: &str, here: &Path) -> Option<String> {
     let words = words(command);
     let form = FILE.strip.iter().find(|form| {
         form.words.len() <= words.len()
@@ -35,7 +35,7 @@ pub fn strip(command: &str, project: &Path) -> Option<String> {
                 .iter()
                 .zip(&words)
                 .all(|(want, (got, _))| match want.as_str() {
-                    "{dir}" => is_project(got, project),
+                    "{dir}" => is_here(got, here),
                     want => want == got,
                 })
     });
@@ -55,8 +55,15 @@ pub fn moves(command: &str) -> bool {
         .is_some_and(|(first, _)| FILE.moves.contains(first))
 }
 
-fn is_project(dir: &str, project: &Path) -> bool {
-    matches!(dir, "." | "./") || Path::new(dir) == project
+/// The folder `command` changes to, as written, when all it does is `cd` there.
+pub fn enters(command: &str) -> Option<String> {
+    let mut words = words(command).into_iter().map(|(word, _)| word);
+    let (cd, dir, more) = (words.next()?, words.next()?, words.next());
+    (cd == "cd" && !dir.starts_with('-') && more.is_none()).then_some(dir)
+}
+
+fn is_here(dir: &str, here: &Path) -> bool {
+    matches!(dir, "." | "./") || Path::new(dir) == here
 }
 
 /// Each word with its quotes removed, and the byte offset just past it.
@@ -112,6 +119,10 @@ mod tests {
             "git log",
         ] {
             assert_eq!(strip(elsewhere).as_deref(), Some(elsewhere));
+        }
+        assert_eq!(enters("cd 'my dir'").as_deref(), Some("my dir"));
+        for not_one_folder in ["cd", "cd -", "cd -P a", "cd a b", "pushd a", "ls a"] {
+            assert_eq!(enters(not_one_folder), None, "{not_one_folder}");
         }
         assert!(moves("cd src") && moves("pushd /tmp"));
         assert!(!moves("cdx") && !moves("git -C x log"));

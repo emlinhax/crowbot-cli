@@ -1,4 +1,4 @@
-//! `/login` inside a session: pair this device or type an account number, in a card in place of
+//! `/login` inside a session: pair this device or type a key, in a card in place of
 //! the editor, after asking before it would replace a stored account number. The network work is
 //! a `Job` the session loop runs beside input, so the screen stays live and closing the card
 //! drops it.
@@ -9,7 +9,8 @@ use crate::api::error::said;
 use crate::api::pair::{self, Started};
 use crate::app::App;
 use crate::auth::{self, KeyKind};
-use crate::commands::login::logged_in;
+use crate::commands::Scope;
+use crate::commands::login::{kept, logged_in};
 use crate::config::paths::Paths;
 use crate::frontend::tui::boxed::{self, boxed};
 use crate::frontend::tui::card::{self, Card, Next};
@@ -61,14 +62,18 @@ pub fn run(app: &App, job: Job) -> BoxFuture<'_, Done> {
     Box::pin(async move {
         let done = match job {
             Job::Start => {
-                return match pair::start(&app.api).await {
-                    Ok(started) => Done::Started(started),
-                    Err(e) => Done::Failed(said(&e.into())),
+                return match auth::paired(&app.api, &app.paths).await {
+                    Ok(Some(done)) => Done::LoggedIn(kept(&done, Scope::Session)),
+                    Err(e) => Done::Failed(said(&e)),
+                    Ok(None) => match pair::start(&app.api).await {
+                        Ok(started) => Done::Started(started),
+                        Err(e) => Done::Failed(said(&e.into())),
+                    },
                 };
             }
             Job::Wait(started) => auth::pair(&app.api, &app.paths, &started).await,
             Job::Check(number) => {
-                auth::adopt(&app.api, &app.paths, &number, KeyKind::Account).await
+                auth::adopt(&app.api, &app.paths, &number, KeyKind::of(&number)).await
             }
         };
         match done {
@@ -286,7 +291,7 @@ mod tests {
             Next::Error(error) => assert!(error.contains("invalid_api_key"), "{error}"),
             _ => panic!("expected the error"),
         }
-        assert!(text(&login).contains("2 Enter my account number"));
+        assert!(text(&login).contains("2 Enter a key"));
     }
 
     #[test]

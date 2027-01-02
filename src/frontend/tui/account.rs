@@ -1,10 +1,12 @@
 //! `/account` card: where the account stands, what it spent lately, whether the balance pays
 //! once a plan's allowance is spent, and the keys that sign in to it, any of which but this
-//! session's own can be revoked. Its jobs run beside input; closing the card drops them.
+//! session's own can be revoked. Revoking and the fallback are offered only to a key that may
+//! change the account. Its jobs run beside input; closing the card drops them.
 
 use futures_util::future::{BoxFuture, try_join3};
 
 use crate::api::account::{self, Key, Me, Usage};
+use crate::api::endpoints;
 use crate::api::error::said;
 use crate::app::App;
 use crate::commands::account::standing;
@@ -112,6 +114,11 @@ fn text() -> &'static AccountText {
     &ui::get().account
 }
 
+/// `template` with the chat's address, where the account number changes the account.
+fn in_chat(template: &str) -> String {
+    fill(template, &[("chat", &endpoints::origin("chat"))])
+}
+
 fn state(on: bool) -> &'static str {
     let text = text();
     if on { &text.on } else { &text.off }
@@ -165,6 +172,11 @@ impl Account {
         (card, Next::Run(card::Job::Account(Job::Load)))
     }
 
+    /// Whether this session's key may change the account; until crowbot says, as if it may.
+    fn manages(&self) -> bool {
+        self.me.as_ref().is_none_or(|me| me.may("manage"))
+    }
+
     fn overview(&self) -> Stage {
         let text = text();
         let inner = boxed::inner(self.width);
@@ -182,8 +194,12 @@ impl Account {
         }
         let keys = fill(&text.keys, &[("n", &self.keys.len().to_string())]);
         let mut options = vec![Opt::index(keys, 0)];
-        // Fallback only matters to an account holding a plan.
-        if let Some(me) = self.me.as_ref().filter(|me| me.pass.is_some()) {
+        // Fallback only matters to an account holding a plan, and a key that may change it.
+        if let Some(me) = self
+            .me
+            .as_ref()
+            .filter(|me| me.pass.is_some() && me.may("manage"))
+        {
             let on = fallback_on(me);
             let label = fill(
                 &text.fallback,
@@ -211,7 +227,12 @@ impl Account {
             .collect();
         options.push(Opt::index(text.back.clone(), self.keys.len()));
         let title = fill(&text.keys, &[("n", &self.keys.len().to_string())]);
-        Stage::Keys(Choice::new(title, Vec::new(), options))
+        let body = match self.manages() {
+            true => Vec::new(),
+            false => Line::styled(in_chat(&text.manage_on_web), Style::fg("muted"))
+                .wrap(boxed::inner(self.width), &Line::default()),
+        };
+        Stage::Keys(Choice::new(title, body, options))
     }
 
     fn confirm(&self, index: usize) -> Stage {
@@ -259,7 +280,10 @@ impl Card for Account {
             },
             Stage::Keys(choice) => match choice.key(action, key) {
                 Next::Answer(Reply::Choice(i)) if self.keys.get(i).is_some_and(|k| k.current) => {
-                    return Next::Error(text().current_kept.clone());
+                    return Next::Error(in_chat(&text().current_kept));
+                }
+                Next::Answer(Reply::Choice(i)) if i < self.keys.len() && !self.manages() => {
+                    return Next::Error(in_chat(&text().manage_on_web));
                 }
                 Next::Answer(Reply::Choice(i)) if i < self.keys.len() => {
                     (self.confirm(i), Next::Stay)
@@ -350,6 +374,7 @@ mod tests {
             hint: hint.into(),
             created_at: "2026-10-01T09:00:00+00:00".into(),
             current,
+            can: Vec::new(),
         }
     }
 
@@ -430,6 +455,31 @@ mod tests {
         let failed = card::Done::Account(Done::Failed("no".into()));
         assert!(matches!(card.finished(failed), Next::Error(_)));
         assert!(shown(&card).contains("Keys (2)"));
+    }
+
+    #[test]
+    fn a_machines_key_sees_the_keys_and_the_plan_but_is_offered_no_change() {
+        let mut card = loaded();
+        let machine: Me = serde_json::from_str(
+            r#"{"balance_microdollars": 12300000, "can_spend": true, "pass": {"label": "Pro"},
+                "key": {"role": "device", "can": ["api", "read"]}}"#,
+        )
+        .unwrap();
+        card.me = Some(machine);
+        card.stage = card.overview();
+        let text = shown(&card);
+        assert!(
+            text.contains("1 Keys (2)") && text.contains("2 Close"),
+            "{text}"
+        );
+        assert!(!text.contains("Balance fallback is on"), "{text}");
+        card.key(None, &digit('1'));
+        assert!(shown(&card).contains("can spend and read the account but not change it"));
+        match card.key(None, &digit('1')) {
+            Next::Error(said) => assert!(said.contains("in the chat at"), "{said}"),
+            _ => panic!("a machine's key is not offered the revoke"),
+        }
+        assert!(matches!(card.stage, Stage::Keys(_)));
     }
 
     #[test]

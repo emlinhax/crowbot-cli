@@ -140,7 +140,7 @@ mod tests {
             app_id: "1".into(),
             app_key: "k".into(),
         };
-        let fetch = Fetch::new(Duration::from_secs(5)).unwrap();
+        let fetch = Fetch::new(Duration::from_secs(5), 100_000).unwrap();
         let found = search_with(&fetch, &dir, "https://www.unknowncheats.me/forum", 1)
             .await
             .unwrap();

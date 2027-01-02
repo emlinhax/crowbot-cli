@@ -10,6 +10,7 @@ use crate::api::error::ApiError;
 use crate::api::pair::{self, Started};
 use crate::api::signup;
 use crate::config::paths::Paths;
+use crate::conversation::error::ErrorInfo;
 use crate::io::{self, fs::Access};
 use crate::text::shorten;
 
@@ -20,6 +21,39 @@ pub enum KeyKind {
     Account,
     /// A per-machine key from pairing, revocable without touching the account.
     Device,
+}
+
+/// How crowbot's machine and script keys begin (its accounts/keys.py PREFIX).
+pub const KEY_PREFIX: &str = "crow_";
+
+impl KeyKind {
+    /// What a typed key is: one starting `crow_` is a machine's or a script's, anything else an
+    /// account number.
+    pub fn of(secret: &str) -> Self {
+        let head = secret.trim_start().get(..KEY_PREFIX.len()).unwrap_or("");
+        if head.eq_ignore_ascii_case(KEY_PREFIX) {
+            Self::Device
+        } else {
+            Self::Account
+        }
+    }
+}
+
+/// Words that differ by the kind of key this machine keeps: a data file's table of both.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ByKind {
+    account: String,
+    device: String,
+}
+
+impl ByKind {
+    pub fn get(&self, kind: KeyKind) -> &str {
+        match kind {
+            KeyKind::Account => &self.account,
+            KeyKind::Device => &self.device,
+        }
+    }
 }
 
 /// No `Debug`: it holds the secret.
@@ -55,19 +89,6 @@ pub fn load(paths: &Paths) -> anyhow::Result<Option<Key>> {
 
 /// The variable a key in the environment comes from.
 pub const ENV_VAR: &str = "CROWBOT_API_KEY";
-
-static HIDDEN: std::sync::LazyLock<Hidden> = crate::data::load!("hidden_env.toml");
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Hidden {
-    names: Vec<String>,
-}
-
-/// Variables no program crowbot starts may inherit (data/hidden_env.toml): its key among them.
-pub fn hidden_env() -> &'static [String] {
-    &HIDDEN.names
-}
 
 /// Whether `CROWBOT_API_KEY` is set, and so used over any stored key.
 pub fn env_shadows() -> bool {
@@ -146,6 +167,15 @@ pub async fn adopt(
         .await
         .map_err(unknown_key)
         .context("checking that key with crowbot")?;
+    // A newer account number signs in to the chat and nothing else: storing it would leave a
+    // CLI that every request refuses.
+    if me.key.as_ref().is_some_and(|key| !key.can("api")) {
+        return Err(ApiError::from(ErrorInfo::local(
+            "key_cannot",
+            "that account number is not an API key; pair this machine with `crowbot login`",
+        ))
+        .into());
+    }
     save(paths, &secret, kind)?;
     let hint = hint(&secret);
     api.set_key(Some(secret));
@@ -174,23 +204,59 @@ pub struct SignedUp {
     pub number: String,
     /// The number grouped for reading.
     pub formatted: String,
+    /// What this machine stored: its own key, or the number from a crowbot that hands over none.
+    pub kept: KeyKind,
 }
 
-/// Creates an account, stores its number and switches this process to it.
+/// Creates an account, stores this machine's key to it (its number, from a crowbot that hands
+/// over no key) and switches this process to it. The number itself is only shown.
 pub async fn sign_up(api: &Api, paths: &Paths) -> anyhow::Result<SignedUp> {
     let account = signup::register(api).await?;
+    let (secret, kind) = match &account.api_key {
+        Some(key) => (key, KeyKind::Device),
+        None => (&account.account_number, KeyKind::Account),
+    };
     // Nothing awaits between creating and saving, so dropping this future can never lose the
-    // only copy of the number.
-    save(paths, &account.account_number, KeyKind::Account)?;
-    api.set_key(Some(normalize(&account.account_number)));
+    // only copy of the key.
+    save(paths, secret, kind)?;
+    api.set_key(Some(normalize(secret)));
     Ok(SignedUp {
         number: account.account_number,
         formatted: account.formatted,
+        kept: kind,
     })
+}
+
+/// This machine's own key, when crowbot still takes it, with this process switched to it: pairing
+/// again would only mint another. `None` when there is none or it no longer works.
+pub async fn paired(api: &Api, paths: &Paths) -> anyhow::Result<Option<LoggedIn>> {
+    // One that cannot be read is replaced, as pairing always has.
+    let Ok(Some(Key {
+        secret,
+        origin: Origin::File { kind, hint },
+    })) = stored(paths)
+    else {
+        return Ok(None);
+    };
+    if kind != KeyKind::Device {
+        return Ok(None);
+    }
+    match account::me(&api.with_key(secret.clone())).await {
+        Ok(me) if me.may("api") => {
+            api.set_key(Some(secret));
+            Ok(Some(LoggedIn { kind, hint, me }))
+        }
+        Ok(_) => Ok(None),
+        Err(e) if e.info.kind == "invalid_api_key" => Ok(None),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Pairs this machine once the user has the code `started` gives: opens the page, waits for the
 /// approval, and keeps the device key.
+// CEILING: logout leaves its key live (crowbot refuses to revoke the key that asks), so logging
+// out and pairing again fills the account's 25 live keys. Upgrade: a crowbot route that revokes
+// the asking key, called by logout.
 pub async fn pair(api: &Api, paths: &Paths, started: &Started) -> anyhow::Result<LoggedIn> {
     io::proc::open_url(&pair::page());
     let key = pair::wait(api, started).await?;
@@ -223,6 +289,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_typed_key_is_a_device_key_by_its_prefix_alone() {
+        assert_eq!(
+            KeyKind::of("crow_abcdefghijkmnpqrstuvwxyz23456789"),
+            KeyKind::Device
+        );
+        assert_eq!(KeyKind::of(" CROW_abc"), KeyKind::Device);
+        assert_eq!(KeyKind::of("4192 0837 5561 2094"), KeyKind::Account);
+        assert_eq!(KeyKind::of("crow"), KeyKind::Account);
+        assert_eq!(KeyKind::of(""), KeyKind::Account);
+    }
+
+    #[test]
     fn save_load_forget_round_trip() {
         let home = tempfile::tempdir().unwrap();
         let paths = Paths::at(home.path().into(), home.path().into());
@@ -241,6 +319,41 @@ mod tests {
         assert!(stored(&paths).unwrap().is_none());
         // What is left is whatever the environment holds.
         assert_eq!(api.has_key(), from_env().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_machines_key_is_kept_while_crowbot_takes_it() {
+        use axum::http::{HeaderMap, StatusCode};
+        let base = crate::testing::serve(|_| {
+            let me = |headers: HeaderMap| async move {
+                match headers["authorization"].to_str().unwrap() {
+                    "Bearer crow_good" => (StatusCode::OK, "{}"),
+                    "Bearer crow_down" => (StatusCode::BAD_GATEWAY, "{}"),
+                    _ => (
+                        StatusCode::UNAUTHORIZED,
+                        r#"{"error": {"message": "no", "type": "invalid_api_key"}}"#,
+                    ),
+                }
+            };
+            axum::Router::new().route("/api/me", axum::routing::get(me))
+        })
+        .await;
+        let home = tempfile::tempdir().unwrap();
+        let paths = Paths::at(home.path().into(), home.path().into());
+        let http = crate::io::http::Http::new(std::time::Duration::from_secs(5)).unwrap();
+        let api = Api::redirected(http, "another", &base);
+        assert!(paired(&api, &paths).await.unwrap().is_none(), "none stored");
+        save(&paths, "crow_revoked", KeyKind::Device).unwrap();
+        assert!(paired(&api, &paths).await.unwrap().is_none());
+        save(&paths, "4192083755612094", KeyKind::Account).unwrap();
+        assert!(paired(&api, &paths).await.unwrap().is_none());
+        // Whether it still works is not known, so no second key is made.
+        save(&paths, "crow_down", KeyKind::Device).unwrap();
+        assert!(paired(&api, &paths).await.is_err());
+        save(&paths, "crow_good", KeyKind::Device).unwrap();
+        let kept = paired(&api, &paths).await.unwrap().unwrap();
+        assert_eq!((kept.kind, kept.hint.as_str()), (KeyKind::Device, "…good"));
+        assert!(account::me(&api).await.is_ok(), "the process now uses it");
     }
 
     #[test]
@@ -264,10 +377,5 @@ mod tests {
             assert!(err.contains(&paths.auth().display().to_string()), "{err}");
             assert!(err.contains("crowbot logout"), "{err}");
         }
-    }
-
-    #[test]
-    fn no_program_crowbot_starts_inherits_its_key() {
-        assert!(hidden_env().iter().any(|v| v == ENV_VAR));
     }
 }

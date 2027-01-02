@@ -55,10 +55,13 @@ pub fn window_filled(reply: &Assistant, window: u64) -> bool {
 }
 
 /// Whether a request that sent `input` tokens leaves too little of `model`'s window: past
-/// `compaction.threshold_pct` of what remains once the model has room to reply.
+/// `compaction.threshold_pct` of what remains once the model has room to reply, which is its
+/// longest reply or `reply_pct` of the window, whichever is less.
 pub fn nearly_full(input: u64, model: &Model) -> bool {
-    let room = model.context_window.saturating_sub(model.max_output_tokens);
-    input * 100 > room * limits::get().compaction.threshold_pct.value
+    let limits = &limits::get().compaction;
+    let window = model.context_window;
+    let reply = (model.max_output_tokens).min(window * limits.reply_pct.value / 100);
+    input * 100 > (window - reply) * limits.threshold_pct.value
 }
 
 #[cfg(test)]
@@ -107,5 +110,12 @@ mod tests {
         // 100k window, 1k for the reply: 85% of 99k is 84,150.
         assert!(nearly_full(84_151, &model));
         assert!(!nearly_full(84_150, &model));
+        // One that may fill the window with its reply is left 30% for it: 85% of 70k is 59,500.
+        let endless = Model {
+            max_output_tokens: model.context_window,
+            ..model
+        };
+        assert!(nearly_full(59_501, &endless));
+        assert!(!nearly_full(59_500, &endless));
     }
 }

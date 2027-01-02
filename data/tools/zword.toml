@@ -1,0 +1,115 @@
+# The `zword` tool: what it says to the model, the options, and the commands. All of them are
+# zword's own, named as on its command line (https://github.com/sai2fast/zword, docs/cli-reference.md).
+# Options and commands that write files or read another path stay out: a call asks only to read its
+# target.
+
+[text]
+unknown_command = "zword has no command `{command}` here. The commands: {commands}."
+unknown_option = "`{command}` does not take `{option}`. It takes: {options}."
+failed = "zword {command} on {target}: {error}"
+too_long = "the answer is too long to show ({bytes} bytes); ask for less with `limit` or `max_bytes`, or for a narrower match"
+
+# Each is a property of the tool's schema, as the model is given it. `max_bytes` is `--max-bytes`.
+[options]
+detail = { type = "string", enum = ["brief", "full"], description = "`full` adds evidence, coverage and every site" }
+offset = { type = "integer", description = "Go on from a reply's `next_offset`" }
+limit = { type = "integer", description = "Rows per page" }
+cursor = { type = "string", description = "Go on from a search reply's `next_cursor`" }
+max_bytes = { type = "integer", description = "Pseudocode bytes per page" }
+text = { type = "boolean", description = "Pseudocode alone instead of JSON" }
+entry = { type = "boolean", description = "The program's entry point, instead of `value`" }
+export = { type = "string", description = "The PE export of this name, instead of `value`" }
+assume_entry = { type = "boolean", description = "Take the address in `value` for a function's start" }
+contains = { type = "boolean", description = "Match a part of the name" }
+exact = { type = "boolean", description = "Match the whole string" }
+ignore_case = { type = "boolean", description = "Match any case" }
+named_only = { type = "boolean", description = "Only functions that have a name" }
+count = { type = "integer", description = "How many instructions, up to 64" }
+arg = { type = "array", items = { type = "string" }, description = "caller-args: the argument's position, from 1. emulate: the arguments in order, each a number, `str:TEXT`, `wstr:TEXT`, `hex:0011ff` or `buf:SIZE`" }
+max_instructions = { type = "integer", description = "Stop the emulator after this many" }
+max_depth = { type = "integer", description = "How deep calls are emulated; 0 for none" }
+kind = { type = "string", description = "summary, classes, class, categories, protocols, protocol, selectors, imp, senders, swift_types, swift_type, swift_protocols, swift_conformances or demangle" }
+name = { type = "string", description = "The class, protocol, selector, type or symbol that `kind` is about" }
+filter = { type = "string", description = "Only rows that contain this" }
+pe_detail = { type = "boolean", description = "Every PE header field" }
+image = { type = "string", description = "For a dyld shared cache: the image, by name" }
+kext = { type = "string", description = "For a kernelcache: the kext, by bundle identifier" }
+
+# `value` words what the command takes there; one without it takes none.
+[commands.decompile]
+about = "a function as C pseudocode"
+value = "function name or address"
+options = ["entry", "export", "assume_entry", "text", "max_bytes", "offset", "detail", "image", "kext"]
+
+[commands.find-function]
+about = "functions, imports and data by name"
+value = "name"
+options = ["contains", "ignore_case", "offset", "limit", "detail", "image", "kext"]
+
+[commands.function-at]
+about = "the function an address is in"
+value = "address"
+options = ["detail", "image", "kext"]
+
+[commands.preview-function-inventory]
+about = "every function found; needs a path as `target`"
+options = ["named_only", "offset", "limit"]
+
+[commands.xrefs]
+about = "references to a function, import or address"
+value = "name or address"
+options = ["offset", "limit", "detail", "image", "kext"]
+
+[commands.callers]
+about = "what calls a function"
+value = "function name or address"
+options = ["offset", "limit", "detail", "image", "kext"]
+
+[commands.callees]
+about = "what a function calls"
+value = "function name or address"
+options = ["offset", "limit", "detail", "image", "kext"]
+
+[commands.caller-args]
+about = "what each caller passes as one argument, chosen with `arg`"
+value = "function name or address"
+options = ["arg", "offset", "limit", "detail", "image", "kext"]
+
+[commands.find-string]
+about = "strings, and the functions that use them"
+value = "text"
+options = ["exact", "ignore_case", "offset", "limit", "detail", "image", "kext"]
+
+[commands.search-bytes]
+about = "a byte pattern"
+value = "hex bytes, `?` for any digit, as in `48 8b ?? 05 4?`"
+options = ["cursor", "limit", "detail", "image", "kext"]
+
+[commands.search-const]
+about = "a number in code and data"
+value = "decimal or `0x` number"
+options = ["cursor", "limit", "detail", "image", "kext"]
+
+[commands.search-insns]
+about = "a run of instructions"
+value = "instructions, as in `mov r64, imm; call ->malloc`"
+options = ["cursor", "limit", "detail", "image", "kext"]
+
+[commands.instructions-at]
+about = "disassembly from an address; needs a `binary_id` as `target`"
+value = "address"
+options = ["count"]
+
+[commands.emulate]
+about = "what a function returns, calls and writes, in zword's own emulator"
+value = "function name or address"
+options = ["arg", "max_instructions", "max_depth", "offset", "limit", "detail", "image", "kext"]
+
+[commands.metadata]
+about = "Objective-C and Swift classes, methods and types"
+options = ["kind", "name", "filter", "offset", "limit", "image", "kext"]
+
+[commands.inspect]
+about = "the file's format, sections, entries and archive members; needs a path as `target`"
+store = false
+options = ["pe_detail", "offset", "limit"]

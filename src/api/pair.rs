@@ -31,9 +31,14 @@ struct Ready {
     api_key: String,
 }
 
+/// How this machine names itself to crowbot: the key list shows it as `crowbot @ <hostname>`.
+pub fn machine() -> serde_json::Value {
+    serde_json::json!({ "client": "crowbot", "hostname": io::proc::hostname() })
+}
+
 /// Asks for a code under this machine's name, which the key list shows once it is approved.
 pub async fn start(api: &Api) -> Result<Started, ApiError> {
-    let body = serde_json::json!({ "hostname": io::proc::hostname() });
+    let body = machine();
     api.call_json(
         "pair_start",
         Call {

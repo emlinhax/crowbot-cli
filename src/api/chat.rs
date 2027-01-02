@@ -23,6 +23,9 @@ pub struct Turn<'a> {
     pub system: &'a str,
     pub messages: &'a [Message],
     pub tools: &'a [serde_json::Value],
+    /// Has the model answer in words, calling none of `tools`; they are listed all the same, to
+    /// keep the request's start the one the vendor has cached.
+    pub words_only: bool,
 }
 
 impl Turn<'_> {
@@ -121,8 +124,10 @@ async fn attempt_once(
     let mut aborted = false;
     loop {
         let next = tokio::select! {
-            next = events.next() => next,
+            // A stop wins over what has already arrived.
+            biased;
             () = cancel.cancelled() => { aborted = true; break; }
+            next = events.next() => next,
         };
         match next {
             None => break,
@@ -234,6 +239,7 @@ mod tests {
             system: "sys",
             messages: &[],
             tools: &[],
+            words_only: false,
         };
         let recorded = |turn: &Turn<'_>| reply(turn, Finish::Done).effort;
         let sent = |turn: &Turn<'_>| wire::Request::from(turn).reasoning_effort;
@@ -242,5 +248,24 @@ mod tests {
         let turn = Turn { model: &m, ..turn };
         assert_eq!(sent(&turn).as_deref(), Some("high"));
         assert_eq!(recorded(&turn).as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn a_turn_for_words_alone_says_so_beside_its_tools() {
+        let m = model(false);
+        let tools = [serde_json::json!({"type": "function"})];
+        let sent = |tools: &[serde_json::Value], words_only| {
+            let turn = Turn {
+                model: &m,
+                effort: None,
+                system: "sys",
+                messages: &[],
+                tools,
+                words_only,
+            };
+            wire::Request::from(&turn).tool_choice
+        };
+        assert_eq!(sent(&tools, true), Some("none"));
+        assert_eq!((sent(&tools, false), sent(&[], true)), (None, None));
     }
 }

@@ -109,7 +109,9 @@ async fn json_mode_nests_a_subagents_events_in_its_task_call() {
     ]);
     let sandbox = Sandbox::default();
     let run = sandbox.run(&fake.url, &["--json", "go"], WITH_KEY).await;
-    // The subagent's file has a fresh name each run; everything else is the contract.
+    // The subagent's file, and so its id, has a fresh name each run; everything else is the
+    // contract.
+    let mut id = String::new();
     let stdout: String = run
         .success()
         .stdout()
@@ -117,9 +119,15 @@ async fn json_mode_nests_a_subagents_events_in_its_task_call() {
         .map(|line| {
             let mut event: Value = serde_json::from_str(line).unwrap();
             if let Some(session) = event.pointer_mut("/result/details/session") {
+                let file = std::path::PathBuf::from(session.as_str().unwrap());
+                id = file.file_stem().unwrap().to_str().unwrap().to_owned();
                 *session = Value::from("{session}");
             }
-            format!("{event}\n")
+            let line = event.to_string();
+            match id.is_empty() {
+                true => format!("{line}\n"),
+                false => format!("{}\n", line.replace(&id, "{id}")),
+            }
         })
         .collect();
     let golden = tests_path("golden/json/task.jsonl");
@@ -181,6 +189,10 @@ async fn a_development_build_says_it_has_no_release_to_update_from() {
     let update = sandbox.run(&fake.url, &["update"], None).await;
     assert_eq!(update.code(), Some(1));
     update.stderr_has("development build");
+    let check = sandbox.run(&fake.url, &["update", "--check"], None).await;
+    check.stderr_has("development build");
+    let stray = sandbox.run(&fake.url, &["update", "now"], None).await;
+    stray.stderr_has("usage: crowbot update [--check]");
     let version = sandbox.run(&fake.url, &["--version"], None).await;
     let out = version.success().stdout();
     assert_eq!(out.trim(), format!("crowbot {}", env!("CARGO_PKG_VERSION")));

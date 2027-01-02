@@ -9,6 +9,12 @@ auto_update = true
 # each asked about once.
 mcp_discovery = true
 
+# What may be spent before crowbot asks whether to go on: `task_usd` for a prompt with all it
+# starts, `session_usd` from when crowbot starts until it quits. Neither is set, so nothing is
+# capped. `warn_pct` is the share of a cap at which it says so.
+[budget]
+warn_pct = 80
+
 [[permission]]
 permission = "*"
 pattern = "*"

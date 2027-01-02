@@ -136,14 +136,10 @@ pub fn tools() -> impl Iterator<Item = &'static String> {
     CARDS.keys().filter(|k| *k != "default")
 }
 
-/// A title arg as one short line: a string's first line, or a batch array as its items (a few, then
-/// `+N`); `None` when there is nothing to show.
+/// A title arg as one short line: a scalar, or a batch array as its items (a few, then `+N`);
+/// `None` when there is nothing to show.
 fn arg_text(value: &Value, max_items: usize) -> Option<String> {
     match value {
-        Value::String(s) => {
-            let line = s.lines().next().unwrap_or_default();
-            (!line.is_empty()).then(|| line.to_owned())
-        }
         Value::Array(items) => {
             let parts: Vec<&str> = items.iter().filter_map(item_text).collect();
             let shown = max_items.saturating_sub(1);
@@ -153,7 +149,7 @@ fn arg_text(value: &Value, max_items: usize) -> Option<String> {
                 n => Some(format!("{}, +{}", parts[..shown].join(", "), n - shown)),
             }
         }
-        _ => None,
+        other => scalar(other),
     }
 }
 
@@ -183,6 +179,8 @@ mod tests {
         assert_eq!(batch.as_deref(), Some("a.rs, b.rs"));
         let ranged = title("read", r#"{"path":[{"path":"a.rs","offset":9},"b.rs"]}"#);
         assert_eq!(ranged.as_deref(), Some("a.rs, b.rs"));
+        let job = title("bash_job", r#"{"action":"kill","job":2}"#);
+        assert_eq!(job.as_deref(), Some("kill 2"));
         // No args at all: still nothing to show.
         assert_eq!(title("frobnicate", "{}"), None);
     }

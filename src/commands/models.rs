@@ -9,7 +9,7 @@ use crate::data;
 use crate::io::term;
 use crate::models::preset::{self, Preset};
 use crate::models::table::{aligns, drop_order, mark, rows, source_note};
-use crate::models::{self, Catalog};
+use crate::models::{self, Catalog, Want};
 use crate::text::table;
 use crate::text::template::fill;
 
@@ -37,17 +37,18 @@ impl Command for Models {
         args: &'a [String],
     ) -> BoxFuture<'a, anyhow::Result<Outcome>> {
         Box::pin(async move {
-            let mut refresh = false;
+            let mut want = Want::Current;
             for arg in args {
                 match arg.as_str() {
-                    "--refresh" => refresh = true,
+                    "--refresh" => want = Want::Live,
                     _ => return Err(cx.usage(&SPEC)),
                 }
             }
             if cx.scope == Scope::Session {
+                let refresh = want == Want::Live;
                 return Ok(Effect::PickModel { refresh }.into());
             }
-            let catalog = models::load(&cx.app.api, &cx.app.paths, refresh).await;
+            let catalog = models::load(&cx.app.api, &cx.app.paths, want).await;
             let presets = preset::load(&cx.app.paths);
             let shown = render(
                 &catalog,

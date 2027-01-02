@@ -338,9 +338,13 @@ fn without_line_numbers(needle: &str) -> Option<String> {
 }
 
 /// First and last lines match exactly (trimmed); the middle only has to be similar.
-/// CEILING: no total budget; a file with many anchor pairs costs anchors × windows × middle².
-/// Upgrade: spend from a shared cell budget like `closest` does.
 fn block_anchor(doc: &Doc<'_>, needle: &str) -> Vec<Span> {
+    anchored(doc, needle, limits::get().edit.match_max_cells.value)
+}
+
+/// `block_anchor` spending at most `budget` cells. Out of them it finds nothing: a match made
+/// before the rest of the file was compared may not be the only one.
+fn anchored(doc: &Doc<'_>, needle: &str, mut budget: usize) -> Vec<Span> {
     let limits = &limits::get().edit;
     let (lines, newline) = needle_lines(needle);
     let n = lines.len();
@@ -367,7 +371,12 @@ fn block_anchor(doc: &Doc<'_>, needle: &str) -> Vec<Span> {
                 continue;
             }
             let window: Vec<&str> = doc.lines[i + 1..j].iter().map(|(_, l)| *l).collect();
-            if similarity(&window.join("\n"), &middle) >= threshold {
+            let window = window.join("\n");
+            match budget.checked_sub(cells(&window, &middle)) {
+                Some(left) => budget = left,
+                None => return Vec::new(),
+            }
+            if similarity(&window, &middle) >= threshold {
                 here.push((len, doc.span(i, len, newline)));
             }
         }
@@ -385,13 +394,8 @@ fn block_anchor(doc: &Doc<'_>, needle: &str) -> Vec<Span> {
 fn closest(doc: &Doc<'_>, needle: &str) -> Option<Closest> {
     let limits = &limits::get().edit;
     let first = needle.lines().find(|l| !l.trim().is_empty())?.trim();
-    let width = first.chars().count();
-    let cells: usize = doc
-        .lines
-        .iter()
-        .map(|(_, l)| l.trim().chars().count() * width)
-        .sum();
-    if cells > limits.hint_max_cells.value {
+    let cost: usize = doc.lines.iter().map(|(_, l)| cells(l.trim(), first)).sum();
+    if cost > limits.hint_max_cells.value {
         return None;
     }
     let (index, score) = doc
@@ -411,6 +415,13 @@ fn closest(doc: &Doc<'_>, needle: &str) -> Option<Closest> {
 pub fn indent_of(text: &str) -> &str {
     let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
     &line[..line.len() - line.trim_start().len()]
+}
+
+/// What `similarity` spends on two texts; nothing on one too long for it to compare.
+fn cells(a: &str, b: &str) -> usize {
+    let max_chars = limits::get().edit.similarity_max_chars.value;
+    let (a, b) = (a.chars().count(), b.chars().count());
+    if a.max(b) > max_chars { 0 } else { a * b }
 }
 
 /// 1.0 for equal strings, falling towards 0.0 with edit distance.
@@ -494,6 +505,20 @@ mod tests {
         assert!(closest(&Doc::new(&near), &first).is_some());
         // 100 such lines cost 1.5e8 cells, far past the budget, though there are few of them.
         assert_eq!(closest(&Doc::new(&near.repeat(100)), &first), None);
+    }
+
+    #[test]
+    fn a_block_match_out_of_budget_is_no_match_rather_than_the_first_of_two() {
+        let block = "fn f() {\n    let a = 1;\n}\n";
+        let (content, needle) = (block.repeat(2), "fn f() {\n    let a = 2;\n}");
+        let one = cells("    let a = 1;", "    let a = 2;");
+        let doc = Doc::new(&content);
+        assert_eq!(anchored(&doc, needle, one * 2).len(), 2);
+        assert_eq!(anchored(&doc, needle, one * 2 - 1), []);
+        assert_eq!(
+            find(&content, needle, false).err(),
+            Some(Miss::Ambiguous(2))
+        );
     }
 
     #[test]

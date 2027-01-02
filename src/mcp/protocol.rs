@@ -29,8 +29,14 @@ pub struct Text {
     pub closed: String,
     pub said: String,
     pub not_running: String,
+    pub starting: String,
+    pub started_again: String,
     pub stopped: String,
+    pub not_again: String,
+    pub unsure: String,
+    pub changed: String,
     pub http_status: String,
+    pub forgotten: String,
     pub too_long: String,
 }
 
@@ -62,7 +68,7 @@ pub struct ToolPage {
 }
 
 /// A tool as its server describes it.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct ToolInfo {
     pub name: String,
     #[serde(default)]
@@ -75,7 +81,7 @@ pub struct ToolInfo {
 }
 
 /// What a server says of how a tool behaves; hints, not promises.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Annotations {
     /// It changes nothing.
     #[serde(rename = "readOnlyHint", default)]

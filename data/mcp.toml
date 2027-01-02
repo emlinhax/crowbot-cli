@@ -8,9 +8,17 @@ client = "crowbot"
 [text]
 # Said once when the session starts, of a server that did not; {why} is one of those below.
 not_running = "MCP server {server} is not running: {why}."
-# Said once, by the first call to find a server gone since it started.
+# Said by the call that finds a server gone since it started: that it runs again, or, once
+# `mcp.restarts` are used up or it did not start, that it is gone for good.
+started_again = "MCP server {server} stopped and was started again: {why}."
 stopped = "MCP server {server} stopped, so its tools fail from here on: {why}."
+not_again = "{why}, and it did not start again: {error}"
+# What the model hears of a call its server stopped under and that is not made again: one that may
+# have reached it, and one whose tool is gone or has changed since.
+unsure = "it stopped before it answered, so the call may or may not have taken effect ({why}); look before calling it again"
+changed = "{tool} is no longer the tool it was when this call was let through, so it was not made"
 # Why a server is not running, as /status shows it too.
+starting = "it is still starting"
 not_found = "{command} was not found"
 no_start = "it did not start: {error}"
 timed_out = "it did not answer within {secs}s"
@@ -18,5 +26,6 @@ version = "it speaks MCP {version}; crowbot speaks {accepted}"
 closed = "it exited"
 # A server at a URL: what an answer said instead of one.
 http_status = "it answered HTTP {status}"
+forgotten = "it no longer knows this session"
 too_long = "an answer ran past {bytes} bytes"
 said = "{why}. It printed: {stderr}"

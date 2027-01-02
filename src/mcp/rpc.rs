@@ -3,7 +3,7 @@
 //! program's stdin and stdout) is not this file's concern.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,14 +11,31 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::io::clock;
+use crate::live::lock::lock;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
-    /// The server stopped answering: why, as best known.
-    Closed(String),
+    /// The server stopped: why, as best known, and whether the request may have reached it.
+    Closed {
+        why: String,
+        sent: bool,
+    },
     TimedOut,
     /// The server answered with an error.
     Remote(String),
+}
+
+/// The end of what a server sends.
+pub struct Gone {
+    pub why: String,
+    /// The request it turned away without acting on it, when that is how it showed.
+    pub refused: Option<u64>,
+}
+
+impl From<String> for Gone {
+    fn from(why: String) -> Self {
+        Self { why, refused: None }
+    }
 }
 
 type Waiting = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, Error>>>>>;
@@ -29,22 +46,26 @@ pub struct Rpc {
     next: AtomicU64,
     /// Why the server stopped, once it has.
     closed: Arc<Mutex<Option<String>>>,
+    /// It has said that its tools are not the ones it listed last.
+    tools_changed: Arc<AtomicBool>,
 }
 
 impl Rpc {
     /// Talks over `outgoing` and `incoming`; `gone` says why when `incoming` ends with no reason.
     pub fn new(
         outgoing: mpsc::UnboundedSender<String>,
-        incoming: mpsc::UnboundedReceiver<Result<String, String>>,
+        incoming: mpsc::UnboundedReceiver<Result<String, impl Into<Gone> + Send + 'static>>,
         gone: String,
     ) -> Self {
         let waiting = Waiting::default();
         let closed = Arc::new(Mutex::new(None));
+        let tools_changed = Arc::new(AtomicBool::new(false));
         tokio::spawn(dispatch(
             incoming,
             outgoing.clone(),
             waiting.clone(),
             closed.clone(),
+            tools_changed.clone(),
             gone,
         ));
         Self {
@@ -52,15 +73,18 @@ impl Rpc {
             waiting,
             next: AtomicU64::new(1),
             closed,
+            tools_changed,
         }
+    }
+
+    /// Whether the server has said, since this was last asked, that its tools changed.
+    pub fn take_tools_changed(&self) -> bool {
+        self.tools_changed.swap(false, Ordering::Relaxed)
     }
 
     /// Why the server stopped, if it has.
     pub fn closed(&self) -> Option<String> {
-        self.closed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        lock(&self.closed).clone()
     }
 
     /// Asks `method` and waits up to `limit` for the answer; given up on before it comes (past
@@ -71,9 +95,6 @@ impl Rpc {
         params: Value,
         limit: Duration,
     ) -> Result<Value, Error> {
-        if let Some(why) = self.closed() {
-            return Err(Error::Closed(why));
-        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         lock(&self.waiting).insert(id, tx);
@@ -84,13 +105,21 @@ impl Rpc {
             // The protocol has `initialize` run to the end.
             cancel: method != "initialize",
         };
+        let closed = |sent| Error::Closed {
+            why: self.closed().unwrap_or_default(),
+            sent,
+        };
+        // Looked at only now that `rx` waits: a server that stops from here on answers it.
+        if self.closed().is_some() {
+            return Err(closed(false));
+        }
         let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         if self.outgoing.send(line.to_string()).is_err() {
-            return Err(Error::Closed(self.closed().unwrap_or_default()));
+            return Err(closed(false));
         }
         match clock::timeout(limit, rx).await {
             Ok(Ok(answer)) => answer,
-            Ok(Err(_)) => Err(Error::Closed(self.closed().unwrap_or_default())),
+            Ok(Err(_)) => Err(closed(true)),
             Err(_) => Err(Error::TimedOut),
         }
     }
@@ -119,22 +148,19 @@ impl Drop for Forget<'_> {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 async fn dispatch(
-    mut incoming: mpsc::UnboundedReceiver<Result<String, String>>,
+    mut incoming: mpsc::UnboundedReceiver<Result<String, impl Into<Gone>>>,
     outgoing: mpsc::UnboundedSender<String>,
     waiting: Waiting,
     closed: Arc<Mutex<Option<String>>>,
+    tools_changed: Arc<AtomicBool>,
     gone: String,
 ) {
-    let why = loop {
+    let Gone { why, refused } = loop {
         let line = match incoming.recv().await {
             Some(Ok(line)) => line,
-            Some(Err(why)) => break why,
-            None => break gone,
+            Some(Err(gone)) => break gone.into(),
+            None => break gone.into(),
         };
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             continue;
@@ -150,9 +176,9 @@ async fn dispatch(
                 };
                 let _ = outgoing.send(answer.to_string());
             }
-            // CEILING: notifications are ignored, `notifications/tools/list_changed` among them:
-            // a server's tools are the ones it listed at the start. Upgrade: list them again and
-            // offer the new list from the next run on.
+            (Some("notifications/tools/list_changed"), None) => {
+                tools_changed.store(true, Ordering::Relaxed);
+            }
             (Some(_), None) => {}
             (None, Some(id)) => {
                 let Some(id) = id.as_u64() else { continue };
@@ -171,8 +197,11 @@ async fn dispatch(
         }
     };
     *lock(&closed) = Some(why.clone());
-    for (_, tx) in lock(&waiting).drain() {
-        let _ = tx.send(Err(Error::Closed(why.clone())));
+    for (id, tx) in lock(&waiting).drain() {
+        let _ = tx.send(Err(Error::Closed {
+            why: why.clone(),
+            sent: refused != Some(id),
+        }));
     }
 }
 
@@ -236,6 +265,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_server_that_says_its_tools_changed_is_heard_once() {
+        let (rpc, mut out, answers) = pair();
+        assert!(!rpc.take_tools_changed());
+        let changed = json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"});
+        answers.send(Ok(changed.to_string())).unwrap();
+        // Lines are read in order, so the ping's answer comes after the notification was heard.
+        let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
+        answers.send(Ok(ping.to_string())).unwrap();
+        out.recv().await.unwrap();
+        assert!(rpc.take_tools_changed());
+        assert!(!rpc.take_tools_changed());
+    }
+
+    #[tokio::test]
     async fn a_server_that_stops_fails_what_waits_and_what_comes_after() {
         let (rpc, mut out, answers) = pair();
         let rpc = Arc::new(rpc);
@@ -247,12 +290,15 @@ mod tests {
         });
         let _ = out.recv().await;
         drop(answers);
-        assert_eq!(
-            pending.await.unwrap(),
-            Err(Error::Closed("it exited".into()))
-        );
+        let closed = |sent| {
+            Err(Error::Closed {
+                why: "it exited".into(),
+                sent,
+            })
+        };
+        assert_eq!(pending.await.unwrap(), closed(true));
         let later = rpc.request("y", json!({}), Duration::from_secs(5)).await;
-        assert_eq!(later, Err(Error::Closed("it exited".into())));
+        assert_eq!(later, closed(false));
     }
 
     #[tokio::test]

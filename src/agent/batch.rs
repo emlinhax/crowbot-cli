@@ -1,8 +1,14 @@
 //! One reply's tool calls: cleared one by one in the order the model made them (prompts stay
-//! in order), then run together, with results kept in call order.
+//! in order), then run together, with results kept in call order. An edit ends a group: what comes
+//! after it is cleared once it has landed, and so sees the file as it left it.
+//! CEILING: a file that a shell command or a subagent writes is not waited for. Upgrade: compare
+//! the paths a later call names with what they changed.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use futures_util::future::join_all;
 use serde_json::Value;
@@ -11,17 +17,19 @@ use crate::agent::Run;
 use crate::agent::doom_loop;
 use crate::agent::model_text;
 use crate::conversation::message::{Message, ToolCall, ToolResult};
+use crate::io;
 use crate::live::event::AgentEvent;
 use crate::live::prompt::{Prompt, Reply};
 use crate::mode::{self, DoomLoop};
 use crate::permission::catalog;
-use crate::permission::gate::{self, Ask, Decision};
+use crate::permission::gate::{self, Ask, By, Decision};
 use crate::permission::rule::Rule;
 use crate::text::template::fill;
-use crate::tools::{self, AnyTool, Output, Refusal, ToolCx};
+use crate::tools::{self, AnyTool, Output, Refusal, Registry, ToolCx};
 
 pub struct Batch {
-    pub results: Vec<ToolResult>,
+    /// Each call's result, and how long it ran.
+    pub results: Vec<(ToolResult, Duration)>,
     /// The user declined without a word: stop the run.
     pub stop: bool,
 }
@@ -31,6 +39,14 @@ struct Cleared {
     tool: Arc<dyn AnyTool>,
     args: Value,
     asks: Vec<Ask>,
+    /// Where it was checked, and so where it runs.
+    cwd: PathBuf,
+}
+
+impl Cleared {
+    fn asks(&self, of: impl Fn(&Ask) -> bool) -> bool {
+        self.asks.iter().any(of)
+    }
 }
 
 /// Why a call does not run: what the model is told, and whether the run stops there.
@@ -64,8 +80,15 @@ type Slot = Result<Cleared, Refused>;
 /// Each mode's locks, filled once a batch for the mode in force at each call.
 type Locks = HashMap<&'static str, Vec<Rule>>;
 
-pub(super) async fn run<'a>(run: &'a Run<'a>, history: &[Message], calls: &'a [ToolCall]) -> Batch {
-    let mut cleared = Vec::with_capacity(calls.len());
+/// `tools` are the ones the request these calls answer offered.
+pub(super) async fn run<'a>(
+    run: &'a Run<'a>,
+    tools: &Registry,
+    history: &[Message],
+    calls: &'a [ToolCall],
+) -> Batch {
+    let mut results = Vec::with_capacity(calls.len());
+    let mut group = Vec::new();
     let mut locks = Locks::new();
     let mut stop = false;
     for (i, call) in calls.iter().enumerate() {
@@ -73,31 +96,36 @@ pub(super) async fn run<'a>(run: &'a Run<'a>, history: &[Message], calls: &'a [T
             Err(Refused::new("rejected", model_text::get().rejected.clone()))
         } else {
             let looping = doom_loop::looping(history, calls, i);
-            clear(run, &mut locks, looping, call).await
+            clear(run, tools, &mut locks, looping, call).await
         };
-        if let Err(refused) = &slot {
-            stop |= refused.stop;
+        let edits = match &slot {
+            Ok(cleared) => cleared.asks(|a| a.permission == catalog::EDIT.name),
+            Err(refused) => {
+                stop |= refused.stop;
+                false
+            }
+        };
+        group.push(slot);
+        if edits || i + 1 == calls.len() {
+            if group.iter().flatten().any(|c| c.asks(Ask::changes_things)) {
+                run.root().changed.store(true, Ordering::Relaxed);
+                snapshot(run).await;
+            }
+            let group = std::mem::take(&mut group);
+            let (done, declined) = settle(run, &calls[results.len()..=i], group).await;
+            results.extend(done);
+            stop |= declined;
         }
-        cleared.push(slot);
     }
-    let changes = cleared.iter().flatten().any(|c| {
-        c.asks
-            .iter()
-            .any(|a| catalog::changes_things(&a.permission))
-    });
-    if changes && run.root().before.get().is_none() {
-        snapshot(run).await;
-    }
-    let (results, declined) = settle(run, calls, cleared).await;
-    Batch {
-        results,
-        stop: stop || declined,
-    }
+    Batch { results, stop }
 }
 
 /// Keeps the files as they are, before the first call that may change them runs. When the
 /// shadow fails here, the frontend hears it once.
 async fn snapshot(run: &Run<'_>) {
+    if run.root().before.get().is_some() {
+        return;
+    }
     let shadow = run.cx.shadow;
     let was_on = shadow.off().is_none();
     // Subagents changing files at once wait for the one snapshot rather than take their own.
@@ -138,7 +166,7 @@ async fn settle<'a>(
     run: &'a Run<'a>,
     calls: &'a [ToolCall],
     slots: Vec<Slot>,
-) -> (Vec<ToolResult>, bool) {
+) -> (Vec<(ToolResult, Duration)>, bool) {
     let settled = join_all(slots.into_iter().zip(calls).map(|(slot, call)| async move {
         let mut stop = false;
         (run.cx.emit)(AgentEvent::ToolStart {
@@ -146,6 +174,7 @@ async fn settle<'a>(
             name: call.name.clone(),
             arguments: call.arguments.clone(),
         });
+        let started = io::clock::instant();
         let done = match slot {
             Err(refused) => ToolResult {
                 asks: refused.asks,
@@ -153,7 +182,7 @@ async fn settle<'a>(
                 ..result(call, Output::error(refused.why))
             },
             Ok(cleared) => {
-                let tcx = tool_cx(run, &call.id);
+                let tcx = tool_cx(run, &call.id, cleared.cwd);
                 let out = if cleared.tool.stops_on_cancel() {
                     cleared.tool.run(cleared.args, &tcx).await
                 } else {
@@ -172,7 +201,7 @@ async fn settle<'a>(
         (run.cx.emit)(AgentEvent::ToolEnd {
             result: done.clone(),
         });
-        (done, stop)
+        ((done, started.elapsed()), stop)
     }))
     .await;
     let stop = settled.iter().any(|(_, stop)| *stop);
@@ -184,6 +213,7 @@ async fn settle<'a>(
 /// The mode is read per call: a switch at one call's prompt governs the calls after it.
 async fn clear<'a>(
     run: &'a Run<'a>,
+    offered: &Registry,
     locks: &mut Locks,
     looping: Option<usize>,
     call: &'a ToolCall,
@@ -194,12 +224,12 @@ async fn clear<'a>(
     if run.cancel.is_cancelled() {
         return Err(Refused::new("cancelled", tools::text().cancelled.clone()));
     }
-    let tool = cx.tools.get(&call.name).ok_or_else(|| {
+    let tool = offered.get(&call.name).ok_or_else(|| {
         Refused::new(
             "unknown_tool",
             fill(
                 &text.unknown_tool,
-                &[("name", &call.name), ("available", &cx.tools.names())],
+                &[("name", &call.name), ("available", &offered.names())],
             ),
         )
     })?;
@@ -222,7 +252,8 @@ async fn clear<'a>(
             DoomLoop::Ask => asks.push(Ask::new(catalog::DOOM_LOOP.name, call.name.clone())),
         }
     }
-    let tcx = tool_cx(run, &call.id);
+    let project = || cx.app.paths.project.clone();
+    let tcx = tool_cx(run, &call.id, shared.cwd().unwrap_or_else(project));
     let check = tool.check(&args, &tcx).map_err(|refusal| match refusal {
         Refusal::InvalidArgs(error) => Refused::new(
             "invalid_arguments",
@@ -247,11 +278,17 @@ async fn clear<'a>(
         tool: tool.clone(),
         args,
         asks,
+        cwd: tcx.cwd.clone(),
     };
     match decision {
         Decision::Allow => Ok(cleared(asks)),
-        Decision::Deny(what) => {
-            Err(Refused::new("denied", fill(&text.denied, &[("what", &what)])).asked(asks))
+        Decision::Deny { what, by } => {
+            let why = match by {
+                By::Rule => &text.denied,
+                By::Mode => &text.locked,
+            };
+            let why = fill(why, &[("what", &what), ("mode", &mode.label)]);
+            Err(Refused::new("denied", why).asked(asks))
         }
         Decision::Ask => {
             let prompt = Prompt::Permission {
@@ -289,12 +326,13 @@ async fn clear<'a>(
     }
 }
 
-fn tool_cx<'a>(run: &'a Run<'a>, call_id: &'a str) -> ToolCx<'a> {
+fn tool_cx<'a>(run: &'a Run<'a>, call_id: &'a str, cwd: PathBuf) -> ToolCx<'a> {
     ToolCx {
         app: run.cx.app,
         shared: run.shared,
         emit: run.cx.emit,
         call_id,
+        cwd,
         plan_file: &run.plan_file,
         cancel: run.cancel.clone(),
         run: Some(run),

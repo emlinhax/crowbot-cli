@@ -17,6 +17,29 @@ pub struct Me {
     /// not say, which is not the same as off: crowbot's default is on.
     #[serde(default)]
     pub spend_balance_when_dry: Option<bool>,
+    /// What the key that asked may do. `None` from a crowbot where every key did everything.
+    #[serde(default)]
+    pub key: Option<Powers>,
+}
+
+/// What one key may do, in crowbot's words: `api` spends here, `web` signs in to the chat.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Powers {
+    #[serde(default)]
+    pub can: Vec<String>,
+}
+
+impl Powers {
+    pub fn can(&self, what: &str) -> bool {
+        self.can.iter().any(|c| c == what)
+    }
+}
+
+impl Me {
+    /// Whether the key that asked may `what`; a crowbot that does not say let every key do all.
+    pub fn may(&self, what: &str) -> bool {
+        self.key.as_ref().is_none_or(|key| key.can(what))
+    }
 }
 
 /// The plan the account holds, as its holder may see it.
@@ -55,12 +78,19 @@ pub struct Key {
     /// The key this request signed in with.
     #[serde(default)]
     pub current: bool,
+    /// What it may do; empty from a crowbot that does not say.
+    #[serde(default)]
+    pub can: Vec<String>,
 }
 
 impl Key {
-    /// The account number itself, rather than a paired device's key.
+    /// The account number itself, rather than a machine's key: the one that signs in to the
+    /// chat. By its name where crowbot does not say what a key may do.
     pub fn is_account(&self) -> bool {
-        self.name == "account"
+        if self.can.is_empty() {
+            return self.name == "account";
+        }
+        self.can.iter().any(|c| c == "web")
     }
 }
 
@@ -144,6 +174,30 @@ mod tests {
         let old: Me =
             serde_json::from_str(r#"{"balance_microdollars": 5, "can_spend": true}"#).unwrap();
         assert_eq!((old.pass, old.spend_balance_when_dry), (None, None));
+        assert_eq!(old.key, None);
+    }
+
+    #[test]
+    fn the_account_number_is_the_key_that_signs_in_to_the_chat() {
+        let key = |name: &str, can: &[&str]| Key {
+            reference: "0123456789ab".into(),
+            name: name.into(),
+            hint: String::new(),
+            created_at: String::new(),
+            current: false,
+            can: can.iter().map(|c| (*c).to_owned()).collect(),
+        };
+        // An operator-made account's number is named "operator": by its name it read as a device.
+        assert!(key("operator", &["web", "read", "manage"]).is_account());
+        assert!(!key("account", &["api", "read"]).is_account());
+        // A crowbot that does not say what a key may do: by name, as before.
+        assert!(key("account", &[]).is_account() && !key("laptop", &[]).is_account());
+        let me: Me =
+            serde_json::from_str(r#"{"key": {"role": "device", "can": ["api", "read"]}}"#).unwrap();
+        assert!(me.may("api") && !me.may("manage"));
+        let powers = me.key.unwrap();
+        assert!(powers.can("api") && !powers.can("web"));
+        assert!(Me::default().may("manage"));
     }
 
     #[tokio::test]

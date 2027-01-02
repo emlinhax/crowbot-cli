@@ -1,0 +1,43 @@
+description = "A tool whose schema no request can carry is left out and said once, the rest are offered, and one the `tools` setting excludes is never mentioned"
+args = ["--mode", "auto", "-p", "hi"]
+home_files = { "config.toml" = "[mcp.odd]\ncommand = '{fake_mcp}'\nargs = ['--server', 'odd.toml']\ntools = ['loose', 'far']\n" }
+
+[project_files]
+"odd.toml" = '''
+name = "odd"
+
+[[tool]]
+name = "loose"
+description = "Leaves its list's items unsaid."
+schema = '{"type": "object", "properties": {"list": {"type": "array"}}}'
+act = "text"
+text = "ok"
+
+[[tool]]
+name = "far"
+description = "Refers to a schema elsewhere."
+schema = '{"type": "object", "properties": {"a": {"$ref": "https://example.com/a.json"}}}'
+act = "text"
+text = "ok"
+
+[[tool]]
+name = "excluded"
+description = "Refers elsewhere too, but is not asked for."
+schema = '{"type": "object", "properties": {"a": {"$ref": "https://example.com/b.json"}}}'
+act = "text"
+text = "ok"
+'''
+
+[[reply]]
+text = "Hello."
+
+[expect]
+exit = 0
+stdout = "Hello.\n"
+stderr_contains = ["MCP server odd's tool far is left out: its schema refers to https://example.com/a.json"]
+stderr_lacks = ["excluded"]
+
+[[expect.tools]]
+index = 0
+has = ["odd__loose"]
+lacks = ["odd__far", "odd__excluded"]

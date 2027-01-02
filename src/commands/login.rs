@@ -6,7 +6,7 @@ use serde::Deserialize;
 use super::{Command, Ctx, Effect, Outcome, Scope, Spec, account};
 use crate::api::pair;
 use crate::app::App;
-use crate::auth::{self, KeyKind, LoggedIn, Origin};
+use crate::auth::{self, ByKind, KeyKind, LoggedIn, Origin};
 use crate::data;
 use crate::io::term;
 use crate::text::template::fill;
@@ -19,12 +19,12 @@ static TEXT: LazyLock<Text> = data::load!("commands/login.toml", "text");
 struct Text {
     pair: String,
     logged_in: String,
+    kept: String,
     status: String,
     from_env: String,
     env_note: String,
     logged_out: String,
-    account: String,
-    device: String,
+    what: ByKind,
 }
 
 pub struct Login;
@@ -55,7 +55,7 @@ impl Command for Login {
             let text = match number {
                 None => pair_here(cx.app).await?,
                 Some(number) => logged_in(
-                    &auth::adopt(&cx.app.api, &cx.app.paths, &number, KeyKind::Account).await?,
+                    &auth::adopt(&cx.app.api, &cx.app.paths, &number, KeyKind::of(&number)).await?,
                 ),
             };
             Ok(text.into())
@@ -64,6 +64,9 @@ impl Command for Login {
 }
 
 async fn pair_here(app: &App) -> anyhow::Result<String> {
+    if let Some(done) = auth::paired(&app.api, &app.paths).await? {
+        return Ok(kept(&done, Scope::Cli));
+    }
     let started = pair::start(&app.api).await?;
     let url = pair::page();
     let code = started.user_code.as_str();
@@ -78,12 +81,22 @@ async fn pair_here(app: &App) -> anyhow::Result<String> {
 
 /// What a successful login says, on the command line and in a session alike.
 pub fn logged_in(done: &LoggedIn) -> String {
+    say(&TEXT.logged_in, done, "")
+}
+
+/// What a login says when this machine's key still works, so nothing was paired.
+pub fn kept(done: &LoggedIn, scope: Scope) -> String {
+    say(&TEXT.kept, done, &scope.invoke("logout"))
+}
+
+fn say(text: &str, done: &LoggedIn, logout: &str) -> String {
     let mut out = fill(
-        &TEXT.logged_in,
+        text,
         &[
             ("what", what(done.kind)),
             ("hint", &done.hint),
             ("standing", &account::standing(&done.me)),
+            ("logout", logout),
         ],
     );
     out.push_str(env_note());
@@ -100,10 +113,7 @@ pub fn env_note() -> &'static str {
 }
 
 fn what(kind: KeyKind) -> &'static str {
-    match kind {
-        KeyKind::Account => &TEXT.account,
-        KeyKind::Device => &TEXT.device,
-    }
+    TEXT.what.get(kind)
 }
 
 /// Which key this machine uses, or how to get one.
@@ -139,6 +149,9 @@ mod tests {
         let out = logged_in(&done);
         assert!(out.starts_with("Logged in with device key …9999. Balance $12.30."));
         assert!(out.contains("cannot spend"));
-        assert!(!out.contains('{'), "{out}");
+        let kept = kept(&done, Scope::Session);
+        assert!(kept.starts_with("Already logged in with device key …9999."));
+        assert!(kept.contains("run `/logout` first"), "{kept}");
+        assert!(![out, kept].concat().contains('{'));
     }
 }

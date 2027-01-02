@@ -257,6 +257,12 @@ async fn slash_resume_goes_on_with_an_earlier_session_and_keeps_this_one() {
         s.submit("/resume");
         s.wait_for("╭ Sessions");
         s.wait_for("the first question");
+        s.type_text("nowhere");
+        s.wait_for("No session matches");
+        s.send(ESC);
+        s.wait_gone("No session matches");
+        s.type_text("first");
+        s.wait_for("✎ first");
         s.send(ENTER);
         s.wait_gone("╭ Sessions");
         s.wait_for("Going on with");
@@ -344,7 +350,7 @@ async fn slash_status_names_the_mcp_servers_and_how_they_stand() {
     in_session(&fake, sandbox, Some(ENV_KEY), |s| {
         s.wait_for("MCP server gone is not running");
         s.submit("/status");
-        s.wait_for("MCP: fake, 7 tools; gone not running (no-such-mcp was not found)");
+        s.wait_for("MCP: fake, 8 tools; gone not running (no-such-mcp was not found)");
     })
     .await;
 }

@@ -1,7 +1,6 @@
 //! The bash tool: runs a command in the user's shell and tells the model what it printed.
 
 pub mod shell;
-mod spill;
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -12,16 +11,20 @@ use serde::Deserialize;
 use serde_json::json;
 
 use shell::Shell;
-use spill::{Sink, Spill};
 
 use super::{Check, Output, Refusal, Spec, Tool, ToolCx, target};
 use crate::config::limits;
+use crate::config::paths::Paths;
 use crate::data;
+use crate::io;
 use crate::io::proc::{self, Ended, ShellCommand};
+use crate::live::jobs::NotStarted;
+use crate::live::printed::{Printed, Tail};
 use crate::permission;
-use crate::text::controls;
+use crate::permission::bash::split::split;
+use crate::permission::bash::workdir;
+use crate::permission::gate::Ask;
 use crate::text::template::fill;
-use crate::text::truncate::{self, Keep};
 
 static SPEC: LazyLock<Spec> = crate::tools::spec!("bash");
 
@@ -40,6 +43,9 @@ struct Text {
     timed_out: String,
     cancelled: String,
     no_output: String,
+    background: String,
+    started: String,
+    too_many: String,
 }
 
 #[derive(Deserialize)]
@@ -47,6 +53,8 @@ pub struct Args {
     command: String,
     #[serde(default)]
     timeout: Option<u64>,
+    #[serde(default)]
+    background: bool,
 }
 
 pub struct Bash {
@@ -57,6 +65,16 @@ impl Bash {
     pub fn new(shell: Shell) -> Self {
         Self { shell }
     }
+}
+
+/// What `command`, run from `cwd`, asks for. A shell reader asks as the read tool does of each file
+/// it names.
+pub fn asks(paths: &Paths, cwd: &Path, command: &str) -> Vec<Ask> {
+    let read = |file: &str| {
+        let target = target::resolve_from(paths, cwd, file).ok()?;
+        Some(target::asks(permission::catalog::READ.name, &target))
+    };
+    permission::bash::asks(command, cwd, &read)
 }
 
 impl Tool for Bash {
@@ -70,13 +88,12 @@ impl Tool for Bash {
         if args.command.trim().is_empty() {
             return Err(Refusal::InvalidArgs(TEXT.empty.clone()));
         }
-        // A shell reader asks as the read tool does of each file it names.
-        let read = |file: &str| {
-            let target = target::resolve(&cx.app.paths, file).ok()?;
-            Some(target::asks(permission::catalog::READ.name, &target))
-        };
-        let asks = permission::bash::asks(&args.command, &cx.app.paths.project, &read);
-        Ok(Check::new(asks).with_preview(format!("$ {}", args.command.trim())))
+        let asks = asks(&cx.app.paths, &cx.cwd, &args.command);
+        let mut preview = format!("$ {}", args.command.trim());
+        if args.background {
+            preview.push_str(&format!("\n{}", TEXT.background));
+        }
+        Ok(Check::new(asks).with_preview(preview))
     }
 
     fn run<'a>(
@@ -93,89 +110,37 @@ impl Tool for Bash {
                 .timeout
                 .unwrap_or(limits.bash_timeout_secs.value)
                 .clamp(1, limits.bash_max_timeout_secs.value);
-            // Where the last call left the shell (a `cd` that stuck), else the project root.
-            let cwd = cx
-                .shared
-                .cwd()
-                .unwrap_or_else(|| cx.app.paths.project.clone());
-            let mut sink = Sink::new(cx.app.paths.tmp_dir());
-            let ended = proc::run(
-                &ShellCommand {
-                    program,
-                    args: &self.shell.args,
-                    command: &args.command,
-                    cwd: &cwd,
-                    env: &self.shell.env,
-                    unset: &self.shell.unset,
-                    timeout: Duration::from_secs(secs),
-                    drain: limits.bash_drain_ms.ms(),
-                },
-                &cx.cancel,
-                &mut |chunk| sink.take(chunk),
-            )
-            .await
-            .map_err(|e| {
-                fill(
-                    &TEXT.no_start,
-                    &[("shell", &self.shell.name), ("error", &e.to_string())],
-                )
-            })?;
-            // A leading `cd` carries to the next call, so the model need not repeat it.
-            if let Some(next) = next_cwd(&args.command, &cwd) {
+            let command = ShellCommand {
+                program,
+                args: &self.shell.args,
+                command: &args.command,
+                cwd: &cx.cwd,
+                env: &self.shell.env,
+                timeout: (!args.background).then(|| Duration::from_secs(secs)),
+                drain: limits.bash_drain_ms.ms(),
+            };
+            if args.background {
+                return self.background(&command, cx);
+            }
+            let mut printed = Printed::new(cx.app.paths.tmp_dir());
+            let ended = proc::run(&command, &cx.cancel, &mut |chunk| printed.take(chunk))
+                .await
+                .map_err(|e| self.no_start(&e))?;
+            // A `cd` carries to the next call, so the model need not repeat it.
+            let ok = ended == Ended::Exited(Some(0));
+            if let Some(next) = next_cwd(&args.command, &cx.cwd, &cx.app.paths.project, ok) {
                 cx.shared.set_cwd(next);
             }
-            Ok(self.report(&sink, ended, secs, &cx.app.paths.tmp_dir()))
+            Ok(self.report(&mut printed, ended, secs))
         })
     }
 }
 
 impl Bash {
-    /// What the model reads: the tail of what was printed, a note when that is not all of it,
-    /// and how the command ended.
-    fn report(&self, sink: &Sink, ended: Ended, secs: u64, spill_dir: &Path) -> Output {
-        let limits = &limits::get().tools;
-        let text = controls::as_printed(&String::from_utf8_lossy(&sink.held));
-        let cut = truncate::cut(
-            &text,
-            Keep::Tail,
-            limits.max_lines.value,
-            limits.max_bytes.value,
-        );
-        let mut content = String::new();
-        let mut spill = sink.spill.as_ref().map(|s| s.path.display().to_string());
-        if cut.truncated() || spill.is_some() {
-            let total = if spill.is_some() {
-                sink.lines()
-            } else {
-                cut.total_lines
-            };
-            if spill.is_none() {
-                // The whole output is still held; it goes to a file in the same raw form a
-                // streamed spill has.
-                spill = Spill::open(spill_dir, &sink.held).map(|s| s.path.display().to_string());
-            }
-            let stops = if sink.spill.as_ref().is_some_and(|s| s.stopped) {
-                let bytes = limits.bash_spill_max_bytes.value.to_string();
-                fill(&TEXT.stops, &[("bytes", &bytes)])
-            } else {
-                String::new()
-            };
-            let full = spill
-                .as_ref()
-                .map(|p| fill(&TEXT.full, &[("path", p)]))
-                .unwrap_or_default();
-            content.push_str(&fill(
-                &TEXT.tail,
-                &[
-                    ("kept", &cut.kept_lines.to_string()),
-                    ("total", &total.to_string()),
-                    ("full", &full),
-                    ("stops", &stops),
-                ],
-            ));
-            content.push('\n');
-        }
-        content.push_str(&cut.text);
+    /// What the model reads: the tail of what was printed and how the command ended.
+    fn report(&self, printed: &mut Printed, ended: Ended, secs: u64) -> Output {
+        let tail = printed.read();
+        let mut content = noted(&tail);
         let (status, failed, code) = match ended {
             Ended::Exited(Some(0)) => (String::new(), false, Some(0)),
             Ended::Exited(Some(code)) => (
@@ -205,32 +170,100 @@ impl Bash {
         } else {
             Output::ok(content)
         };
-        out.with_details(json!({"exit_code": code, "full_output": spill, "shell": self.shell.name}))
+        let file = tail.cut.and_then(|cut| cut.file);
+        let file = file.map(|path| path.display().to_string());
+        out.with_details(json!({"exit_code": code, "full_output": file, "shell": self.shell.name}))
+    }
+
+    /// Starts `command` beside the conversation, and says where to find it.
+    fn background(&self, command: &ShellCommand<'_>, cx: &ToolCx<'_>) -> Result<Output, String> {
+        let printed = Printed::filed(cx.app.paths.tmp_dir());
+        let file = printed.file().map(|path| path.display().to_string());
+        let started =
+            (cx.shared.jobs).command(command.command.trim(), printed, || proc::start(command));
+        let job = started.map_err(|why| match why {
+            NotStarted::Full => {
+                let max = limits::get().jobs.max.value.to_string();
+                fill(&TEXT.too_many, &[("max", &max)])
+            }
+            NotStarted::Failed(e) => self.no_start(&e),
+        })?;
+        let full = file
+            .as_ref()
+            .map(|path| fill(&TEXT.full, &[("path", path)]))
+            .unwrap_or_default();
+        let vars = [("id", job.id.to_string()), ("full", full)];
+        let content = fill(
+            &TEXT.started,
+            &vars.each_ref().map(|(k, v)| (*k, v.as_str())),
+        );
+        let details = json!({"job": job.id, "full_output": file, "shell": self.shell.name});
+        Ok(Output::ok(content).with_details(details))
+    }
+
+    fn no_start(&self, error: &std::io::Error) -> String {
+        fill(
+            &TEXT.no_start,
+            &[("shell", &self.shell.name), ("error", &error.to_string())],
+        )
     }
 }
 
-/// Where a `cd` as the command's first statement leaves the shell, so the next call starts there.
-/// CEILING: only a leading, unquoted `cd <dir>`; a `cd` later in the command, or a path with spaces
-/// or shell expansion, is not tracked — the model just repeats it, as it did before.
-fn next_cwd(command: &str, current: &Path) -> Option<PathBuf> {
-    let first = permission::bash::split::split(command)
-        .commands
-        .into_iter()
-        .next()?;
-    let mut words = first.split_whitespace();
-    if words.next()? != "cd" {
-        return None;
-    }
-    let target = words.next().filter(|w| !w.starts_with('-'))?;
-    if words.next().is_some() {
-        return None;
-    }
-    let joined = match Path::new(target).is_absolute() {
-        true => PathBuf::from(target),
-        false => current.join(target),
+/// `tail` with a note ahead of it when that is not all there was.
+pub(super) fn noted(tail: &Tail) -> String {
+    let Some(cut) = &tail.cut else {
+        return tail.text.clone();
     };
-    let path = crate::io::fs::canonical(&joined);
-    crate::io::fs::is_dir(&path).then_some(path)
+    let full = cut
+        .file
+        .as_ref()
+        .map(|path| fill(&TEXT.full, &[("path", &path.display().to_string())]))
+        .unwrap_or_default();
+    let stops = if cut.stopped {
+        let bytes = limits::get().tools.bash_spill_max_bytes.value.to_string();
+        fill(&TEXT.stops, &[("bytes", &bytes)])
+    } else {
+        String::new()
+    };
+    let note = fill(
+        &TEXT.tail,
+        &[
+            ("kept", &cut.kept.to_string()),
+            ("total", &cut.total.to_string()),
+            ("full", &full),
+            ("stops", &stops),
+        ],
+    );
+    format!("{note}\n{}", tail.text)
+}
+
+/// Where the command's `cd`s leave the shell, so the next call starts there; `None` when that is
+/// where it was. Past a failure, or in a line that may run in a subshell, only those that open it
+/// surely ran here.
+/// CEILING: read off the text, so a `cd` behind `||` or in a pipe is followed though the shell may
+/// not have been. Upgrade: have the shell report where it ended.
+fn next_cwd(command: &str, current: &Path, project: &Path, ok: bool) -> Option<PathBuf> {
+    let line = split(command);
+    let every = ok && !line.complex;
+    let mut at = current.to_path_buf();
+    for command in &line.commands {
+        match workdir::enters(command) {
+            // One that is no folder failed, or is not spelled out here; the shell stayed.
+            Some(dir) => {
+                let dir = io::fs::canonical(&at.join(dir));
+                if io::fs::is_dir(&dir) {
+                    at = dir;
+                }
+            }
+            None if every => {}
+            None => break,
+        }
+    }
+    // Back in the project, it is the project as the model's environment spells it.
+    if at == io::fs::canonical(project) {
+        at = project.to_path_buf();
+    }
+    (at != current).then_some(at)
 }
 
 #[cfg(test)]
@@ -250,21 +283,28 @@ mod tests {
     }
 
     #[test]
-    fn a_leading_cd_moves_the_working_directory_for_the_next_call() {
-        let root = tempfile::tempdir().unwrap();
-        let sub = root.path().join("sub");
-        crate::io::fs::make_dir(&sub).unwrap();
-        let canon = crate::io::fs::canonical(&sub);
-        // Absolute and relative `cd` both land on the subdir.
+    fn a_cd_moves_the_working_directory_for_the_next_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = io::fs::canonical(dir.path());
+        for sub in ["a/b", "my dir"] {
+            io::fs::make_dir(&root.join(sub)).unwrap();
+        }
+        let after = |command: &str, ok| next_cwd(command, &root, &root, ok);
+        let to = |sub: &str| Some(root.join(sub));
         assert_eq!(
-            next_cwd(&format!("cd {} && ls", sub.display()), root.path()),
-            Some(canon.clone())
+            after(&format!("cd {}/a && ls", root.display()), true),
+            to("a")
         );
-        assert_eq!(next_cwd("cd sub && ls -la", root.path()), Some(canon));
-        // No `cd`, a missing dir, or a non-plain `cd` leave it unchanged.
-        assert_eq!(next_cwd("objdump -d x", root.path()), None);
-        assert_eq!(next_cwd("cd nope && x", root.path()), None);
-        assert_eq!(next_cwd("cd -", root.path()), None);
+        assert_eq!(after("cd a && cd b && make", true), to("a/b"));
+        assert_eq!(after("make; cd 'my dir'; ls", true), to("my dir"));
+        for stays in ["ls a", "cd nope; ls", "cd -", "cd a; make; cd .."] {
+            assert_eq!(after(stays, true), None, "{stays}");
+        }
+        // What failed may have been the command before the second `cd`.
+        assert_eq!(after("cd a && make && cd b", false), to("a"));
+        // A subshell's `cd` ends with it.
+        assert_eq!(after("cd a && (cd b && make)", true), to("a"));
+        assert_eq!(after("(cd a && make)", true), None);
     }
 
     #[test]
@@ -277,6 +317,24 @@ mod tests {
         );
         assert_eq!(found[0].patterns, ["git log -3", "cargo test"]);
         assert!(asks(&project, &format!("cd '{dir}'")).is_empty());
+    }
+
+    #[test]
+    fn a_shell_that_moved_is_read_from_where_it_is() {
+        let project = Project::new();
+        let root = project.app.paths.project.clone();
+        project.write("sub/a.rs", "");
+        project.shared.set_cwd(root.join("sub"));
+        let one = |permission: &str, pattern: &str| [Ask::new(permission, pattern)];
+        assert_eq!(asks(&project, "cat a.rs"), one("read", "sub/a.rs"));
+        assert_eq!(asks(&project, "cat ../b.rs"), one("read", "b.rs"));
+        let back = format!("cd {} && cat a.rs", root.display());
+        assert_eq!(
+            asks(&project, &back)[0].patterns.last().unwrap(),
+            "cat a.rs",
+            "the project is elsewhere from here, so a.rs is not sub/a.rs"
+        );
+        assert_eq!(next_cwd(&back, &root.join("sub"), &root, true), Some(root));
     }
 
     #[test]

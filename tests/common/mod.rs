@@ -3,6 +3,9 @@
 // Compiled into each test crate, which uses only its share.
 #![allow(dead_code)]
 
+pub mod mobiquo;
+pub mod sse;
+
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::Duration;
@@ -11,7 +14,7 @@ use std::time::Duration;
 /// run takes a few seconds; a full retry ladder without Retry-After is about 30 s.
 pub const RUN_LIMIT: Duration = Duration::from_secs(60);
 
-/// Developer env a test must not inherit: the key and API addresses, what picks colour, glyphs or
+/// Developer env a test must not inherit: the keys and API addresses, what picks colour, glyphs or
 /// the clock (io/term.rs, io/clock.rs), and the clipboard (io/clipboard.rs). Terminals' own
 /// variables come from data/terminals.toml, so a terminal added there is cleared too.
 pub fn cleared() -> Vec<String> {
@@ -19,6 +22,9 @@ pub fn cleared() -> Vec<String> {
         "CROWBOT_API_KEY",
         "CROWBOT_API_URL",
         "CROWBOT_CHAT_URL",
+        "CROWBOT_GITHUB_URL",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
         "CROWBOT_FAKE_NOW",
         "DISPLAY",
         "WAYLAND_DISPLAY",
@@ -63,6 +69,7 @@ pub fn launch_env(
     if let Some(url) = api_url {
         env.push(("CROWBOT_API_URL", url.to_owned()));
         env.push(("CROWBOT_CHAT_URL", url.to_owned()));
+        env.push(("CROWBOT_GITHUB_URL", url.to_owned()));
     }
     if let Some(key) = key {
         env.push(("CROWBOT_API_KEY", key.to_owned()));
@@ -81,7 +88,8 @@ pub fn user_env(user: &Path) -> Vec<(&'static str, String)> {
     ]
 }
 
-/// Runs crowbot headless in `project` with `args`, within `RUN_LIMIT`.
+/// Runs crowbot headless in `project` with `args`, within `RUN_LIMIT`; `env` goes over
+/// `launch_env`'s.
 pub async fn launch(
     home: &Path,
     user: &Path,
@@ -89,6 +97,7 @@ pub async fn launch(
     args: &[&str],
     api_url: Option<&str>,
     key: Option<&str>,
+    env: &[(String, String)],
 ) -> Run {
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_crowbot"));
     command
@@ -101,6 +110,7 @@ pub async fn launch(
     }
     command
         .envs(launch_env(home, user, api_url, key))
+        .envs(env.iter().cloned())
         .kill_on_drop(true);
     let output = tokio::time::timeout(RUN_LIMIT, command.output())
         .await

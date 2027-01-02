@@ -37,6 +37,9 @@ pub enum Entry {
         /// Kept beside the message, which is what the model sees.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         state: Option<State>,
+        /// How long the reply or the call took.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        took_ms: Option<u64>,
     },
     /// The project's files before prompt `of` first changed them, and once its run ended, as
     /// shadow git trees (src/snapshot/). The last line for a prompt wins.
@@ -88,6 +91,8 @@ pub struct Summary {
     pub model: String,
     #[serde(default)]
     pub usage: Option<Usage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub took_ms: Option<u64>,
 }
 
 /// A prompt's two snapshots: before its first change, and when its run ended (`None` until then).

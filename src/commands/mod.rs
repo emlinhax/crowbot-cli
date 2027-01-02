@@ -4,20 +4,25 @@
 pub mod account;
 mod battery;
 mod compact;
+mod doctor;
 mod effort;
 mod fixed;
 pub mod forums;
 mod help;
 mod install;
+mod jobs;
 mod keytest;
 pub mod login;
 mod logout;
 mod mode;
 pub mod models;
+mod permissions;
 mod presets;
 pub mod signup;
 mod spec;
+mod stats;
 mod status;
+mod trust;
 mod uninstall;
 mod update;
 
@@ -41,7 +46,7 @@ pub struct Session {
     pub preset: Option<std::path::PathBuf>,
     /// The effort each request carries: none for a model that does not reason.
     pub effort: Option<String>,
-    pub mode: String,
+    pub mode: &'static crate::mode::Mode,
     /// Share of the context window the last request used.
     pub context_pct: Option<u64>,
     pub cost_micros: u64,
@@ -51,6 +56,8 @@ pub struct Session {
     pub snapshots_off: Option<String>,
     /// Each MCP server config.toml names, and how it stands.
     pub mcp: Vec<crate::mcp::Standing>,
+    /// What works beside the conversation now.
+    pub jobs: std::sync::Arc<crate::live::jobs::Jobs>,
 }
 
 impl Ctx<'_> {
@@ -88,6 +95,8 @@ pub enum Effect {
     Undo,
     /// `Undo`, then send the prompt again.
     Retry,
+    /// Show what the conversation changed on disk.
+    Diff,
     /// Summarise earlier turns, keeping `focus` in mind.
     Compact {
         focus: Option<String>,
@@ -166,7 +175,10 @@ pub static COMMANDS: &[&dyn Command] = &[
     &logout::Logout,
     &signup::Signup,
     &status::Status,
+    &stats::Stats,
+    &doctor::Doctor,
     &account::Account,
+    &trust::Trust,
     &update::Update,
     &install::Install,
     &uninstall::Uninstall,
@@ -174,6 +186,7 @@ pub static COMMANDS: &[&dyn Command] = &[
     &presets::Presets,
     &forums::Forums,
     &mode::Mode,
+    &permissions::Permissions,
     &effort::Effort,
     &fixed::COPY,
     &fixed::INIT,
@@ -181,7 +194,9 @@ pub static COMMANDS: &[&dyn Command] = &[
     &fixed::RESUME,
     &fixed::UNDO,
     &fixed::RETRY,
+    &fixed::DIFF,
     &compact::Compact,
+    &jobs::Jobs,
     &fixed::QUIT,
     &keytest::KeyTest,
     &battery::Battery,

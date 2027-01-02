@@ -1025,3 +1025,255 @@ plan in their own editor.
   pty test whose "editor" reads a typed line proves both.
 - Open: "keep planning" counts as a hand-over, so a model that then ends on a question in text is
   not sent back; the next message's `reminder_again` is what brings it back to the plan.
+
+## M22 — The CLI matches crowbot's machine keys (planned 2026-12-09)
+crowbot `main` (KEYS-01..05) gives every key a role. A machine's `crow_` key, from pairing or from a
+signup that names its machine, may spend through `/v1` and read the account, but not change it:
+no revoking, no balance fallback, no top-up. Only the account number can, in the chat; after
+crowbot's K4, machines paired before lose that too. aac4589 and d9d4eaf took the key in; three
+things still assume the old powers. Signup says the number is saved in `auth.json`, which now
+holds the machine's key. `/account` offers revoke and fallback to a key crowbot refuses them to,
+and `key_cannot`'s hint then says to pair again. The fake lets any key do both, so a pty test
+passes on what crowbot refuses. Chosen with the user: the number stays shown once and kept
+nowhere here, and the words say so; on `/signup` the first Esc warns, the second closes.
+- [x] 22.1 the fake knows what each key may do: `can` per key on `/api/me` and `/api/me/keys`,
+      403 `key_cannot` on revoke and fallback without `manage`, `DEVICE_KEY` shaped `crow_`
+- [x] 22.2 `/account` offers only what the key may do (`Me::may`, absent `key` = everything);
+      `key_cannot`'s hint covers spending and changing the account
+- [x] 22.3 signup says what this machine keeps (`SignedUp::kept`, words by kind); the `/signup`
+      card warns once on Esc when the number is kept nowhere here
+- [x] 22.4 README, the key pile-up `CEILING:`, and what M22 learned
+- e2e (auth flows): one local batch after 22.3, 73 of 74 passed. The one failure was the new
+  machine-key `/account` test's own waits, not the code; that test was fixed and run alone.
+
+**Learned**
+- crowbot already says what each key may do (`/api/me`'s `key.can`, `/api/me/keys`'s `can`), but
+  the CLI read it only at login. Offering an action means asking `Me::may`, not guessing from a
+  key's name or shape.
+- The fake accepted every key on every route, so a pty test revoked with a machine's key and
+  passed on what crowbot refuses. A fake has to refuse what the server refuses, by the same rule.
+- Words that say where something is stored are behaviour. "A copy is in {path}" became false when
+  aac4589 changed what signup stores, and no test noticed. Words like that are now picked by what
+  was actually stored (`SignedUp::kept`).
+- In a pty, a notice that repeats the card's own words has to be counted, not just found; and at
+  100 columns the last words of a long line wrap.
+- Open: re-pairing one machine fills its account's live keys (`CEILING:` at `auth::pair`).
+  `[replace].device` says "can be paired again", which assumes the number is at hand. The release
+  to `prod` waits for the user's go, before crowbot's deploy 2.
+
+## M23 — Our own gaps, and the small fixes (planned 2026-12-31)
+tlw2's PR #5 offers about 20,000 lines on top of M22. Gone through group by group with the user: a
+keep list, written fresh here in five milestones (M23 to M27), nothing merged and nothing pasted.
+Reading it also showed two gaps of our own, which go first. `data/hidden_env.toml` promises that no
+program crowbot starts can read its key, but git at session start, kuna, the editor and the browser
+opener inherit it. And a forum's login cookie stays in the jar the page fetches use, so after a
+logout the "guest" calls still go out logged in. The rest are small, and most of them close a
+`CEILING:`.
+- [x] 23.0 the fakes' replies (SSE turns, forum XML) in `tests/common/`, one copy for unit and e2e
+- [x] 23.1 one builder in `io/proc/` makes every command: the hidden names off, then the caller's
+      `unset`, then its `env`, so an MCP server's explicit `env` still wins
+- [x] 23.2 forum calls go through a client without a cookie jar; pages keep theirs
+- [x] 23.3 what a helper prints is read up to a limit, past it an error; a command that floods its
+      output waits for crowbot instead of filling its memory
+- [x] 23.4 a page is cut while it downloads (`max_body` in cffetch), and webfetch says so
+- [x] 23.5 an edit keeps each line's own CRLF or LF; the fuzzy match has a budget, and running out
+      is no match, never an ambiguous one that looks unique
+- [x] 23.6 a refusal says whether a rule or the mode's lock refused
+- [x] 23.7 a file a command names is asked about where the shell is, not in the project (a hole found
+      on the way: `cd` runs unasked, and the next call's `cat` was then read as a project file's);
+      bash follows every `cd` it can read, not just a leading one
+- [x] 23.8 grep takes `literal` and `multiline`
+- [x] 23.9 `wl-copy` on Wayland; `login` keeps a stored key that still works; typing filters
+      `/resume`; `update --check`
+- [x] 23.10 README, one e2e run, and what M23 learned
+- e2e (auth, process start): one local batch after 23.9, all 75 and the battery's own 4 passed.
+
+**Learned**
+- A promise in a data file holds only if one place keeps it. `hidden_env.toml` said "no program",
+  and every place that starts one had to remember it; some did not. Now there is one builder, and
+  a new place cannot forget.
+- What a permission check resolves and where the command runs must be the same folder. `cd` ran
+  unasked and the shell stayed there, while the next call's files were still read against the
+  project, so `cat id_rsa` after `cd ~/.ssh` was let through in MANUAL and PLAN. The folder is now
+  taken when a call is checked, and the call runs in that one.
+- A client with a cookie jar sends what it kept whenever the caller sets no cookie. Leaving the
+  header off is not logging out; forum calls have a client without a jar.
+- Limits were measured before they were set. `kuna functions` prints tens of MB on a large binary,
+  so a helper may print 64 MiB, and a single block over about 7,000 characters needs more than 50M
+  cells of the fuzzy match, so its budget is 400M (0.28 s in a release build).
+- A fuzzy match that runs out of budget has to say "no match". Stopping early with one candidate in
+  hand would call an ambiguous edit unique.
+- In a pty, Esc and the next key sent together are Alt and that key. Wait for what Esc does first.
+- Open: `max_body` has to go into the upstream cffetch before the next re-sync. The Windows lines
+  touched here (`after_exit`, the PowerShell tests) were read, not compiled; CI builds them.
+
+## M24 — MCP servers that recover, and start in the background (planned 2026-12-31)
+A server that stops stays stopped for the whole session, a slow one holds the first screen for up to
+`mcp.start_secs`, one odd schema makes the vendor refuse every request, and the servers found in
+other apps are all taken or all left. Each is a `CEILING:` we set ourselves; tlw2's PR #5 lifts them
+its own way, and this is ours. Two rules hold throughout: a call that may have changed something is
+never made twice, and an unchanged tool list goes out as the same bytes, so the vendor's cache of
+the prompt holds.
+- [x] 24.1 each server found in other apps is asked about on its own
+- [x] 24.2 a schema the vendors refuse is repaired where that loses nothing (an array without
+      `items`, a property that is just `true`), else its tool is left out and said once; a tool the
+      `tools` setting excludes is never mentioned
+- [x] 24.3 the run takes the tools once per request from a holder, no behaviour change; a subagent
+      keeps the list it started with
+- [x] 24.4 a server that stopped is started again, at most `mcp.restarts` times a session; its call
+      is made again only if it never went out or the server, started again, still calls the tool
+      read-only; either way the model hears that the server lost what it held
+- [x] 24.5 `tools/list_changed`: listed again before the next request, that server's tools replaced
+      where they stand
+- [x] 24.6 servers start behind the welcome screen, and the first turn waits for them; `/status`
+      says "starting"
+- [x] 24.7 README, one e2e run, a session by hand with a slow server, and what M24 learned
+- e2e: one local batch after 24.6, all 79 and the battery's own 4 passed. By hand: the screen is up
+  while a server that takes 20 s starts, Esc ends the wait, and quitting leaves no process behind.
+
+**Learned**
+- Whether a call may be made again is two questions, not one: could it have happened already, and
+  is it still what was let through. A server that comes back as another version can list the same
+  tool as one that writes, so both are asked of the server as it runs now.
+- A 404 for our session is the one failure that proves a call was not acted on. Every other end of a
+  connection leaves that open, and then only a read may be repeated.
+- `Rpc` looked whether the server was gone before it began to wait, so one that stopped in between
+  left the request to wait out its limit. Look after the wait is set up.
+- Two parts that wait for one start must not both be able to drive it: with a `OnceCell`, Esc in the
+  turn would have killed the servers it was waiting for. One part starts, the others watch.
+- Moving the servers behind the screen meant moving when the system prompt is written. It is written
+  once, by the first turn that knows the servers, since a second version costs the vendor's cache.
+- Open: a server at a URL can only say its tools changed on an answer, as there is no GET stream
+  (`CEILING:` in `mcp/http.rs`). A stop is noticed by the next call, not when it happens.
+
+## M25 — The agent loop: edits in order, checks without git, work in the background (planned 2026-12-31)
+A reply that writes a file and edits it in the same breath fails, since both are cleared before
+either runs. The configured check only runs where git keeps snapshots. A summary forgets the open
+todos. A dev server dies with the command that started it, and a subagent that answered cannot be
+asked again. The ideas are from tlw2's PR #5, the code is ours. What the user approved stays what
+runs: working in the background asks as the same command does, and a job never outlives the session.
+- [x] 25.1 the calls after an edit in the same reply wait for it; shell and `task` calls still run
+      together
+- [x] 25.2 the configured check runs after any change, with or without git; commands that only
+      inspect are none
+- [x] 25.3 a summary carries the open todos; the kept tail is a share of a small window; sizes count
+      only what is sent; the model is told not to call tools while it summarises
+- [x] 25.4 one live list of what runs beside the conversation, subagents first: `/jobs`, `/jobs stop`
+- [x] 25.5 `background: true` on bash, and `bash_job` to read or stop what it started; jobs end on
+      `/new` and with the session
+- [x] 25.6 `task_id` on `task` goes on with a subagent that has answered
+- [x] 25.7 README, one e2e run, a session by hand with a background job, and what M25 learned
+- e2e: one local batch after 25.6, all 81 and the battery's own 4 passed. By hand: the permission
+  card says that a command runs on, `/jobs` and the model name it by the same number, and the card
+  of `bash_job` left that number out until it was fixed.
+
+**Learned**
+- What counts as a change was asked in three places by permission name alone, so `git log` took a
+  snapshot. An ask now answers for itself, and the snapshot, the check and the tests agree.
+- The kept tail was measured with what a result keeps for the card (a whole diff), which the model
+  is never sent. Sizes are now taken from the request's own form.
+- A turn's undo and a new conversation share `Shared::start_over`. Stopping background commands
+  there would have let `/undo` kill a server that an earlier prompt started.
+- A total read back from a file is not what a call cost. Going on with a subagent would have billed
+  its first answer twice, so a call reports what it added.
+- Open: the model hears that a background command ended only when it looks. /undo leaves one running
+  (`CEILING:` in `live/jobs.rs`).
+
+## M26 — Tools: GitHub's search, pages that need a browser, and zword (planned 2026-12-31)
+The model finds code on GitHub by guessing URLs for webfetch, a page drawn by a script comes back
+empty, and `decompile` has no answer where zword would. Each is a program or a service the user may
+have, so each is there only where it works: a tool costs every request its schema. The ideas are
+from tlw2's PR #5, the code is ours.
+- [x] 26.1 `github_search`: each kind of thing to find is a table in its data file; its own
+      permission, which PLAN allows as it allows webfetch; `explore` has it; the prompt says when a
+      token goes along
+- [x] 26.2 webfetch draws a page with obscura where that is installed; it reaches a private address
+      only when that is the host asked for
+- [x] 26.3 `zword`, listed only where it is installed; its commands and their flags are data, and a
+      command takes no flag but its own
+- [x] 26.4 README, one e2e run, and what M26 learned
+- e2e: one local batch after 26.3, all 81 and the battery's own 4 passed. By hand: the
+  `github_search` card names the token that goes along. The places of GitHub's fields were checked
+  against real answers for repositories, issues, commits and users; code needs a token, so its
+  fields are from GitHub's documentation. obscura and zword were not run: their command lines are
+  from their own reference and source, and stand-ins answer for them in the tests.
+
+**Learned**
+- A page is fetched first and drawn only when it has scripts, so a page of plain text starts no
+  browser, and a browser that fails still leaves what was fetched.
+- zword says why it failed on stdout, as JSON, and only a refused command line on stderr. Reading
+  stderr alone, as for kuna, would have left the model with "it exited with an error".
+- An option the model may set is a way around the permission when it can name a file. zword's
+  commands take only the options listed with them, and `--` ends the options before the model's text.
+
+## M27 — The session and its commands: undo beside input, what went on, and what it may cost (planned 2026-12-31)
+Putting files back holds the screen still, a stale model list holds up the start, and nothing in a
+session says what it changed, where its money went or why a call would be refused. A run can spend
+without end. The ideas are from tlw2's PR #5, the code is ours. A cap is off until it is set, and a
+session file written before this one loads as it did.
+- [x] 27.1 /undo and /retry put the files back beside input; until they are back Enter leaves the
+      text where it is, and quitting waits
+- [x] 27.2 a stale model list is used at once and fetched anew behind the session, up to an age;
+      `crowbot models` still waits for the current one
+- [x] 27.3 on the command line a name that only a session has, with words after it, is a prompt
+- [x] 27.4 commands: `/doctor`, `/stats`, `/diff`, `/permissions <permission> <target>` and
+      `crowbot trust status|allow|revoke`
+- [x] 27.5 `[budget]`: a cap for a prompt and one for a session, asked about when reached; a run
+      that cannot ask ends with the outcome `budget`
+- [x] 27.6 README, one e2e run, and what M27 learned
+- e2e: one local batch after 27.5, all 86 and the battery's own 4 passed; the scenarios for
+  `doctor` and `permissions` came after it and passed. By hand: the screens of `/stats` and of the
+  question at a cap, and what `doctor` and `permissions` print.
+
+**Learned**
+- AUTO passes over deny rules by design, which is easy to forget. `/permissions` names the rule it
+  passes over.
+- /diff takes a snapshot beside a prompt that may take its own, and two at once would meet on the
+  shadow's one index and switch /undo off. Taking one now waits for the other.
+- A `"""` string in TOML drops its first newline, so a blank line at its start is lost. `/stats` ran
+  its two tables together; only its screen showed it, as the test had left those lines out.
+- The caps needed the count the bottom bar kept for itself. The meter keeps the one count now, and
+  it includes a summary that failed after it was paid for.
+- Open: a reply's cost is known when it has arrived, so replies under way go past a cap.
+
+## M28 — What was built, against the real thing (planned 2026-12-31)
+M23 to M27 were tested against stand-ins, whose answers are ours. Here the real programs, servers
+and models answer. What is worth asking again is `make live`, never in CI; each fault found is a
+fix with its own test.
+- [x] 28.1 zword: every command on binaries whose source is known, and how fast its store grows
+- [x] 28.2 obscura: pages with scripts, slow ones, ones that hang, and a private address
+- [x] 28.3 two public MCP servers behind the welcome screen, one killed and started again
+- [x] 28.4 `github_search`: every kind, code with a token
+- [x] 28.5 a real dev server in the background, and session files from October
+- [x] 28.6 real models, $1 at most: `make smoke`, the MCP suite, the vaults with and without zword,
+      short sessions on what the loop can do now, and one summary per vendor
+- [x] 28.7 the code suite, beside the released version on the same model at the same time
+- [x] 28.8 README and what M28 learned
+- 28.6 cost about $0.56. The MCP suite did 16 of 16 (34 of 39 in October), the vaults 6 of 6 both
+  ways, in 31 s each with zword and 36 s without: too close to call on six runs.
+- 28.7: October's model is no longer served, so its 87 of 90 cannot be repeated. v0.2.0-12 and this
+  version ran the suite side by side on `deepseek-v4.1-flash` instead: 88 and 86 of 90, 8.6 turns
+  each, $0.14 each. Two of the new one's four failures were the vendor's `upstream_error` after
+  minutes of silence, both on `mi-plan-windowed-strict`; five more tries of it each: 5 of 5 both.
+  The new one's run is `bench/baseline/` now.
+- e2e: one local batch after 28.6; 85 of 86 passed, the last once its test was fixed, and the
+  battery's own 4. `make live`: all 8. All 516 session files of October are gone on with.
+
+**Learned**
+- A vendor's own limits are data to doubt. Kimi K3.1 Pro lists its whole window as its longest
+  reply, so the room left was none and every request was summarised first, since M5.
+- `tool_choice: "none"` is not free: DeepSeek, Kimi and Gemini leave the tools out of the prompt
+  then, and GPT misses its cache. Of 12 such requests 2 were cached at all; without it, all 12.
+- One session per vendor proves nothing about a cache, as Kimi's came and went by itself. The same
+  request both ways, thrice, each time with a start of its own, settled it in two minutes.
+- obscura waits about a second for a page's data unless it is told to wait for the network.
+- zword's store is about 1.7 times the files it took in.
+- Which of two ready branches a `select!` takes is chance. Where one is a stop, it goes first.
+- `cargo test --bins` leaves the `crowbot` binary as it was: build it before trying it by hand.
+- A baseline is only as lasting as its model. Running the released binary beside the new one asks
+  what matters, whether the change made anything worse, and the vendor's bad hours hit both.
+- Open: an `upstream_error` that comes before any of the reply ends the run, and could be retried.
+- Open: without a token `github_search` still offers code, which GitHub then refuses (6 of 6 tries).
+- Open: without kuna the model still calls `decompile` first (all 12 vault runs), also where zword is
+  installed, and loses a turn to being told so.
+- Open: Wayland's clipboard, as `wl-copy` is not on this machine; the Windows lines, until CI runs.

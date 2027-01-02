@@ -24,6 +24,26 @@ reason = "a server's own words past this crowd a one-line notice"
 value = 30
 reason = "a page or forum call slower than this is not worth waiting for"
 
+[http.fetch_max_bytes]
+value = 5242880
+reason = "larger pages are rarely text a model can use, and a forum's page of posts is far smaller"
+
+[webfetch.quiet_secs]
+value = 15
+reason = "the slowest of ten real pages went quiet in 7 seconds; one that polls never does, and is drawn as it stands after this"
+
+[webfetch.draw_secs]
+value = 45
+reason = "obscura's own wait for the page (http.fetch_timeout_secs), the five seconds it lets one settle, and its start"
+
+[github.hits]
+value = 20
+reason = "a page of results the model can weigh at a glance; it can ask for the next"
+
+[github.field_chars]
+value = 200
+reason = "a description or a matching line in full, and not a file's whole paragraph"
+
 [models.fetch_timeout_ms]
 value = 2500
 reason = "on the startup path a stale model list beats a slow start (same bound as crowbot's opencode plugin)"
@@ -31,6 +51,10 @@ reason = "on the startup path a stale model list beats a slow start (same bound 
 [models.cache_ttl_secs]
 value = 3600
 reason = "prices and limits change without a deploy, but not by the minute"
+
+[models.cache_max_secs]
+value = 604800
+reason = "a session starts on a list this old while the live one is fetched; past a week models come and go, so it waits"
 
 [chat.headers_timeout_secs]
 value = 120
@@ -96,6 +120,10 @@ reason = "/account sums this many days of usage, the window crowbot's own statem
 value = 3
 reason = "the models /account names by spend; the total above them covers the rest"
 
+[jobs.max]
+value = 16
+reason = "background commands listed at once, each a tree of processes or the output of one that ended; the oldest that ended makes room, and past this many running a new one is refused"
+
 [compaction.keep_tokens]
 value = 20000
 reason = "the latest turns a summary keeps word for word, enough for the work in hand and its last tool results"
@@ -112,9 +140,17 @@ reason = "subagents of one run that ask crowbot at once; the smoke account's pla
 value = 1
 reason = "subagents start no subagents of their own: a tree of them spends fast and is hard to follow"
 
+[compaction.keep_pct]
+value = 25
+reason = "the most of a small model's window those turns may take, so that a summary makes room there too"
+
 [compaction.threshold_pct]
 value = 85
 reason = "a request past this share of the window, after the model's room to reply, summarises first: the rest is for the next tool results"
+
+[compaction.reply_pct]
+value = 30
+reason = "the most of the window kept free for a reply: some models list their whole window as their longest one, and 30% is past what any other lists"
 
 [compaction.length_overflow_pct]
 value = 95
@@ -131,6 +167,10 @@ reason = "a server started through npx may fetch its package first; past this it
 [mcp.stop_ms]
 value = 2000
 reason = "time a server gets to finish once its stdin closes, before it is ended, and to close stderr once it is gone"
+
+[mcp.restarts]
+value = 3
+reason = "how often one server is started again in a session; one that stops more often than that will again"
 
 [mcp.line_bytes]
 value = 8388608
@@ -159,6 +199,18 @@ reason = "what one server says of how to use its tools; Claude Code keeps as muc
 [mcp.call_secs]
 value = 120
 reason = "a tool call a server has not answered by then is not coming; `timeout_secs` per server"
+
+[proc.capture_bytes]
+value = 67108864
+reason = "what a helper prints is held whole in memory; the longest real answer is kuna's list of a huge binary's functions, tens of MB"
+
+[proc.output_chunks]
+value = 64
+reason = "reads of a command's output (8 KiB each) waiting to be handled; past this the command waits, so a flood cannot fill crowbot's memory"
+
+[proc.clipboard_ms]
+value = 2000
+reason = "wl-copy takes the text and returns at once; one that has not by then is stuck on a compositor that will not answer"
 
 [snapshot.timeout_secs]
 value = 30
@@ -272,13 +324,17 @@ reason = "a spill the model can page through; a command printing forever stops f
 value = 7
 reason = "a spill is read in the turn that made it; older ones only fill the disk"
 
-[tools.webfetch_max_bytes]
-value = 5242880
-reason = "larger pages are rarely text a model can use"
-
 [tools.decompile_timeout_secs]
 value = 120
 reason = "kuna decompiles a function in well under a second; two minutes covers a huge binary or a slow mode before something is wrong"
+
+[tools.zword_timeout_secs]
+value = 120
+reason = "zword answers `preparing` once its own two seconds are up; only taking in a huge file goes on past them"
+
+[tools.zword_store_bytes]
+value = 1073741824
+reason = "zword keeps about 1.7 times the size of each file it analysed, so this holds some 600 MB of them; one dropped is analysed again in seconds"
 
 [update.check_interval_secs]
 value = 86400
@@ -312,6 +368,10 @@ reason = "a fuzzy match this much longer or shorter than the text it replaces is
 value = 20000
 reason = "edit distance is quadratic; longer texts count as unlike, both as block middles and as closest lines"
 
+[edit.match_max_cells]
+value = 400000000
+reason = "edit-distance cells one block match may spend over the whole file: a single pair of the longest texts compared (similarity_max_chars squared), well under a second"
+
 [edit.hint_max_cells]
 value = 2000000
 reason = "edit-distance cells the closest-line hint may spend over the whole file; past this it is skipped"
@@ -331,6 +391,10 @@ reason = "markdown narrower than this leaves prefixes and borders no room for a 
 [text.min_column]
 value = 3
 reason = "a table column shrunk past this loses what it held; a letter and the … still say it"
+
+[tui.diff_lines]
+value = 2000
+reason = "about forty screens; a longer diff is read in an editor, and each line is highlighted here"
 
 [tui.frame_ms]
 value = 16

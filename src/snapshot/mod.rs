@@ -7,6 +7,7 @@
 
 mod git;
 
+use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
 
 use serde::Deserialize;
@@ -43,6 +44,8 @@ pub struct Shadow {
     git: Option<Git>,
     /// Why snapshots are off: never on, or stopped after a failure.
     off: Mutex<Option<String>>,
+    /// Held while a snapshot is taken: two at once fight over the one index.
+    taking: tokio::sync::Mutex<()>,
 }
 
 /// What a restore put back.
@@ -62,15 +65,24 @@ struct Change {
     added: bool,
 }
 
+/// git, and the work tree the project is in, or why its files cannot be put back.
+pub async fn repository(paths: &Paths) -> Result<(PathBuf, PathBuf), String> {
+    let program = io::proc::find(&DATA.candidates).ok_or_else(|| DATA.text.no_git.clone())?;
+    match git::toplevel(&program, &paths.project).await {
+        Some(work) => Ok((program, work)),
+        None => {
+            let project = paths.project.display().to_string();
+            Err(fill(&DATA.text.not_a_repo, &[("project", &project)]))
+        }
+    }
+}
+
 impl Shadow {
     /// The project's shadow; off when git is missing or the project is no git work tree.
     pub async fn open(paths: &Paths) -> Self {
-        let Some(program) = io::proc::find(&DATA.candidates) else {
-            return Self::none(DATA.text.no_git.clone());
-        };
-        let Some(work) = git::toplevel(&program, &paths.project).await else {
-            let project = paths.project.display().to_string();
-            return Self::none(fill(&DATA.text.not_a_repo, &[("project", &project)]));
+        let (program, work) = match repository(paths).await {
+            Ok(found) => found,
+            Err(why) => return Self::none(why),
         };
         let git = Git {
             dir: paths.snapshots_dir(&work),
@@ -80,6 +92,7 @@ impl Shadow {
         let shadow = Self {
             git: Some(git),
             off: Mutex::new(None),
+            taking: tokio::sync::Mutex::default(),
         };
         if let Err(e) = shadow.prepare(paths).await {
             shadow.stop(&e);
@@ -92,6 +105,7 @@ impl Shadow {
         Self {
             git: None,
             off: Mutex::new(Some(why)),
+            taking: tokio::sync::Mutex::default(),
         }
     }
 
@@ -104,6 +118,7 @@ impl Shadow {
     /// for the session.
     pub async fn take(&self) -> Option<String> {
         let git = self.on()?;
+        let _taking = self.taking.lock().await;
         let taken = async {
             git.run(&args(&["add", "-A"])).await?;
             let out = git.run(&args(&["write-tree"])).await?;
@@ -160,6 +175,25 @@ impl Shadow {
             }
         }
         Ok(restored)
+    }
+
+    /// The unified diff from snapshot `before` to the files as they are now.
+    pub async fn diff(&self, before: &str) -> Result<String, String> {
+        let off = || self.off().unwrap_or_default();
+        let git = self.on().ok_or_else(off)?;
+        let now = self.take().await.ok_or_else(off)?;
+        let out = git
+            .run(&args(&[
+                "diff-tree",
+                "-r",
+                "-p",
+                "--no-ext-diff",
+                "--no-textconv",
+                before,
+                &now,
+            ]))
+            .await?;
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     fn on(&self) -> Option<&Git> {
@@ -294,6 +328,10 @@ mod tests {
         write(&paths, "with space [x].txt", b"changed too");
         write(&paths, "new.txt", b"added");
         io::fs::remove(&paths.project.join("gone.txt")).unwrap();
+        let diff = shadow.diff(&before).await.unwrap();
+        for line in ["-line one\r", "+changed", "+added", "-to be deleted"] {
+            assert!(diff.contains(line), "{line} not in\n{diff}");
+        }
         // The home inside the project is never part of a snapshot.
         io::fs::make_dir(&paths.home).unwrap();
         io::fs::write_atomic(

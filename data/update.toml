@@ -2,6 +2,7 @@
 [text]
 updated = "crowbot updated to {to} (from {from})."
 up_to_date = "Already the newest release, {tag}."
+available = "crowbot {to} is out (this is {from}). `crowbot update` installs it."
 development = "A development build has no release to update from; install a release to get updates."
 listing = "The release list did not load: {error}"
 no_platform = "Releases have no build for this platform ({os} {arch})."

@@ -8,7 +8,12 @@ scope = ["cli", "session"]
 logged_in = "already logged in; run `{logout}` first, or pass --force if the current key is saved elsewhere"
 creating = "Creating a crowbot account (solving a proof-of-work challenge)…"
 number = "\nYour account number:  {number}\n\n{about}\n"
-about = "It is your login and API key. No email, no recovery: store it in a password manager now. A copy is in {path}."
-next = "Next: fund it at {chat}."
+next = "Next: sign in at {chat} with the number and fund it."
 confirm = "Type its last {n} digits to confirm you saved it: "
 mismatch = "That does not match; check what you saved."
+
+# By what this machine kept at {path}: the number, from a crowbot that hands over no key, else
+# only its own key.
+[text.about]
+account = "It is your login and API key. No email, no recovery: store it in a password manager now. A copy is in {path}."
+device = "It signs you in to the chat at {chat}, where you top up and manage the account. No email, no recovery, and it is not kept on this machine: store it in a password manager now. This machine keeps only its own key, in {path}, which can spend but not change the account."

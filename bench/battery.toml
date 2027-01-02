@@ -24,12 +24,12 @@ reason = "a task's check is its repo's test suite; a cold Rust build of one is a
 
 # M9's corpus: tool use on real repositories.
 [suites.code]
-model = "glm-5.3-flash-crow"
+model = "deepseek-v4.1-flash"
 repeats = 3
 
 [suites.code.cap_micros]
-value = 60000000
-reason = "the most one full run may spend; 90 runs are estimated at about $8"
+value = 3000000
+reason = "90 runs of this model cost $0.14 (2027-01-01); twenty times that is a runaway or a dearer MODEL"
 
 # M11's: simulated MCP servers (bench/mcp/), with the cheapest model, to see what a weak one
 # makes of them.

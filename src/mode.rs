@@ -177,7 +177,7 @@ pub fn find(id: &str) -> anyhow::Result<&'static Mode> {
 mod tests {
     use super::*;
     use crate::config::settings::default_rules;
-    use crate::permission::gate::{Ask, Decision};
+    use crate::permission::gate::{Ask, By, Decision};
 
     #[test]
     fn a_command_lock_matches_it_alone_or_with_arguments_in_file_order() {
@@ -262,7 +262,10 @@ mod tests {
             (
                 "plan",
                 Ask::new("edit", "src/a.rs"),
-                Decision::Deny("edit src/a.rs".into()),
+                Decision::Deny {
+                    what: "edit src/a.rs".into(),
+                    by: By::Mode,
+                },
             ),
             (
                 "plan",
@@ -273,7 +276,10 @@ mod tests {
             (
                 "plan",
                 Ask::new("bash", "cargo run"),
-                Decision::Deny("bash cargo run".into()),
+                Decision::Deny {
+                    what: "bash cargo run".into(),
+                    by: By::Mode,
+                },
             ),
             ("manual", Ask::new("webfetch", "docs.rs"), Decision::Ask),
             ("plan", Ask::new("webfetch", "docs.rs"), Decision::Allow),
@@ -344,7 +350,10 @@ mod tests {
             action: Action::Deny,
         });
         let ask = [Ask::new("bash", "rm -rf x")];
-        assert!(matches!(decide("manual", &rules, &ask), Decision::Deny(_)));
+        assert!(matches!(
+            decide("manual", &rules, &ask),
+            Decision::Deny { .. }
+        ));
         assert_eq!(decide("auto", &rules, &ask), Decision::Allow);
     }
 
@@ -361,7 +370,10 @@ mod tests {
             decide("manual", &rules, std::slice::from_ref(&ask)),
             Decision::Allow
         );
-        assert!(matches!(decide("plan", &rules, &[ask]), Decision::Deny(_)));
+        assert!(matches!(
+            decide("plan", &rules, &[ask]),
+            Decision::Deny { .. }
+        ));
     }
 
     #[test]
@@ -373,7 +385,10 @@ mod tests {
             action: Action::Deny,
         });
         let ask = [Ask::new("bash", "git log -p")];
-        assert!(matches!(decide("plan", &rules, &ask), Decision::Deny(_)));
+        assert!(matches!(
+            decide("plan", &rules, &ask),
+            Decision::Deny { .. }
+        ));
         assert_eq!(
             decide("plan", &rules, &[Ask::new("bash", "git status")]),
             Decision::Allow
@@ -387,6 +402,9 @@ mod tests {
             Ask::new("bash", "git status"),
             Ask::new("bash_write", "echo x > f"),
         ];
-        assert!(matches!(decide("plan", &rules, &asks), Decision::Deny(_)));
+        assert!(matches!(
+            decide("plan", &rules, &asks),
+            Decision::Deny { .. }
+        ));
     }
 }

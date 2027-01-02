@@ -1,5 +1,5 @@
 use crate::Sandbox;
-use crate::fake_crowbot::{Fake, PairPoll, Reply};
+use crate::fake_crowbot::{DEVICE_KEY, Fake, PairPoll, Reply};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pairing_saves_a_device_key_that_chat_then_uses() {
@@ -26,6 +26,28 @@ async fn pairing_saves_a_device_key_that_chat_then_uses() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_paired_machine_keeps_its_key_until_crowbot_refuses_it() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    let login = || sandbox.run(&fake.url, &["login"], None);
+    login()
+        .await
+        .success()
+        .stdout_has("Logged in with device key");
+
+    let again = login().await;
+    again
+        .success()
+        .stdout_has("Already logged in with device key …9999");
+    again.stdout_has("run `crowbot logout` first");
+    assert_eq!(fake.hits("/api/pair/start"), 1);
+
+    fake.revoke(DEVICE_KEY);
+    login().await;
+    assert_eq!(fake.hits("/api/pair/start"), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn pairing_waits_out_a_passing_error_and_stops_at_a_final_one() {
     let fake = Fake::start().await;
     let blip = PairPoll::Error {
@@ -38,7 +60,7 @@ async fn pairing_waits_out_a_passing_error_and_stops_at_a_final_one() {
     run.success().stdout_has("Logged in with device key");
     assert_eq!(fake.hits("/api/pair/dev1"), 2);
 
-    let fake = Fake::start().await;
+    let (fake, sandbox) = (Fake::start().await, Sandbox::default());
     fake.pair_polls([PairPoll::Error {
         status: 401,
         kind: "invalid_api_key",
@@ -65,6 +87,23 @@ async fn an_account_number_is_checked_before_it_is_saved() {
     let out = good.success().stdout();
     assert!(out.contains("…3456"), "{out}");
     assert!(out.contains("$12.30"), "{out}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_number_that_is_not_an_api_key_is_not_saved_as_one() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    // A newer account number: it signs in to the chat and reads the account, nothing more.
+    fake.set_me(
+        serde_json::json!({"balance_microdollars": 0, "can_spend": false,
+                                   "key": {"role": "login", "can": ["web", "read", "manage"]}}),
+    );
+    let run = sandbox
+        .run(&fake.url, &["login", "--key", "1234 5678 9012 3456"], None)
+        .await;
+    assert_eq!(run.code(), Some(1));
+    run.stderr_has("pair this machine");
+    assert!(!sandbox.home().join("auth.json").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

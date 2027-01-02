@@ -40,7 +40,7 @@ pub fn replay(
                         let counts = match policy.decide(&one) {
                             Decision::Allow => continue,
                             Decision::Ask => &mut out.asks,
-                            Decision::Deny(_) => &mut out.denies,
+                            Decision::Deny { .. } => &mut out.denies,
                         };
                         counts.add(label(&ask.permission, pattern, subcommands), pattern);
                     }

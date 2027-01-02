@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use futures_util::future::BoxFuture;
+
 use super::Tui;
 use crate::agent::setup::going_on;
 use crate::conversation::message::Message;
@@ -10,9 +12,9 @@ use crate::frontend::tui::feed::Feed;
 use crate::frontend::tui::ui;
 use crate::frontend::tui::view::View;
 use crate::frontend::words;
-use crate::session::entry::Snap;
 use crate::session::transcript::{Resumed, Transcript};
-use crate::session::undo;
+use crate::session::undo::{self, Undone};
+use crate::snapshot::Restored;
 use crate::text::template;
 use crate::text::units;
 
@@ -24,7 +26,7 @@ pub(super) enum Switch {
     Resume(PathBuf),
 }
 
-impl Tui<'_> {
+impl<'a> Tui<'a> {
     /// A conversation read back from its file: shown as it was, with where it stood.
     pub(super) fn resumed(&mut self, messages: &[Message], resumed: &Resumed, gone: Option<&str>) {
         self.feed.replay(messages, &child_messages);
@@ -62,12 +64,13 @@ impl Tui<'_> {
         // Going on with a session put away earlier: it is saved once, as the last one.
         self.earlier.retain(|path| *path != self.session_file);
         self.shared.start_over();
+        let stopped = self.shared.jobs.stop_commands().len();
         let mut gone = None;
         if let Some(resumed) = &resumed {
             match going_on(self.app, &self.catalog, resumed.state.as_ref(), true) {
                 Ok(going) => {
                     if going.choice.id() != self.next.choice.id() {
-                        self.next.switch(&self.app.paths, going.choice);
+                        self.next.switch(going.choice);
                         self.served = None;
                     }
                     self.next.asked = going.effort;
@@ -78,7 +81,7 @@ impl Tui<'_> {
             }
         }
         // AGENTS.md may have changed (/init writes it), and the prompt is read at a start.
-        self.next.reload(&self.app.paths);
+        self.next.reload();
         self.feed = Feed::new();
         self.feed.set_welcome(self.welcome());
         self.view = View::default();
@@ -103,19 +106,17 @@ impl Tui<'_> {
             ),
             None => self.feed.notice(&text.new_conversation, "muted"),
         }
+        if stopped > 0 {
+            self.feed.notice(&text.jobs_stopped.of(stopped), "muted");
+        }
         transcript
     }
 
-    /// Takes back the last prompt and what followed it, files included. The prompt goes back
-    /// in the editor, or, sent `again`, is returned to send; the file keeps both tries.
-    pub(super) async fn take_back(
-        &mut self,
-        transcript: &mut Transcript,
-        again: bool,
-    ) -> Option<String> {
-        let words = &ui::get().undo;
+    /// Takes the last prompt and what followed it off the conversation and the screen; `None`
+    /// when there is none. Its files are still to be put back.
+    pub(super) fn take_back(&mut self, transcript: &mut Transcript) -> Option<Undone> {
         let Some(undone) = undo::undo(transcript) else {
-            self.feed.notice(&words.nothing, "muted");
+            self.feed.notice(&ui::get().undo.nothing, "muted");
             return None;
         };
         // What the model read or was told belongs to the turns taken back.
@@ -125,10 +126,46 @@ impl Tui<'_> {
         self.feed.replay(&transcript.messages, &child_messages);
         self.view = View::default();
         self.context_tokens = last_input(&transcript.messages);
-        if let Some(snapshot) = &undone.snapshot {
-            self.restore(snapshot).await;
+        Some(undone)
+    }
+
+    /// Puts back the files `undone` changed, holding the transcript so that nothing is sent
+    /// before they are; its prompt is to be sent `again`, or goes in the editor.
+    pub(super) fn put_back(
+        &mut self,
+        undone: Undone,
+        transcript: Transcript,
+        again: bool,
+    ) -> BoxFuture<'a, TakenBack> {
+        self.undoing = true;
+        let shadow = self.shadow;
+        Box::pin(async move {
+            let files = match &undone.snapshot {
+                Some(snap) => Some(shadow.restore(&snap.before, snap.after.as_deref()).await),
+                None => None,
+            };
+            TakenBack {
+                transcript,
+                undone,
+                files,
+                again,
+            }
+        })
+    }
+
+    /// Says how the undo went, and returns the transcript with the prompt when it is to be sent
+    /// again; otherwise that goes in the editor.
+    pub(super) fn taken_back(&mut self, back: TakenBack) -> (Transcript, Option<String>) {
+        self.undoing = false;
+        match back.files {
+            Some(Ok(restored)) => self.restored(&restored),
+            Some(Err(why)) => {
+                let text = template::fill(&ui::get().undo.not_restored, &[("why", &why)]);
+                self.feed.notice(&text, "warn");
+            }
+            None => {}
         }
-        if let Some(unsaved) = &undone.unsaved {
+        if let Some(unsaved) = &back.undone.unsaved {
             let text = template::fill(
                 &words::get().unsaved,
                 &[
@@ -138,49 +175,43 @@ impl Tui<'_> {
             );
             self.feed.notice(&text, "warn");
         }
-        if again {
-            self.feed.user(&undone.prompt);
-            return Some(undone.prompt);
+        let prompt = back.undone.prompt;
+        if back.again {
+            self.feed.user(&prompt);
+            return (back.transcript, Some(prompt));
         }
         let draft = self.editor.text();
         let text = match draft.trim().is_empty() {
-            true => undone.prompt,
-            false => format!("{}\n{draft}", undone.prompt),
+            true => prompt,
+            false => format!("{prompt}\n{draft}"),
         };
         self.editor.set_text(&text);
-        self.feed.notice(&words.done, "done");
-        None
+        self.feed.notice(&ui::get().undo.done, "done");
+        (back.transcript, None)
+    }
+
+    fn restored(&mut self, restored: &Restored) {
+        let words = &ui::get().undo;
+        self.feed.notice(&words.restored.of(restored.files), "done");
+        if !restored.kept.is_empty() {
+            let paths = restored.kept.join(", ");
+            let text = template::fill(&words.kept, &[("paths", &paths)]);
+            self.feed.notice(&text, "warn");
+        }
+        for failed in &restored.failed {
+            let text = template::fill(&words.failed, &[("what", failed)]);
+            self.feed.notice(&text, "warn");
+        }
     }
 }
 
-impl Tui<'_> {
-    /// Puts back the files the taken-back prompt changed, and says how that went.
-    async fn restore(&mut self, snapshot: &Snap) {
-        let words = &ui::get().undo;
-        let restored = self
-            .shadow
-            .restore(&snapshot.before, snapshot.after.as_deref())
-            .await;
-        match restored {
-            Ok(restored) => {
-                let text = words.restored.of(restored.files);
-                self.feed.notice(&text, "done");
-                if !restored.kept.is_empty() {
-                    let paths = restored.kept.join(", ");
-                    let text = template::fill(&words.kept, &[("paths", &paths)]);
-                    self.feed.notice(&text, "warn");
-                }
-                for failed in restored.failed {
-                    let text = template::fill(&words.failed, &[("what", &failed)]);
-                    self.feed.notice(&text, "warn");
-                }
-            }
-            Err(why) => {
-                let text = template::fill(&words.not_restored, &[("why", &why)]);
-                self.feed.notice(&text, "warn");
-            }
-        }
-    }
+/// An undo whose files are back, or could not be.
+pub(super) struct TakenBack {
+    pub transcript: Transcript,
+    undone: Undone,
+    /// `None` when the run changed no files.
+    files: Option<Result<Restored, String>>,
+    again: bool,
 }
 
 /// Input tokens of the last request in `messages`, for the bar's share of the window.

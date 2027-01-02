@@ -40,6 +40,12 @@ max_lines = 20
 body = "tail"
 max_lines = 8
 
+[bash_job]
+title = ["action", "job"]
+title_join = " "
+body = "tail"
+max_lines = 8
+
 [glob]
 body = "summary"
 summary = { count = "files", one = "{n} file", many = "{n} files" }
@@ -61,8 +67,20 @@ summary = { count = "paths", one = "{n} path", many = "{n} paths" }
 body = "head"
 max_lines = 3
 
+[github_search]
+title = ["kind", "query"]
+title_join = " · "
+body = "summary"
+summary = { count = "hits", one = "{n} hit", many = "{n} hits" }
+
 [decompile]
 title = ["binary", "function"]
+title_join = " "
+body = "head"
+max_lines = 6
+
+[zword]
+title = ["command", "target", "value"]
 title_join = " "
 body = "head"
 max_lines = 6

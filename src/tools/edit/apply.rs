@@ -4,6 +4,7 @@
 use serde::Deserialize;
 
 use super::TEXT;
+use super::endings;
 use super::find::{self, Fit, Miss};
 use crate::text::template::fill;
 
@@ -27,7 +28,6 @@ pub struct Applied {
 pub fn apply(original: &str, edits: &[EditSpec]) -> Result<Applied, String> {
     let bom = original.starts_with('\u{feff}');
     let body = original.strip_prefix('\u{feff}').unwrap_or(original);
-    let crlf = body.contains("\r\n");
     let content = body.replace("\r\n", "\n");
 
     let mut replacements = Vec::new();
@@ -107,11 +107,7 @@ pub fn apply(original: &str, edits: &[EditSpec]) -> Result<Applied, String> {
     if text == content {
         return Err(TEXT.no_change.clone());
     }
-    // CEILING: a file mixing CRLF and LF comes back all CRLF; per-line endings would need
-    // tracking each line's terminator through the replacement.
-    if crlf {
-        text = text.replace('\n', "\r\n");
-    }
+    text = endings::restore(body, &content, &text);
     if bom {
         text.insert(0, '\u{feff}');
     }

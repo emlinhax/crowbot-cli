@@ -1,12 +1,13 @@
 //! `/signup` inside a session: create an account in a card, show its number once, and have its
-//! last digits typed back before the card closes. The proof of work is a `Job` the session loop
-//! runs beside input; closing the card drops it, which stops the search.
+//! last digits typed back before the card closes; where the number is kept nowhere here, Esc
+//! warns once first. The proof of work is a `Job` the session loop runs beside input; closing the
+//! card drops it, which stops the search.
 
 use futures_util::future::BoxFuture;
 
 use crate::api::error::said;
 use crate::app::App;
-use crate::auth::{self, SignedUp};
+use crate::auth::{self, ByKind, KeyKind, SignedUp};
 use crate::commands::signup::{self, confirms};
 use crate::config::paths::Paths;
 use crate::frontend::tui::boxed::{self, boxed};
@@ -23,7 +24,7 @@ use crate::text::template::fill;
 
 pub struct Signup {
     stage: Stage,
-    /// Where the number is saved, as the card names it.
+    /// Where this machine's key is saved, as the card names it.
     path: String,
 }
 
@@ -35,11 +36,14 @@ enum Stage {
     Creating,
     /// Whether to try again after a failure.
     Failed(Choice),
-    /// The new number, saved already, and the line its last digits are typed into.
+    /// The new number, the line its last digits are typed into, what this machine kept, and
+    /// whether Esc has warned that the number is kept nowhere here.
     Shown {
         number: String,
         formatted: String,
         input: Editor,
+        kept: KeyKind,
+        warned: bool,
     },
 }
 
@@ -92,9 +96,11 @@ impl Signup {
     }
 }
 
-/// That the account `number` is saved at `path`, worded by `template`.
-fn saved(template: &str, number: &str, path: &str) -> String {
-    fill(template, &[("hint", &auth::hint(number)), ("path", path)])
+/// That the account `number` was made and what this machine `kept` of it at `path`, worded by
+/// `templates`.
+fn saved(templates: &ByKind, kept: KeyKind, number: &str, path: &str) -> String {
+    let hint = auth::hint(number);
+    fill(templates.get(kept), &[("hint", &hint), ("path", path)])
 }
 
 fn create() -> Next {
@@ -115,9 +121,15 @@ impl Card for Signup {
             },
             // Only cancelling is left, and the session does that.
             Stage::Creating => Next::Stay,
-            Stage::Shown { number, input, .. } => match input.field_key(action, key) {
+            Stage::Shown {
+                number,
+                input,
+                kept,
+                warned,
+                ..
+            } => match input.field_key(action, key) {
                 Field::Submit(typed) if confirms(number, &typed) => {
-                    let mut done = saved(&text.done, number, &self.path);
+                    let mut done = saved(&text.done, *kept, number, &self.path);
                     done.push_str(&signup::next());
                     Next::Close(Some(done))
                 }
@@ -125,8 +137,12 @@ impl Card for Signup {
                     *input = Editor::new();
                     Next::Error(signup::mismatch().to_owned())
                 }
-                // The number is saved already; closing early only skips the check.
-                Field::Cancel => Next::Close(Some(saved(&text.closed, number, &self.path))),
+                // Once closed the number is shown nowhere again.
+                Field::Cancel if *kept == KeyKind::Device && !*warned => {
+                    *warned = true;
+                    Next::Error(text.unsaved.clone())
+                }
+                Field::Cancel => Next::Close(Some(saved(&text.closed, *kept, number, &self.path))),
                 Field::Edited => Next::Stay,
             },
         }
@@ -150,6 +166,8 @@ impl Card for Signup {
                     number: account.number,
                     formatted: account.formatted,
                     input: Editor::new(),
+                    kept: account.kept,
+                    warned: false,
                 };
                 Next::Stay
             }
@@ -171,12 +189,15 @@ impl Card for Signup {
             Stage::Replace(choice) | Stage::Failed(choice) => return choice.render(width),
             Stage::Creating => (vec![Line::styled(signup::creating(), muted)], None),
             Stage::Shown {
-                formatted, input, ..
+                formatted,
+                input,
+                kept,
+                ..
             } => {
                 let mut number = Line::plain(&text.number);
                 number.push(formatted, Style::fg("accent").bold());
                 let mut body = vec![number, Line::default()];
-                let about = Line::plain(signup::about(&self.path));
+                let about = Line::plain(signup::about(&self.path, *kept));
                 body.extend(about.wrap(boxed::inner(width), &Line::default()));
                 body.push(Line::default());
                 body.push(Line::plain(signup::confirm_prompt().trim_end()));
@@ -210,11 +231,25 @@ mod tests {
             .join("\n")
     }
 
-    fn created() -> card::Done {
+    fn created(kept: KeyKind) -> card::Done {
         card::Done::Signup(Done::Created(SignedUp {
             number: "1234567890123456".into(),
             formatted: "1234 5678 9012 3456".into(),
+            kept,
         }))
+    }
+
+    fn esc() -> KeyEvent {
+        press(KeyCode::Esc)
+    }
+
+    /// A card showing the new number, with `kept` saved on this machine.
+    fn shown_number(kept: KeyKind) -> Signup {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::at(dir.path().join("home"), dir.path().to_path_buf());
+        let (mut card, _) = Signup::open(&paths, true, 80);
+        card.finished(created(kept));
+        card
     }
 
     fn enter() -> KeyEvent {
@@ -229,10 +264,14 @@ mod tests {
         assert!(matches!(next, Next::Run(card::Job::Signup(Job::Create))));
         assert!(shown(&card).contains("proof-of-work"));
 
-        assert!(matches!(card.finished(created()), Next::Stay));
+        assert!(matches!(
+            card.finished(created(KeyKind::Device)),
+            Next::Stay
+        ));
         let text = shown(&card);
         assert!(text.contains("1234 5678 9012 3456"), "{text}");
         assert!(text.contains("no recovery"), "{text}");
+        assert!(text.contains("it is not kept on this"), "{text}");
 
         card.insert("9999");
         match card.key(Some(Action::Submit), &enter()) {
@@ -241,7 +280,34 @@ mod tests {
         }
         card.insert("3456");
         match card.key(Some(Action::Submit), &enter()) {
-            Next::Close(Some(done)) => assert!(done.starts_with("Account …3456 created"), "{done}"),
+            Next::Close(Some(done)) => {
+                assert!(done.starts_with("Account …3456 created;"), "{done}");
+                assert!(done.contains("this machine's own key is saved"), "{done}");
+            }
+            _ => panic!("expected the card to close"),
+        }
+    }
+
+    #[test]
+    fn esc_warns_once_before_a_number_kept_nowhere_here_goes() {
+        let mut card = shown_number(KeyKind::Device);
+        match card.key(Some(Action::Escape), &esc()) {
+            Next::Error(said) => assert!(said.contains("will not be shown again"), "{said}"),
+            _ => panic!("expected the warning"),
+        }
+        assert!(shown(&card).contains("1234 5678 9012 3456"));
+        match card.key(Some(Action::Escape), &esc()) {
+            Next::Close(Some(said)) => assert!(said.contains("number is not kept here"), "{said}"),
+            _ => panic!("expected the card to close"),
+        }
+
+        // From a crowbot that hands over no key, the number itself is saved: Esc just closes.
+        let mut card = shown_number(KeyKind::Account);
+        assert!(shown(&card).contains("A copy is in"));
+        match card.key(Some(Action::Escape), &esc()) {
+            Next::Close(Some(said)) => {
+                assert!(said.starts_with("Account …3456 is saved"), "{said}")
+            }
             _ => panic!("expected the card to close"),
         }
     }

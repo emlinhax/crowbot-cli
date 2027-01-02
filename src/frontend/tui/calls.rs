@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn every_section_names_a_real_tool() {
-        let registry = crate::tools::Registry::builtin(None);
+        let registry = crate::tools::Registry::every();
         let names = registry.names();
         for tool in tool_card::tools() {
             assert!(

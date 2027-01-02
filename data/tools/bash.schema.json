@@ -2,7 +2,8 @@
   "type": "object",
   "properties": {
     "command": { "type": "string", "description": "The command line to run" },
-    "timeout": { "type": "integer", "description": "Seconds to wait before stopping it" }
+    "timeout": { "type": "integer", "description": "Seconds to wait before stopping it" },
+    "background": { "type": "boolean", "description": "Keep it running and go on without waiting for it" }
   },
   "required": ["command"]
 }
