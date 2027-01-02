@@ -98,7 +98,7 @@ impl Session {
         });
         let writer = pty.master.take_writer().unwrap();
         Self {
-            screen: vt100::Parser::new(ROWS, COLS, 500),
+            screen: vt100::Parser::new(ROWS.try_into().unwrap(), COLS.try_into().unwrap(), 500),
             written: Vec::new(),
             output,
             writer,

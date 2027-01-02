@@ -64,7 +64,7 @@ minisign = "0.11.0"
 portable-pty = "0.9.0"
 tempfile = "3.27.0"
 tokio = { version = "1.55.1", features = ["net"] }
-vt100 = "0.16.2"
+vt100 = "0.18.1"
 
 # A stand-in MCP server for the e2e suite; release builds ship only `crowbot`.
 [[bin]]
