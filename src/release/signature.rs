@@ -32,7 +32,9 @@ pub struct TestKey {
 #[cfg(test)]
 impl TestKey {
     pub fn new() -> Self {
-        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        // Of the kind the release key is (data/release.toml).
+        let pair = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+            .unwrap();
         let signing = Signing {
             file: super::signing().file.clone(),
             keys: vec![pair.pk.to_base64()],
