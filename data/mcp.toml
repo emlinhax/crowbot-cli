@@ -2,7 +2,7 @@
 # tools join crowbot's. The protocol versions crowbot asks for and accepts, how it introduces
 # itself, and what it says of a server.
 protocol = "2025-06-18"
-accepted = ["2024-11-05", "2025-03-26", "2025-06-18"]
+accepted = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]
 client = "crowbot"
 
 [text]
