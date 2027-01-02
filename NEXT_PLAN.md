@@ -1285,9 +1285,9 @@ marked. PR #3 (keke2di) brings that back; what it left open is done on top of it
 - [x] 29.2 a marked line copies as it was written: wraps, indents and borders stay out of it
 - [x] 29.3 a mark stays on its text while the conversation scrolls and grows; dragging past its edge
       scrolls it
-- [ ] 29.4 pasting on Wayland through `wl-paste`
-- [ ] 29.5 a clipboard that does not answer never holds the session up
-- [ ] 29.6 README; tests in a terminal
+- [x] 29.4 pasting on Wayland through `wl-paste`
+- [x] 29.5 a clipboard that does not answer never holds the session up
+- [x] 29.6 README; tests in a terminal
 - [ ] 29.7 an MCP server that cannot start is one line, and the rest of what it printed a click away
 
 ## M30 — The CLI matches crowbot again (planned 2027-01-02)

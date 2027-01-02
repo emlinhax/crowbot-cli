@@ -79,6 +79,17 @@ impl Sandbox {
         write(&self.project().join(rel), text);
     }
 
+    /// Puts `name`, a shell script of this `body`, before whatever else PATH has by that name.
+    #[cfg(unix)]
+    pub fn put_program(&mut self, name: &str, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = self.user().join("bin");
+        write(&bin.join(name), &format!("#!/bin/sh\n{body}\n"));
+        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::var("PATH").unwrap();
+        self.set_env("PATH", &format!("{}:{path}", bin.display()));
+    }
+
     /// Runs crowbot pointed at `api_url`, with `key` as its env key; with none it has only
     /// what the home stores.
     pub async fn run(&self, api_url: &str, args: &[&str], key: Option<&str>) -> Run {

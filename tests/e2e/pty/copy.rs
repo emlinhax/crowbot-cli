@@ -1,7 +1,7 @@
 //! Copying to the clipboard. Linux only: DISPLAY is cleared, so a copy goes out as OSC 52, which
 //! the test reads. Elsewhere it would hit the developer's clipboard.
 
-use super::harness::{CTRL_C, ESC, ROWS, Session, WAIT, in_session};
+use super::harness::{COLS, CTRL_C, ESC, ROWS, Session, WAIT, in_session};
 use crate::Sandbox;
 use crate::fake_crowbot::{ENV_KEY, Fake, Reply};
 
@@ -221,6 +221,75 @@ async fn the_text_under_a_held_button_stays_while_a_reply_arrives() {
         assert_eq!(s.copied(), "answer");
         // The view follows the reply again.
         s.wait_for("line 60");
+    })
+    .await;
+}
+
+const CTRL_V: &str = "\x16";
+
+/// A Wayland session whose clipboard is what the script `body` prints.
+fn wayland(body: &str) -> Sandbox {
+    let mut sandbox = Sandbox::default();
+    sandbox.set_env("WAYLAND_DISPLAY", "none-of-the-developers");
+    sandbox.put_program("wl-paste", body);
+    sandbox
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paste_on_wayland_adds_its_lines_to_the_editor_and_sends_nothing() {
+    let fake = Fake::start().await;
+    let sandbox = wayland("printf 'one\\ntwo'");
+    in_session(&fake, sandbox, Some(ENV_KEY), |s| {
+        s.send(CTRL_V);
+        s.wait_for("› one");
+        s.wait_for("two");
+        s.type_text("!");
+        s.wait_for("two!");
+        s.send(CTRL_C);
+    })
+    .await;
+    assert!(fake.chats().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_takes_a_paste_and_gives_nothing_it_hides_to_a_copy() {
+    let fake = Fake::start().await;
+    let sandbox = wayland("printf '1234 5678 9012 3456'");
+    in_session(&fake, sandbox, None, |s| {
+        s.wait_for("type /login");
+        s.submit("/login");
+        s.wait_for("Log in to crowbot");
+        s.send("2");
+        s.wait_for("✎");
+        s.send(CTRL_V);
+        let hidden = "•••• •••• •••• 3456";
+        s.wait_for(hidden);
+        let row = s.row_of(hidden);
+        s.drag((row, 0), (row, usize::from(COLS) - 1));
+        assert_eq!(s.copied(), hidden);
+        s.send(ESC);
+        s.wait_gone(hidden);
+        s.send(ESC);
+        s.wait_gone("Log in to crowbot");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clipboard_that_does_not_answer_holds_nothing_up() {
+    let fake = Fake::start().await;
+    let sandbox = wayland("exec sleep 60");
+    in_session(&fake, sandbox, Some(ENV_KEY), |s| {
+        s.send(CTRL_V);
+        s.type_text("still here");
+        s.wait_for("› still here");
+        assert!(
+            !s.contents().contains("Nothing to paste"),
+            "{}",
+            s.contents()
+        );
+        s.wait_for("Nothing to paste");
+        s.send(CTRL_C);
     })
     .await;
 }

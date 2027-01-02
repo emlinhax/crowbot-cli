@@ -9,9 +9,9 @@ use crate::frontend::tui::card::{self, Next};
 use crate::frontend::tui::keymap::{self, Action};
 use crate::frontend::tui::queue::Kind;
 use crate::frontend::tui::select::{Cell, Selection};
-use crate::frontend::tui::{command, forums, layout, palette, ui};
+use crate::frontend::tui::{command, forums, layout, palette};
+use crate::io::clock;
 use crate::io::term::{Button, Input, KeyCode, KeyEvent};
-use crate::io::{clipboard, clock};
 use crate::mode;
 use crate::text::styled::TAB;
 
@@ -82,7 +82,7 @@ impl<'a> Tui<'a> {
                     });
                 match text {
                     Some(text) => self.copy(&text),
-                    None => self.paste_clipboard(),
+                    None => return Step::Work(command::paste()),
                 }
                 Step::Continue
             }
@@ -97,10 +97,8 @@ impl<'a> Tui<'a> {
                     self.copy(&text);
                     Step::Continue
                 }
-                (_, Some(Action::Paste)) => {
-                    self.paste_clipboard();
-                    Step::Continue
-                }
+                // A terminal that hands these keys over does not paste itself.
+                (_, Some(Action::Paste)) => Step::Work(command::paste()),
                 _ => self.key(&key, running, busy),
             },
         }
@@ -157,22 +155,13 @@ impl<'a> Tui<'a> {
     }
 
     /// Hands pasted text to whatever has the keys: the session card, a prompt, else the editor.
-    fn paste(&mut self, text: &str) {
+    pub(super) fn paste(&mut self, text: &str) {
         if let Some(card) = &mut self.panel {
             card.insert(text);
         } else if let Some((_, card)) = self.cards.front_mut() {
             card.insert(text);
         } else {
             self.editor.insert(text);
-        }
-    }
-
-    /// Pastes the clipboard, for the paste keys and a right-click, which the terminal hands
-    /// over instead of pasting itself.
-    fn paste_clipboard(&mut self) {
-        match clipboard::paste() {
-            Some(text) => self.paste(&text),
-            None => self.toast(&ui::get().text.nothing_to_paste),
         }
     }
 

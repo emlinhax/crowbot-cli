@@ -210,7 +210,7 @@ reason = "reads of a command's output (8 KiB each) waiting to be handled; past t
 
 [proc.clipboard_ms]
 value = 2000
-reason = "wl-copy takes the text and returns at once; one that has not by then is stuck on a compositor that will not answer"
+reason = "text is taken or handed over at once; a clipboard that has not by then is stuck on a program or a compositor that will not answer"
 
 [snapshot.timeout_secs]
 value = 30

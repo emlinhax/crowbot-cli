@@ -41,6 +41,13 @@ impl<'a> Tui<'a> {
                 self.account_landed(changes, result);
                 return Step::Continue;
             }
+            Work::Pasted(text) => {
+                match text {
+                    Some(text) => self.paste(&text),
+                    None => self.toast(&ui::get().text.nothing_to_paste),
+                }
+                return Step::Continue;
+            }
             Work::Servers => {
                 self.servers_say();
                 return Step::Continue;
