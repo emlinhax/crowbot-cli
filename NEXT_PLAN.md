@@ -1337,9 +1337,21 @@ one that is gone stops the start before the updater runs.
 - A preset with one rule on a retired model gives way as a whole.
 
 ## M31 — MCP 2026-07-28 (planned 2027-01-02)
-- [ ] 31.1 accept 2025-11-25
-- [ ] 31.2 the version without a handshake, asked for when a server refuses `initialize`
-- [ ] 31.3 the fake server speaks it over both transports; one real server in `make live`
+- [x] 31.1 accept 2025-11-25
+- [x] 31.2 the version without a handshake, asked for when a server refuses `initialize`
+- [x] 31.3 the fake server speaks it over both transports; one real server in `make live`
+
+**Learned**
+- The specification would have a client try the new way first. `initialize` first costs a server of
+  the new version alone one refused message, and leaves every server that works today as it was.
+- Over HTTP the new version is more than `_meta`: a tool may want arguments repeated as headers, and
+  a client that does not do so is refused. The release notes give that half a sentence.
+- The official servers still speak both versions, so none of them shows whether the new one works.
+  The example server does once it is told to refuse the old ones (`tests/e2e/live/everything.mjs`).
+
+**Open**
+- What a server asks back (`input_required`) is told to the model, not put to the user.
+- Changed tools of a server that speaks only the new version are seen once it is started again.
 
 ## M32 — Subagent kinds of the user's own (planned 2027-01-02)
 What PRs #2 (jooaooalmeida) and #4 (keke2di) share. Presets already pick a model per kind.

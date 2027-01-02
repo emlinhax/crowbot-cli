@@ -247,7 +247,8 @@ cached prefix whenever a rule switches to another.
 ## MCP servers
 
 crowbot can use the tools of MCP servers: programs it starts and speaks to over stdin and stdout,
-or servers already running that it reaches at a URL over streamable HTTP. Most need no setup:
+or servers already running that it reaches at a URL over streamable HTTP. It speaks every version
+of MCP from 2024-11-05 to 2026-07-28 (`data/mcp.toml`). Most need no setup:
 crowbot uses the servers your other apps already list (below). To name one yourself, put it in
 `~/.crowbot/config.toml`, or in a trusted project's `.crowbot/config.toml`:
 
@@ -292,8 +293,9 @@ and ask like bash: MANUAL asks (`permission = "mcp"`, `pattern = "github__*"`,
 `action = "allow"` lets a server's tools run), AUTO runs them, and PLAN refuses them unless the
 server marks a tool read-only (`readOnlyHint`), as `/undo` snapshots before any it does not. A tool
 whose schema no request can carry is left out and said once; one a server adds while it runs is
-offered from the next request on. The
-model is sent the text of an answer; images, audio and binary resources are named, not sent. A
+offered from the next request on, or, from a server that speaks only MCP 2026-07-28, once it is
+started again. The model is sent the text of an answer; images, audio and binary resources are named,
+not sent, and a server that asks something back before it answers is told to the model as such. A
 call past its limit, or interrupted, is cancelled at the server. A server that stops is started
 again by the next call, up to `mcp.restarts` times a session, and the model is told that what it
 held open is gone; the call it stopped under is made again only if it never went out or the tool is
@@ -327,7 +329,7 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 | `src/tools/` | One file or folder per tool behind the `Tool` trait, registered in `tools/mod.rs`. |
 | `src/permission/` | Rules (last match wins), the gate that layers them with the mode, the bash command split. |
 | `src/forums/` | Forums: the directory, the sealed store, accounts and the Tapatalk backend. |
-| `src/mcp/` | MCP servers: their config, JSON-RPC over a pair of line channels filled by a program or by streamable HTTP, the handshake, calls, and `discover/`: the servers other apps list and the choice to use them. Their tools as crowbot's are `src/tools/mcp/`. |
+| `src/mcp/` | MCP servers: their config, JSON-RPC over a pair of line channels filled by a program or by streamable HTTP, the handshake or what 2026-07-28 has instead, calls, and `discover/`: the servers other apps list and the choice to use them. Their tools as crowbot's are `src/tools/mcp/`. |
 | `src/models/` | The model catalog (live, cached or bundled) and its table, presets and the rows they show as, and the choice of either by one name (`choice.rs`). |
 | `src/commands/` | One file per command (effect-only ones share `fixed.rs`), registered in `commands/mod.rs`. |
 | `src/frontend/` | What drives a run: `print` (headless) and `tui/` (the session), and the words and tool cards both share. |
@@ -380,7 +382,7 @@ TLS: rustls for crowbot's API, BoringSSL for the web.
 | `make lint` | `cargo fmt --check`, `clippy -D warnings` (includes the io-wrapper rule) |
 | `make test` | unit, snapshot, renderer and data-integrity tests |
 | `make e2e` | binary vs fake crowbot, including PTY sessions and the battery's runner |
-| `make live` | the tools against the real kuna, zword, obscura, `mcp-server-time`, `mcp-server-git` (all on `PATH`) and GitHub (`GITHUB_TOKEN`); the model is scripted, so it costs nothing |
+| `make live` | the tools against the real kuna, zword, obscura, `mcp-server-time`, `mcp-server-git`, `mcp-server-everything` with Node 20 (all on `PATH`) and GitHub (`GITHUB_TOKEN`); the model is scripted, so it costs nothing |
 | `make golden` | rewrite failing goldens and snapshots |
 | `make smoke` | real API round trip, needs `CROWBOT_SMOKE_KEY` (costs a fraction of a cent) |
 | `make battery-setup` | clone the battery's repos into `bench/cache/`, install their dependencies, check every planted bug fails its check (runs the repos' code; needs Node 18.12 or newer) |
