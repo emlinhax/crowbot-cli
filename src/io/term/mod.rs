@@ -95,8 +95,9 @@ fn answer(line: &str, default: bool) -> bool {
 /// Reads a secret from the terminal without echoing it: Enter ends it, Esc or Ctrl+C cancels.
 /// `None` when cancelled. The caller checks `stdin_is_terminal` first.
 pub fn read_secret(prompt: &str) -> io::Result<Option<String>> {
-    out(prompt);
+    // Hidden before asked for: what is pasted the moment the prompt shows must not be echoed.
     let raw = Raw::enter()?;
+    out(prompt);
     let mut secret = String::new();
     let result = loop {
         match crossterm::event::read() {
