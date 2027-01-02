@@ -1290,6 +1290,18 @@ marked. PR #3 (keke2di) brings that back; what it left open is done on top of it
 - [x] 29.6 README; tests in a terminal
 - [x] 29.7 an MCP server that cannot start is one line, and the rest of what it printed a click away
 
+**Learned**
+- A mark has to know where its text is, not where the screen shows it: kept by block and row, it
+  survives scrolling, a streaming reply and a resize without a special case for any of them.
+- Reading the clipboard asks another program for it, and that program can hang. Pasting is work
+  beside the session with a limit, like everything else that waits on someone.
+- The line that names a failure is rarely the last one: Python ends some tracebacks with a ruler, an
+  exception group puts the cause in the middle, Node ends with its version.
+
+**Open**
+- Text only: an image on the clipboard is not pasted.
+- The pull request was written for the classic Windows console; nobody has tried it there since.
+
 ## M30 — The CLI matches crowbot again (planned 2027-01-02)
 crowbot's server moved on for two months. Six of the nine models bundled here are gone, and a saved
 one that is gone stops the start before the updater runs.
@@ -1308,6 +1320,21 @@ one that is gone stops the start before the updater runs.
 - [x] 30.8 `/account` says when the plan ends, what it covers and what is next; `crowbot account`
 - [x] 30.9 tools that cannot work here are not offered: `decompile` without kuna, `github_search`'s
       code without a token
+
+**Learned**
+- A list from a server is not a constant. Every name kept on this side (a remembered model, a
+  configured one, the built-in default) needs something to fall back on for the day it is gone.
+- What can repair a start must not run after it: the updater came after the setup it would have
+  mended.
+- Leaving early can cost more than waiting. crowbot ends a silent vendor after 600 s for free; going
+  after 300 s was charged as an estimate that no cost shown here ever saw.
+- A prompt for a secret that shows before typing is hidden echoes what is pasted at once. A test
+  that failed one time in many was this.
+
+**Open**
+- If the built-in default itself is retired, a fresh install has nothing to fall back on but its
+  update.
+- A preset with one rule on a retired model gives way as a whole.
 
 ## M31 — MCP 2026-07-28 (planned 2027-01-02)
 - [ ] 31.1 accept 2025-11-25
