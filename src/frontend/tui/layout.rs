@@ -99,6 +99,7 @@ mod tests {
             feed.push(Block::Notice {
                 text: format!("n{i}"),
                 role: "muted".into(),
+                more: None,
             });
         }
         feed

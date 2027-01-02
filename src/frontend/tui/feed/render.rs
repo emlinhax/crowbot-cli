@@ -17,8 +17,8 @@ pub fn render(block: &Block, open: bool, width: usize, decor: Decor) -> Vec<Line
         Block::User(text) => user_lines(text, width),
         Block::Reply { md, first } => reply_lines(md, *first, width),
         Block::Markdown(md) => markdown::render(md, width),
-        Block::Notice { text, role } => {
-            Line::styled(text, Style::fg(role)).wrap(width, &Line::default())
+        Block::Notice { text, role, more } => {
+            notice_lines(text, role, more.as_deref(), open, width)
         }
         Block::Tool {
             arguments, result, ..
@@ -74,19 +74,40 @@ fn tool_lines(
         .collect()
 }
 
-/// A thinking header, then the text under a gutter.
-pub fn thinking_lines(mark: &str, header: &str, text: &str, width: usize) -> Vec<Line> {
-    let words = &ui::get().thinking;
-    let muted = Style::fg("muted");
-    let mut lines = vec![Line::styled(format!("{mark} {header}"), muted.clone()).truncate(width)];
-    let gutter = Line::styled(&words.gutter, muted.decor());
-    let style = Style::fg("reasoning").italic();
-    for raw in text.trim().lines() {
-        let mut line = gutter.clone();
-        line.push(raw, style.clone());
-        lines.extend(line.wrap(width, &gutter));
+/// A notice; one with `more` to it is marked as what opens, and shows that under a gutter.
+fn notice_lines(text: &str, role: &str, more: Option<&str>, open: bool, width: usize) -> Vec<Line> {
+    let Some(more) = more else {
+        return Line::styled(text, Style::fg(role)).wrap(width, &Line::default());
+    };
+    let marks = &ui::get().thinking;
+    let mark = if open { &marks.open } else { &marks.closed };
+    let mark = Line::styled(format!("{mark} "), Style::fg(role).decor());
+    let mut line = mark.clone();
+    line.push(text, Style::fg(role));
+    let mut lines = line.wrap(width, &Line::plain(" ".repeat(mark.width())));
+    if open {
+        lines.extend(behind_gutter(more, &Style::fg("muted"), width));
     }
     lines
+}
+
+/// A thinking header, then the text under a gutter.
+pub fn thinking_lines(mark: &str, header: &str, text: &str, width: usize) -> Vec<Line> {
+    let header = Line::styled(format!("{mark} {header}"), Style::fg("muted"));
+    let mut lines = vec![header.truncate(width)];
+    let style = Style::fg("reasoning").italic();
+    lines.extend(behind_gutter(text, &style, width));
+    lines
+}
+
+fn behind_gutter(text: &str, style: &Style, width: usize) -> Vec<Line> {
+    let gutter = Line::styled(&ui::get().thinking.gutter, Style::fg("muted").decor());
+    let lines = text.trim().lines().flat_map(|raw| {
+        let mut line = gutter.clone();
+        line.push(raw, style.clone());
+        line.wrap(width, &gutter)
+    });
+    lines.collect()
 }
 
 /// The user's message on a full-width band, a blank band row above and below it, and the mark

@@ -226,3 +226,30 @@ async fn each_request_repeats_the_one_before_byte_for_byte_and_adds_to_it() {
         assert_eq!(tools, tools_after);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_crashes_is_one_line_and_its_traceback_a_click_away() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    let path = |p: &std::path::Path| p.display().to_string().replace('\\', "/");
+    let server = path(env!("CARGO_BIN_EXE_crowbot-fake-mcp").as_ref());
+    let crash = path(&crate::common::tests_path("fixtures/mcp/traceback.txt"));
+    sandbox.write_home(
+        "config.toml",
+        &format!("[mcp.ida]\ncommand = '{server}'\nargs = ['--crash', '{crash}']\n"),
+    );
+    in_session(&fake, sandbox, Some(ENV_KEY), |s| {
+        s.wait_for("MCP server ida is not running");
+        s.wait_for("\"ConnectionRefusedError: [Errno 111]");
+        assert!(!s.contents().contains("Traceback"), "{}", s.contents());
+        let row = s.row_of("MCP server ida");
+        s.click(row);
+        s.wait_for("│   |     mcp.run(transport=\"stdio\")");
+        s.click(row);
+        s.wait_gone("Traceback");
+        s.submit("/status");
+        s.wait_for("ida not running");
+        assert!(!s.contents().contains("Traceback"), "{}", s.contents());
+    })
+    .await;
+}

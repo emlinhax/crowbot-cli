@@ -21,6 +21,7 @@ use crate::io::term;
 use crate::live::event::{AgentEvent, DeltaKind, Ended, Outcome};
 use crate::live::prompt::{Prompt, Reply};
 use crate::live::state::Shared;
+use crate::mcp::Note;
 use crate::mode;
 use crate::models::preset::Routes;
 use crate::models::{Catalog, Want};
@@ -87,8 +88,8 @@ pub async fn run(
         declined: Mutex::new(Vec::new()),
     };
     let emit = |event: AgentEvent| out.event(event);
-    for (server, note) in mcp.take_notes() {
-        emit(AgentEvent::Mcp { server, note });
+    for note in mcp.take_notes() {
+        emit(AgentEvent::Mcp(note));
     }
     let cx = RunCtx {
         app,
@@ -174,7 +175,7 @@ impl Printer<'_> {
                 AgentEvent::ToolStart {
                     name, arguments, ..
                 } => self.note(&call_line(&words::get().print.child_call, name, arguments)),
-                AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note } => self.warn(note),
+                AgentEvent::Mcp(Note { note, .. }) | AgentEvent::Budget { note } => self.warn(note),
                 _ => {}
             },
             AgentEvent::ToolEnd { result } if result.is_error => {
@@ -218,7 +219,7 @@ impl Printer<'_> {
                 words::get().retrying,
                 *delay_ms as f64 / 1000.0
             )),
-            AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note } => self.warn(note),
+            AgentEvent::Mcp(Note { note, .. }) | AgentEvent::Budget { note } => self.warn(note),
             AgentEvent::Unsaved { path, error } => {
                 self.warn(&fill(
                     &words::get().unsaved,

@@ -16,6 +16,7 @@ use crate::mcp::config::{self, Reach};
 use crate::mcp::http;
 use crate::mcp::protocol::{self, CallResult, DATA, Initialized, ToolInfo, ToolPage};
 use crate::mcp::rpc::{self, Rpc};
+use crate::mcp::why::Why;
 use crate::text::template::fill;
 use crate::text::wildcard::wildcard;
 
@@ -48,7 +49,7 @@ enum Link {
 pub enum Failed {
     /// The server has stopped; `sent` when the call may have reached it before.
     Stopped {
-        why: String,
+        why: Why,
         sent: bool,
     },
     Unanswered(String),
@@ -57,15 +58,16 @@ pub enum Failed {
 impl Failed {
     pub fn why(self) -> String {
         match self {
-            Self::Stopped { why, .. } | Self::Unanswered(why) => why,
+            Self::Stopped { why, .. } => why.line,
+            Self::Unanswered(why) => why,
         }
     }
 }
 
 impl Running {
     /// Starts the server in the project, or reaches it at its URL, and asks for its tools;
-    /// `Err` says why it is not running, with the end of what it printed when it printed anything.
-    pub async fn start(cfg: &config::Server, paths: &Paths, web: &Http) -> Result<Self, String> {
+    /// `Err` says why it is not running.
+    pub async fn start(cfg: &config::Server, paths: &Paths, web: &Http) -> Result<Self, Why> {
         let text = &DATA.text;
         let limits = &limits::get().mcp;
         let limit = cfg
@@ -129,8 +131,7 @@ impl Running {
         self.rpc.closed().is_some()
     }
 
-    /// Calls its tool `tool`, by the server's name for it. One that has stopped fails it at once,
-    /// with the end of what it printed.
+    /// Calls its tool `tool`, by the server's name for it. One that has stopped fails it at once.
     pub async fn call(&self, tool: &str, arguments: Value) -> Result<CallResult, Failed> {
         let params = protocol::call(tool, arguments);
         match self.rpc.request("tools/call", params, self.limit).await {
@@ -199,14 +200,10 @@ fn offered(tools: Vec<ToolInfo>, allowed: Option<&[String]>) -> Vec<ToolInfo> {
 }
 
 /// `why`, with the end of what the server printed on stderr, if it printed anything.
-async fn said(why: &str, stderr: Option<&Stderr>) -> String {
-    let Some(stderr) = stderr else {
-        return why.to_owned();
-    };
-    let stderr = stderr.tail(limits::get().mcp.stop_ms.ms()).await;
-    match stderr.is_empty() {
-        true => why.to_owned(),
-        false => fill(&DATA.text.said, &[("why", why), ("stderr", &stderr)]),
+async fn said(why: &str, stderr: Option<&Stderr>) -> Why {
+    match stderr {
+        Some(stderr) => Why::printing(why, &stderr.tail(limits::get().mcp.stop_ms.ms()).await),
+        None => why.to_owned().into(),
     }
 }
 

@@ -104,7 +104,10 @@ mod tests {
         assert_eq!(tools.now().wire(), before);
 
         let notes = tools.refresh().await;
-        assert!(notes[0].1.contains("a's tool bad is left out"), "{notes:?}");
+        assert!(
+            notes[0].note.contains("a's tool bad is left out"),
+            "{notes:?}"
+        );
         let first = tools.now();
         assert_eq!(first.wire()[..before.len()], before[..]);
         let names: Vec<&str> = first.each_name().skip(before.len()).collect();

@@ -11,10 +11,12 @@ mod rpc;
 mod running;
 pub mod schema;
 pub mod server;
+mod why;
 
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::{BoxFuture, join_all};
+use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::config::paths::Paths;
@@ -25,9 +27,39 @@ use crate::text::template::fill;
 use protocol::DATA;
 use running::Running;
 use server::Server;
+use why::Why;
 
-/// What the user hears once of a server: its name, and whole sentences.
-pub type Note = (String, String);
+/// What the user hears once of a server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Note {
+    pub server: String,
+    /// Whole sentences.
+    pub note: String,
+    /// All the server printed, when `note` says only what matters of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub printed: Option<String>,
+}
+
+impl Note {
+    pub fn new(server: &str, note: String) -> Self {
+        Self {
+            server: server.to_owned(),
+            note,
+            printed: None,
+        }
+    }
+
+    /// `words` about `server`, which failed because of `why`.
+    fn of(server: &str, words: &str, why: &Why) -> Self {
+        Self {
+            printed: why.printed.clone(),
+            ..Self::new(
+                server,
+                fill(words, &[("server", server), ("why", &why.line)]),
+            )
+        }
+    }
+}
 
 /// The session's servers, by name.
 pub struct Servers {
@@ -62,7 +94,7 @@ pub enum State {
     Running {
         tools: usize,
     },
-    Failed(String),
+    Failed(Why),
     /// It started, then stopped.
     Stopped,
     Off,
@@ -100,8 +132,7 @@ impl Servers {
         join_all(self.enabled.iter().map(|s| s.start())).await;
         for server in &self.enabled {
             if let State::Failed(why) = server.state() {
-                let vars = [("server", server.name.as_str()), ("why", &why)];
-                self.note((server.name.clone(), fill(&DATA.text.not_running, &vars)));
+                self.note(Note::of(&server.name, &DATA.text.not_running, &why));
             }
         }
         self.settled.send_replace(true);

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::paths::Paths;
 use crate::config::trust;
 use crate::data;
+use crate::mcp::Note;
 use crate::permission::lists;
 use crate::permission::rule::Rule;
 use crate::{effort, io, mode};
@@ -45,9 +46,9 @@ pub struct Settings {
     /// What an untrusted project's config asked for and did not get.
     #[serde(skip)]
     pub untrusted: Option<trust::Untrusted>,
-    /// What is said once at the start of servers found in other apps' settings, by server.
+    /// What is said once at the start of servers found in other apps' settings.
     #[serde(skip)]
-    pub found_notes: Vec<(String, String)>,
+    pub found_notes: Vec<Note>,
 }
 
 /// Values from command-line flags: the last and strongest layer. One that is not given leaves

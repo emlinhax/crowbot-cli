@@ -296,7 +296,8 @@ mod tests {
             from: None,
         };
         let web = Http::new(std::time::Duration::from_secs(2)).unwrap();
-        Running::start(&config, &paths, &web).await
+        let started = Running::start(&config, &paths, &web).await;
+        started.map_err(|why| why.line)
     }
 
     #[tokio::test]
@@ -320,7 +321,7 @@ mod tests {
             Err(Failed::Stopped { why, sent: false }) => why,
             other => panic!("{other:?}"),
         };
-        assert!(why.contains("no longer knows"), "{why}");
+        assert!(why.line.contains("no longer knows"), "{why:?}");
         assert!(server.stopped());
     }
 

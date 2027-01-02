@@ -180,6 +180,10 @@ reason = "the longest message a server may send, as for a chat stream's event"
 value = 4096
 reason = "the end of what a server printed, kept to say why it failed"
 
+[mcp.gist_chars]
+value = 120
+reason = "the one line told of what a failed server printed: about a row; the whole of it is a click away"
+
 [mcp.list_pages]
 value = 20
 reason = "pages of tools a server may list; more means it is looping"

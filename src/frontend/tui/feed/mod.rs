@@ -14,6 +14,7 @@ use crate::frontend::tui::calls::{self, State};
 use crate::frontend::tui::{progress, ui, welcome};
 use crate::frontend::words;
 use crate::live::event::{AgentEvent, DeltaKind, Ended, Outcome};
+use crate::mcp::Note;
 use crate::text::stream;
 use crate::text::styled::Line;
 use crate::text::template::fill;
@@ -32,6 +33,8 @@ pub enum Block {
     Notice {
         text: String,
         role: String,
+        /// What a click opens under it.
+        more: Option<String>,
     },
     Tool {
         arguments: String,
@@ -68,7 +71,7 @@ impl Decor {
 
 struct Entry {
     block: Block,
-    /// A thinking block shows its text; a `task` shows its subagent's child cards.
+    /// A thinking block shows its text, a `task` its subagent's child cards, a notice the rest.
     open: bool,
     /// The block drawn at a width and gutter; cleared when either changes.
     drawn: Option<(usize, Decor, Vec<Line>)>,
@@ -204,7 +207,7 @@ impl Feed {
     }
 
     pub fn push(&mut self, block: Block) {
-        let open = self.open_thinking;
+        let open = self.open_thinking && !matches!(block, Block::Notice { .. });
         self.entries.push(Entry {
             block,
             open,
@@ -239,6 +242,16 @@ impl Feed {
         self.push(Block::Notice {
             text: text.to_owned(),
             role: role.to_owned(),
+            more: None,
+        });
+    }
+
+    /// What there is to say of an MCP server, and behind it all the server printed.
+    pub fn server_note(&mut self, note: &Note) {
+        self.push(Block::Notice {
+            text: note.note.clone(),
+            role: "warn".into(),
+            more: note.printed.clone(),
         });
     }
 
@@ -247,6 +260,11 @@ impl Feed {
     pub fn copy_text(&self, index: usize) -> Option<String> {
         let text = match &self.entries.get(index)?.block {
             Block::Welcome(_) => return None,
+            Block::Notice {
+                text,
+                more: Some(more),
+                ..
+            } => format!("{text}\n\n{more}"),
             Block::User(text) | Block::Markdown(text) | Block::Notice { text, .. } => text.clone(),
             Block::Thinking { text, .. } => text.clone(),
             Block::Tool { result, .. } => result.content.clone(),
@@ -277,11 +295,12 @@ impl Feed {
         self.copy_text(start)
     }
 
-    /// Opens or closes the thinking block or subagent task at `index`; `false` when it is neither.
+    /// Opens or closes the thinking block, subagent task or notice at `index`; `false` when it has
+    /// nothing to open.
     pub fn toggle(&mut self, index: usize) -> bool {
         let togglable = matches!(
             self.entries.get(index).map(|e| &e.block),
-            Some(Block::Thinking { .. })
+            Some(Block::Thinking { .. } | Block::Notice { more: Some(_), .. })
         ) || (self.is_task(index) && self.has_children(index));
         if togglable && let Some(entry) = self.entries.get_mut(index) {
             entry.open = !entry.open;
@@ -407,7 +426,7 @@ impl Feed {
             AgentEvent::Retry { .. }
             | AgentEvent::Prompt { .. }
             | AgentEvent::SnapshotOff { .. }
-            | AgentEvent::Mcp { .. }
+            | AgentEvent::Mcp(_)
             | AgentEvent::Budget { .. } => {}
         }
     }

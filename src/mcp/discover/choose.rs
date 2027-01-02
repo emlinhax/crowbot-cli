@@ -12,6 +12,7 @@ use crate::config::paths::Paths;
 use crate::config::settings::Settings;
 use crate::config::trust;
 use crate::io;
+use crate::mcp::Note;
 use crate::mcp::config::{Reach, Server};
 use crate::text::template::fill;
 
@@ -108,7 +109,7 @@ pub fn settle(paths: &Paths, settings: &mut Settings, can_ask: bool) -> anyhow::
                     &TEXT.unchosen,
                     &[("name", &found.name), ("sources", &sources)],
                 );
-                settings.found_notes.push((found.name.clone(), note));
+                settings.found_notes.push(Note::new(&found.name, note));
             }
             continue;
         }

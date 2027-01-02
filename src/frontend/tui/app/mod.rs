@@ -464,8 +464,8 @@ impl<'a> Tui<'a> {
 
     /// Says what the user has yet to hear of the MCP servers.
     fn servers_say(&mut self) {
-        for (_, note) in self.mcp.take_notes() {
-            self.feed.notice(&note, "warn");
+        for note in self.mcp.take_notes() {
+            self.feed.server_note(&note);
         }
     }
 
@@ -520,7 +520,7 @@ impl<'a> Tui<'a> {
             // budget it spends are this session's; the window it fills is its own.
             AgentEvent::Prompt { .. }
             | AgentEvent::Child { .. }
-            | AgentEvent::Mcp { .. }
+            | AgentEvent::Mcp(_)
             | AgentEvent::Budget { .. } => {
                 match event.innermost() {
                     AgentEvent::Prompt { id, prompt, .. } => {
@@ -532,9 +532,8 @@ impl<'a> Tui<'a> {
                         let card = card::from_prompt(prompt, self.draw_width());
                         self.cards.push_back((*id, card));
                     }
-                    AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note } => {
-                        self.feed.notice(note, "warn");
-                    }
+                    AgentEvent::Mcp(note) => self.feed.server_note(note),
+                    AgentEvent::Budget { note } => self.feed.notice(note, "warn"),
                     _ => {}
                 }
             }

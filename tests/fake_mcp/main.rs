@@ -1,7 +1,8 @@
 //! A stand-in MCP server: JSON-RPC over stdin and stdout, one message a line. Without `--server`
 //! it offers the fixed tools the e2e suite calls (builtin.rs); with `--server <file>` it plays the
 //! server that file describes (sim/), as the MCP battery does, and `--record <dir>` keeps its state
-//! and every call there. `--exit` fails at once, saying so on stderr; `--log <file>` writes down
+//! and every call there. `--exit` fails at once, saying so on stderr; `--crash <file>` fails with
+//! that file's text there, as a traceback does; `--log <file>` writes down
 //! each message it hears, a line each; `--instructions <text>` tells the client how to use its
 //! tools; `--slow <ms>` has it answer nothing for that long.
 // A test program talking on stdin and stdout; the io-wrapper rule is for crowbot itself.
@@ -57,6 +58,10 @@ fn main() {
     };
     if args.iter().any(|a| a == "--exit") {
         eprintln!("fake-mcp: told to fail at start");
+        std::process::exit(1);
+    }
+    if let Some(file) = flag("--crash") {
+        eprint!("{}", std::fs::read_to_string(file).expect("the text"));
         std::process::exit(1);
     }
     let mut log = flag("--log").map(|path| File::create(path).expect("the log can be written"));

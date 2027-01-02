@@ -146,6 +146,7 @@ pub struct McpLimits {
     pub restarts: Limit<usize>,
     pub line_bytes: Limit<usize>,
     pub stderr_bytes: Limit<usize>,
+    pub gist_chars: Limit<usize>,
     pub list_pages: Limit<usize>,
     pub server_name_chars: Limit<usize>,
     pub name_chars: Limit<usize>,

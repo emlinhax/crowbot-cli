@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::data;
 use crate::io;
+use crate::mcp::Note;
 use crate::mcp::config::{self, Reach};
 use crate::text::template::{fill, fill_with};
 use crate::text::{digest, jsonc};
@@ -95,10 +96,7 @@ pub struct Found {
 /// Every server the sources list for `project`, with `var` naming the environment, and what is
 /// said of those left out, by name. A server several apps list is one entry; a name two
 /// different servers share stays with the first source to list it.
-pub fn found(
-    project: &Path,
-    var: &dyn Fn(&str) -> Option<String>,
-) -> (Vec<Found>, Vec<(String, String)>) {
+pub fn found(project: &Path, var: &dyn Fn(&str) -> Option<String>) -> (Vec<Found>, Vec<Note>) {
     let project_key = project.display().to_string();
     let mut found: Vec<Found> = Vec::new();
     let mut notes = Vec::new();
@@ -140,7 +138,7 @@ pub fn found(
                             ("source", &source.name),
                             ("first", &known.sources[0]),
                         ];
-                        notes.push((name.clone(), fill(&TEXT.left_out, &vars)));
+                        notes.push(Note::new(&name, fill(&TEXT.left_out, &vars)));
                     }
                     None => found.push(Found {
                         name,
@@ -218,7 +216,7 @@ mod tests {
             io::fs::write_atomic(&path, text.as_bytes(), io::fs::Access::Shared).unwrap();
         }
 
-        fn found(&self) -> (Vec<Found>, Vec<(String, String)>) {
+        fn found(&self) -> (Vec<Found>, Vec<Note>) {
             let home = self.dir.path().join("home");
             let var = |name: &str| match name {
                 "HOME" => Some(home.display().to_string()),
@@ -331,7 +329,7 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].reach, program("a", &[]));
         assert_eq!(notes.len(), 1);
-        let note = &notes[0].1;
+        let note = &notes[0].note;
         assert!(
             note.contains("Cursor") && note.contains("Claude Desktop"),
             "{note}"

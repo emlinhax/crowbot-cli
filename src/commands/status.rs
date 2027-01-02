@@ -140,7 +140,7 @@ fn servers(servers: &[Standing]) -> String {
         .map(|(name, state)| match state {
             State::Starting => fill(&TEXT.mcp_starting, &[("name", &name)]),
             State::Running { tools } => fill(&TEXT.mcp_running.of(*tools), &[("name", &name)]),
-            State::Failed(why) => fill(&TEXT.mcp_failed, &[("name", &name), ("why", why)]),
+            State::Failed(why) => fill(&TEXT.mcp_failed, &[("name", &name), ("why", &why.line)]),
             State::Stopped => fill(&TEXT.mcp_stopped, &[("name", &name)]),
             State::Off => fill(&TEXT.mcp_off, &[("name", &name)]),
         })
@@ -172,7 +172,7 @@ mod tests {
                 Standing {
                     name: "gone".into(),
                     from: None,
-                    state: State::Failed("gone-mcp was not found".into()),
+                    state: State::Failed("gone-mcp was not found".to_owned().into()),
                 },
                 Standing {
                     name: "ida".into(),

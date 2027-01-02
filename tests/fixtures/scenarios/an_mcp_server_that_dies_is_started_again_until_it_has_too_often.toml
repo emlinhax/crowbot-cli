@@ -27,15 +27,15 @@ text = "The server is gone."
 exit = 0
 stdout = "The server is gone.\n"
 stderr_contains = [
-  "MCP server fake stopped and was started again: it exited. It printed: fake-mcp: dying as asked.",
-  "MCP server fake stopped, so its tools fail from here on: it exited. It printed: fake-mcp: dying as asked.",
+  'MCP server fake stopped and was started again: it exited; it printed "fake-mcp: dying as asked".',
+  'MCP server fake stopped, so its tools fail from here on: it exited; it printed "fake-mcp: dying as asked".',
 ]
 
 [[expect.requests]]
 index = 1
 message = -1
 role = "tool"
-contains = "the call may or may not have taken effect (it exited. It printed: fake-mcp: dying as asked)"
+contains = 'the call may or may not have taken effect (it exited; it printed "fake-mcp: dying as asked")'
 
 [[expect.requests]]
 index = 1
@@ -53,10 +53,10 @@ contains = "anyone there?"
 index = 5
 message = -1
 role = "tool"
-contains = "MCP server fake: it exited. It printed: fake-mcp: dying as asked."
+contains = 'MCP server fake: it exited; it printed "fake-mcp: dying as asked".'
 
 [[expect.requests]]
 index = 6
 message = -1
 role = "tool"
-contains = "MCP server fake: it exited."
+contains = "MCP server fake: it exited;"

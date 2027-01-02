@@ -277,7 +277,8 @@ crowbot asks.
 
 A later layer changes one key of a server, or turns it off with `enabled = false`. Servers start
 beside the session, all at once, each within `mcp.start_secs`; the first prompt waits for them, and
-one that does not start is named once with what it printed. A project's servers start only once the
+one that does not start is named once, with the line of what it printed that says why (`[gist]` in
+`data/mcp.toml`); a click on it opens the rest, and `--json` has it as `printed`. A project's servers start only once the
 folder is trusted; until then they are listed without their `env` values. A server sees
 `CROWBOT_API_KEY` only when its own `env` sets it.
 

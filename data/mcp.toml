@@ -28,4 +28,14 @@ closed = "it exited"
 http_status = "it answered HTTP {status}"
 forgotten = "it no longer knows this session"
 too_long = "an answer ran past {bytes} bytes"
-said = "{why}. It printed: {stderr}"
+# With the one line that matters of what it printed (`[gist]`).
+said = '{why}; it printed "{line}"'
+
+# How that line is found. `*` is any run of characters.
+[gist]
+# What an error looks like, the surest first. Of the lines like it, the last counts: a traceback
+# ends on its exception.
+errors = ["*Error: *", "*Error [*]: *", "*Exception: *", "*Timeout: *", "panic: *", "fatal: *",
+  "npm error *Not Found*", "npm ERR! *Not Found*", "*ERROR*", "*error*"]
+# Lines that come after the error and say less.
+aside = ["Node.js v*", "For more information *", "For further information *", "*complete log of this run*"]

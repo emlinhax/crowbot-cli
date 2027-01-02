@@ -17,6 +17,15 @@ pub struct Data {
     pub accepted: Vec<String>,
     pub client: String,
     pub text: Text,
+    pub gist: Gist,
+}
+
+/// How the line that matters is found in what a failed server printed (why.rs).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gist {
+    pub errors: Vec<String>,
+    pub aside: Vec<String>,
 }
 
 #[derive(Deserialize)]
