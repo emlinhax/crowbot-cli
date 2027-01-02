@@ -109,6 +109,7 @@ pub async fn run(
         transcript,
         resumed,
         gone,
+        left_out,
         shadow,
         mcp,
     } = setup;
@@ -135,6 +136,9 @@ pub async fn run(
         tui.resumed(&transcript.messages, resumed);
     }
     tui.gave_way(&gone);
+    for text in &left_out {
+        tui.feed.notice(text, "warn");
+    }
     if let Some(change) = news {
         tui.feed.notice(&change.say(), "done");
     }

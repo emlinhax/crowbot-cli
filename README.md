@@ -117,8 +117,8 @@ the model, with the todos still open, and sent ahead of the last ones (`compacti
 most `keep_pct` of the window), word for word; `/compact` does it by hand.
 
 The model can hand a self-contained job to a subagent with the `task` tool: `explore` reads and
-searches and changes nothing, `general` has the same tools as the session. Kinds are files in
-`data/agents/`. A subagent runs under the session's mode and asks through its permission cards; a
+searches and changes nothing, `general` has the same tools as the session, and you can add kinds of
+your own (Subagents of your own, below). A subagent runs under the session's mode and asks through its permission cards; a
 plain No to one of its calls stops the whole run. It runs on the session's model, or on what the
 session's preset picks for its kind (Presets, below). Its reply is the tool's result (its card shows
 its latest call while it works), its cost is the session's, and its edits are the prompt's for
@@ -218,7 +218,7 @@ each request then runs on the model of the first of its rules that holds. It is 
 description = "Flash for subagents and when the plan runs low; the big model to plan"
 
 [[rule]]
-when = { agent = ["subagent"] }   # main, subagent, or a kind: explore, general
+when = { agent = ["subagent"] }   # main, subagent, or a kind: explore, general, one of your own
 model = "deepseek-v4.1-flash"
 effort = "low"                    # optional; else the session's /effort
 
@@ -243,6 +243,23 @@ each reply in the session file records its own model. A preset whose file will n
 names a model crowbot does not serve, is listed with why and refused when chosen. The system
 prompt names the preset, so it stays the same across the requests; a model that caches loses its
 cached prefix whenever a rule switches to another.
+
+## Subagents of your own
+
+A kind of subagent is a file, `~/.crowbot/agents/<name>.toml`:
+
+```toml
+summary = "Reviews a change for mistakes and reports them. Changes nothing."   # for the model to pick it by
+tools = ["read", "grep", "glob", "bash"]     # the session's tools it gets; `*` stands for any characters
+except = []                                  # optional: those of them it does not get
+prompt = "You review the change you are given. Reply with each mistake, its file and its line."
+```
+
+The model is offered it beside `explore` and `general`; a file with one of those names takes its
+place. An MCP server's tools go by the names crowbot gives them (`github__*`). Mode, permission
+cards and budget are the session's, and no kind hands over a plan. To run a kind on a model of its
+own, name it in a preset's rule. A file that cannot be used is named when the session starts, with
+why, and left out.
 
 ## MCP servers
 

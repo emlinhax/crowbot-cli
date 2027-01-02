@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 
+use crate::agent::kinds::Kinds;
 use crate::app::App;
 use crate::config::settings::{Overrides, Settings};
 use crate::live::budget::Meter;
@@ -31,6 +32,8 @@ pub struct Setup {
     pub resumed: Option<Resumed>,
     /// What was chosen earlier and can no longer be had, before what `choice` is.
     pub gone: Vec<Gone>,
+    /// What to say of the user's own subagent kinds that cannot be used.
+    pub left_out: Vec<String>,
     /// The project's files before each prompt changed them, for /undo.
     pub shadow: Shadow,
     /// The MCP servers config.toml names, for the frontend to start.
@@ -78,7 +81,8 @@ impl Setup {
         }
         let going = going?;
         let mcp = Arc::new(Servers::new(&app.settings, &app.paths, &app.http));
-        let own = Registry::builtin(app.settings.shell.as_deref());
+        let (kinds, left_out) = Kinds::load(&app.paths);
+        let own = Registry::builtin(app.settings.shell.as_deref(), kinds);
         Ok(Self {
             catalog,
             choice: going.choice,
@@ -88,6 +92,7 @@ impl Setup {
             transcript,
             resumed,
             gone: going.gone,
+            left_out,
             shadow,
             mcp,
         })

@@ -80,6 +80,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::agent::kinds::Kinds;
     use crate::mcp::server::Server;
     use crate::mcp::server::testing::{Played, playing};
 
@@ -98,7 +99,7 @@ mod tests {
             server("a", &[json!({"name": "x"}), bad]).await,
             server("b", &[json!({"name": "y"})]).await,
         ]);
-        let own = Registry::builtin(None);
+        let own = Registry::builtin(None, Kinds::builtin());
         let before = own.wire();
         let tools = Toolbox::joined(own, Arc::new(servers));
         assert_eq!(tools.now().wire(), before);

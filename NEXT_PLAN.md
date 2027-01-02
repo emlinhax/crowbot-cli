@@ -1355,8 +1355,17 @@ one that is gone stops the start before the updater runs.
 
 ## M32 — Subagent kinds of the user's own (planned 2027-01-02)
 What PRs #2 (jooaooalmeida) and #4 (keke2di) share. Presets already pick a model per kind.
-- [ ] 32.1 `~/.crowbot/agents/<name>.toml`, in the format of `data/agents/`
-- [ ] 32.2 README, tests
+- [x] 32.1 `~/.crowbot/agents/<name>.toml`, in the format of `data/agents/`
+- [x] 32.2 README, tests
+
+**Learned**
+- Leaving `plan_exit` out was written in `general`'s file, where the next kind would have had to
+  know of it. What holds for every kind is in the code that makes one.
+- A name that is both in a file and the file's own can differ. Kinds are called what their file is.
+
+**Open**
+- The user's folder only, as for presets: a project cannot bring kinds.
+- A kind runs under the session's mode, never a stricter one.
 
 ## M33 — Updates, docs, one release (planned 2027-01-02)
 - [ ] 33.1 `rustls` and `cookie` (advisories), then every compatible version

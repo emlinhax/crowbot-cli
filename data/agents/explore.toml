@@ -1,7 +1,8 @@
-# A kind of subagent the `task` tool starts. `summary` is what the model is told it is for;
-# `tools` are the parent's tools it gets, by name (never `task`: data/limits.toml
-# subagent.max_depth); `prompt` is added to the parent's system prompt for it.
-id = "explore"
+# A kind of subagent the `task` tool starts, called what the file is. `summary` is what the model is
+# told it is for; `tools` are the parent's tools it gets, by name or with `*` for any run of
+# characters, and `except` leaves some of them out (never `plan_exit`, nor `task`: data/limits.toml
+# subagent.max_depth); `prompt` is added to the parent's system prompt for it. The user's own are
+# files like this one in ~/.crowbot/agents/.
 summary = "Searches and reads: finds where something is in the project or on the web, and reports what it found. Changes nothing."
 tools = ["read", "grep", "glob", "webfetch", "github_search"]
 prompt = '''

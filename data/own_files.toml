@@ -1,0 +1,3 @@
+# What is said of any file the user keeps in ~/.crowbot/presets/ or ~/.crowbot/agents/
+# (src/config/own_files.rs); {placeholders} are filled in.
+unreadable = "it cannot be read: {error}"

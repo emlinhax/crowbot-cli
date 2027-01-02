@@ -86,6 +86,11 @@ impl Paths {
         self.home.join("prefs.json")
     }
 
+    /// The user's own kinds of subagent (src/agent/kinds.rs), one file each.
+    pub fn agents(&self) -> PathBuf {
+        self.home.join("agents")
+    }
+
     /// The user's presets (src/models/preset.rs), one file each.
     pub fn presets(&self) -> PathBuf {
         self.home.join("presets")

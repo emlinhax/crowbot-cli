@@ -4,15 +4,16 @@
 // CEILING: the user's folder only. Upgrade: a trusted project's .crowbot/presets/, listed in the
 // trust prompt beside its settings.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use anyhow::{Context, anyhow, bail};
 use serde::Deserialize;
 
-use crate::agent::kinds;
+use crate::agent::kinds::{Kinds, MAIN, SUBAGENT};
 use crate::api::account::Me;
 use crate::api::models::Model;
+use crate::config::own_files::{self, OwnFile};
 use crate::config::paths::Paths;
 use crate::models::Catalog;
 use crate::text::choices;
@@ -21,17 +22,11 @@ use crate::{data, effort, io, mode};
 
 static TEXT: LazyLock<Text> = data::load!("presets.toml");
 const TEMPLATE: &str = data::raw!("preset_template.toml");
-const EXTENSION: &str = "toml";
-
-/// The `agent` values that are not kinds: the agent the user works with, and any subagent.
-const MAIN: &str = "main";
-const SUBAGENT: &str = "subagent";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Text {
     broken: String,
-    unreadable: String,
     no_rules: String,
     last_has_when: String,
     dead_rule: String,
@@ -81,7 +76,7 @@ pub struct When {
     /// Mode ids (data/modes/).
     #[serde(default)]
     pub mode: Vec<String>,
-    /// `main`, `subagent`, or a kind of subagent (data/agents/).
+    /// `main`, `subagent`, or a kind of subagent (src/agent/kinds.rs).
     #[serde(default)]
     pub agent: Vec<String>,
     /// The last request sent more tokens than this.
@@ -134,13 +129,13 @@ impl When {
     }
 
     /// Every id it names is one crowbot knows.
-    fn check(&self) -> anyhow::Result<()> {
+    fn check(&self, kinds: &Kinds) -> anyhow::Result<()> {
         for id in &self.mode {
             mode::find(id)?;
         }
         for id in &self.agent {
-            if id != MAIN && id != SUBAGENT && kinds::get(id).is_none() {
-                return Err(choices::unknown("agent", id, agents()));
+            if id != MAIN && id != SUBAGENT && kinds.get(id).is_none() {
+                return Err(choices::unknown("agent", id, agents(kinds)));
             }
         }
         Ok(())
@@ -148,42 +143,24 @@ impl When {
 }
 
 /// What `agent` may name, as an unknown one is told.
-fn agents() -> impl Iterator<Item = (&'static str, Option<String>)> {
+fn agents(kinds: &Kinds) -> impl Iterator<Item = (&str, Option<String>)> {
     [MAIN, SUBAGENT]
         .into_iter()
-        .chain(kinds::all().iter().map(|k| k.id.as_str()))
+        .chain(kinds.all().iter().map(|k| k.id.as_str()))
         .map(|id| (id, None))
 }
 
 /// Every preset in the user's folder, by name; a file that does not load is listed with why.
 pub fn load(paths: &Paths) -> Vec<Preset> {
-    let dir = paths.presets();
-    let Ok(entries) = io::fs::list_dir(&dir) else {
-        return Vec::new();
-    };
-    let mut presets: Vec<Preset> = entries
-        .into_iter()
-        .filter(|e| !e.is_dir)
-        .filter_map(|e| {
-            let path = dir.join(&e.name);
-            let id = e.name.strip_suffix(&format!(".{EXTENSION}"))?.to_owned();
-            Some(read(id, path))
-        })
-        .collect();
-    presets.sort_by(|a, b| a.id.cmp(&b.id));
-    presets
-}
-
-fn read(id: String, path: PathBuf) -> Preset {
-    let text = io::fs::read_string(&path)
-        .map_err(|e| fill(&TEXT.unreadable, &[("error", &e.to_string())]))
-        .map(Option::unwrap_or_default);
-    from_text(id, path, text)
+    let (kinds, _) = Kinds::load(paths);
+    let files = own_files::read(&paths.presets()).into_iter();
+    files.map(|file| from_file(file, &kinds)).collect()
 }
 
 /// A preset from what its file held, or why it could not be read.
-fn from_text(id: String, path: PathBuf, text: Result<String, String>) -> Preset {
-    let parsed = text.and_then(|text| parse(&text).map_err(|e| format!("{e:#}")));
+fn from_file(file: OwnFile, kinds: &Kinds) -> Preset {
+    let OwnFile { id, path, text } = file;
+    let parsed = text.and_then(|text| parse(&text, kinds).map_err(|e| format!("{e:#}")));
     let (description, rules, problem) = match parsed {
         Ok(file) => (file.description, file.rule, None),
         Err(problem) => (String::new(), Vec::new(), Some(problem)),
@@ -200,13 +177,17 @@ fn from_text(id: String, path: PathBuf, text: Result<String, String>) -> Preset 
 /// A preset named `id` with this text, as though read from the user's folder.
 #[cfg(test)]
 pub fn parsed(id: &str, text: &str) -> Preset {
-    let path = PathBuf::from(format!("/home/u/.crowbot/presets/{id}.{EXTENSION}"));
-    from_text(id.to_owned(), path, Ok(text.to_owned()))
+    let file = OwnFile {
+        id: id.to_owned(),
+        path: own_files::path("/home/u/.crowbot/presets".as_ref(), id),
+        text: Ok(text.to_owned()),
+    };
+    from_file(file, &Kinds::builtin())
 }
 
 /// A preset file's text, checked: the last rule takes every request no other rule takes, and
 /// every mode, agent and effort it names exists.
-fn parse(text: &str) -> anyhow::Result<File> {
+fn parse(text: &str, kinds: &Kinds) -> anyhow::Result<File> {
     let file: File = toml::from_str(text)?;
     let Some((last, before)) = file.rule.split_last() else {
         bail!("{}", TEXT.no_rules);
@@ -219,7 +200,7 @@ fn parse(text: &str) -> anyhow::Result<File> {
     }
     for (i, rule) in file.rule.iter().enumerate() {
         let at = || fill(&TEXT.in_rule, &[("n", &(i + 1).to_string())]);
-        rule.when.check().with_context(at)?;
+        rule.when.check(kinds).with_context(at)?;
         if let Some(level) = &rule.effort {
             effort::find(level).with_context(at)?;
         }
@@ -329,7 +310,7 @@ pub fn create(paths: &Paths, name: Option<&str>, model: &str) -> anyhow::Result<
             {
                 bail!("{}", fill(&TEXT.bad_name, &[("name", name)]));
             }
-            let path = file(&dir, name);
+            let path = own_files::path(&dir, name);
             if io::fs::exists(&path) {
                 bail!(
                     "{}",
@@ -340,8 +321,8 @@ pub fn create(paths: &Paths, name: Option<&str>, model: &str) -> anyhow::Result<
         }
         None => (1..)
             .map(|n| match n {
-                1 => file(&dir, "new"),
-                n => file(&dir, &format!("new-{n}")),
+                1 => own_files::path(&dir, "new"),
+                n => own_files::path(&dir, &format!("new-{n}")),
             })
             .find(|path| !io::fs::exists(path))
             .expect("some name is free"),
@@ -349,19 +330,15 @@ pub fn create(paths: &Paths, name: Option<&str>, model: &str) -> anyhow::Result<
     let id = path.file_stem().unwrap_or_default().to_string_lossy();
     io::fs::write_atomic(
         &path,
-        template(&id, model).as_bytes(),
+        template(&id, model, &Kinds::load(paths).0).as_bytes(),
         io::fs::Access::Shared,
     )?;
     Ok(path)
 }
 
-fn file(dir: &Path, id: &str) -> PathBuf {
-    dir.join(format!("{id}.{EXTENSION}"))
-}
-
 /// The template filled in: what to pick it by, every mode, kind and effort, and `model`.
-fn template(id: &str, model: &str) -> String {
-    let kinds: Vec<&str> = kinds::all().iter().map(|k| k.id.as_str()).collect();
+fn template(id: &str, model: &str, kinds: &Kinds) -> String {
+    let kinds: Vec<&str> = kinds.all().iter().map(|k| k.id.as_str()).collect();
     fill(
         TEMPLATE,
         &[

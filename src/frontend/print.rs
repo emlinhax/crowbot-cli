@@ -62,6 +62,7 @@ pub async fn run(
         shared,
         mut transcript,
         gone,
+        left_out,
         shadow,
         mcp,
         ..
@@ -69,6 +70,7 @@ pub async fn run(
     if let Some(text) = words::gave_way(&gone, choice.id()) {
         term::warn(&text);
     }
+    left_out.iter().for_each(|text| term::warn(text));
     // Nothing else asks for the account here; only a preset that reads it waits on the request.
     if choice.preset().is_some_and(Routes::reads_account)
         && let Ok(me) = account::me(&app.api).await
