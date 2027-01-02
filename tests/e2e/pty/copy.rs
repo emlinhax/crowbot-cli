@@ -214,6 +214,10 @@ async fn the_text_under_a_held_button_stays_while_a_reply_arrives() {
         let row = s.row_of("The answer is 42.");
         let from = s.column_of(row, "answer");
         s.hold((row, from), (row, from + 5));
+        // The reply scrolls the text away unless crowbot has read the mouse by then.
+        s.poll(WAIT, "nothing is marked", |s| {
+            s.highlighted(row, from + 5).then_some(())
+        });
         held.hold_chats(false);
         s.wait_gone("esc to interrupt");
         assert_eq!(s.row_of("The answer is 42."), row, "{}", s.contents());
