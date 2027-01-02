@@ -1,10 +1,12 @@
 # Where crowbot lives. `env` names the variable that overrides an origin (tests point it at a fake).
+# An endpoint's `auth`: `required` needs the account key, `offered` sends it when there is one.
 [origins.api]
 url = "https://api.crowbot.sh"
 env = "CROWBOT_API_URL"
 
-[origins.chat]
-url = "https://chat.crowbot.sh"
+# The website: the chat, its account pages and signup.
+[origins.site]
+url = "https://crowbot.sh"
 env = "CROWBOT_CHAT_URL"
 
 # Where crowbot's own releases are listed, for the updater.
@@ -20,31 +22,33 @@ env = "CROWBOT_GITHUB_URL"
 origin = "api"
 method = "GET"
 path = "/v1/models"
+# A key in the beta lists the beta models too.
+auth = "offered"
 
 [endpoints.chat]
 origin = "api"
 method = "POST"
 path = "/v1/chat/completions"
-auth = true
+auth = "required"
 
 [endpoints.me]
 origin = "api"
 method = "GET"
 path = "/api/me"
-auth = true
+auth = "required"
 
 # The account's keys, and revoking one; crowbot refuses to revoke the key that asks.
 [endpoints.me_keys]
 origin = "api"
 method = "GET"
 path = "/api/me/keys"
-auth = true
+auth = "required"
 
 [endpoints.me_key_revoke]
 origin = "api"
 method = "POST"
 path = "/api/me/keys/{ref}/revoke"
-auth = true
+auth = "required"
 
 # Spend by model over the last {days}, and whether the balance pays once a plan's allowance is
 # spent.
@@ -52,13 +56,13 @@ auth = true
 origin = "api"
 method = "GET"
 path = "/api/me/usage?days={days}"
-auth = true
+auth = "required"
 
 [endpoints.me_fallback]
 origin = "api"
 method = "POST"
 path = "/api/me/balance-fallback"
-auth = true
+auth = "required"
 
 [endpoints.pair_start]
 origin = "api"
@@ -70,19 +74,29 @@ origin = "api"
 method = "GET"
 path = "/api/pair/{code}"
 
-# A web page, not an API: where a person approves a pairing code.
+# Web pages, not APIs: the chat, where it takes a top-up, and where a pairing code is approved.
+[endpoints.chat_page]
+origin = "site"
+method = "GET"
+path = "/chat"
+
+[endpoints.topup_page]
+origin = "site"
+method = "GET"
+path = "/chat#buy"
+
 [endpoints.pair_page]
-origin = "chat"
+origin = "site"
 method = "GET"
 path = "/pair"
 
 [endpoints.pow]
-origin = "chat"
+origin = "site"
 method = "GET"
 path = "/api/pow?kind={kind}"
 
 [endpoints.signup]
-origin = "chat"
+origin = "site"
 method = "POST"
 path = "/api/signup"
 

@@ -16,6 +16,9 @@ pub struct ErrorInfo {
     pub status: Option<u16>,
     #[serde(default)]
     pub request_id: Option<String>,
+    /// crowbot's own word that the same request may well work in a moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<bool>,
 }
 
 impl ErrorInfo {
@@ -25,6 +28,7 @@ impl ErrorInfo {
             message: message.into(),
             status: None,
             request_id: None,
+            retry: None,
         }
     }
 }

@@ -30,11 +30,13 @@ use crate::frontend::tui::card::{self, Card};
 use crate::frontend::tui::command::{self, Work};
 use crate::frontend::tui::editor::Editor;
 use crate::frontend::tui::feed::Feed;
+use crate::frontend::tui::layout::Frame;
 use crate::frontend::tui::palette::Palette;
 use crate::frontend::tui::paste::Burst;
 use crate::frontend::tui::progress::Progress;
 use crate::frontend::tui::queue::Kind;
 use crate::frontend::tui::screen::Screen;
+use crate::frontend::tui::select::Selection;
 use crate::frontend::tui::toast::Toast;
 use crate::frontend::tui::view::View;
 use crate::frontend::tui::{ui, welcome};
@@ -95,6 +97,9 @@ pub async fn run(
     resume: Option<&Path>,
 ) -> anyhow::Result<ExitCode> {
     let from = resume.map(|path| Continue { path, mode: true });
+    let updates = update::on_start(&app.http, &app.paths, app.settings.auto_update);
+    let setup = Setup::load(app, from, Want::Recent).await;
+    let (news, setup) = updates.beside(setup).await?;
     let Setup {
         catalog,
         choice,
@@ -104,9 +109,10 @@ pub async fn run(
         transcript,
         resumed,
         gone,
+        left_out,
         shadow,
         mcp,
-    } = Setup::load(app, from, Want::Recent).await?;
+    } = setup;
     let session_file = transcript.file().display().to_string();
     let (tx, rx) = mpsc::unbounded_channel();
     let emit = move |event: AgentEvent| {
@@ -127,9 +133,13 @@ pub async fn run(
         session_file,
     );
     if let Some(resumed) = &resumed {
-        tui.resumed(&transcript.messages, resumed, gone.as_deref());
+        tui.resumed(&transcript.messages, resumed);
     }
-    if let Some(change) = update::on_start(&app.http, &app.paths, app.settings.auto_update) {
+    tui.gave_way(&gone);
+    for text in &left_out {
+        tui.feed.notice(text, "warn");
+    }
+    if let Some(change) = news {
         tui.feed.notice(&change.say(), "done");
     }
     tui.servers_say();
@@ -166,6 +176,8 @@ pub async fn run(
 }
 
 struct Tui<'a> {
+    /// The model list is to be fetched anew: it is old, or crowbot refused a model on it.
+    list_due: bool,
     app: &'a App,
     catalog: Catalog,
     next: NextTurn,
@@ -176,8 +188,10 @@ struct Tui<'a> {
     screen: Screen,
     feed: Feed,
     view: View,
-    /// The transcript block on each screen row of the last frame, for clicks.
-    blocks: Vec<Option<usize>>,
+    /// The last frame, for what is under the pointer.
+    frame: Frame,
+    /// What the left button is marking, or last marked.
+    selection: Option<Selection>,
     editor: Editor,
     palette: Palette,
     burst: Burst,
@@ -226,6 +240,7 @@ impl<'a> Tui<'a> {
         }
         let mut tui = Self {
             app,
+            list_due: catalog.outdated(),
             catalog,
             next: NextTurn::new(choice, effort),
             shared,
@@ -234,7 +249,8 @@ impl<'a> Tui<'a> {
             screen: Screen::new(width, height, theme::get(), term::color_depth()),
             feed: Feed::new(),
             view: View::default(),
-            blocks: Vec::new(),
+            frame: Frame::default(),
+            selection: None,
             editor,
             palette: Palette::default(),
             burst: Burst::new(limits.paste_gap_ms.ms(), limits.paste_min_keys.value),
@@ -338,15 +354,15 @@ impl<'a> Tui<'a> {
         let mut job: Option<BoxFuture<'a, card::Done>> = None;
         let mut work: FuturesUnordered<BoxFuture<'a, Work>> = FuturesUnordered::new();
         work.push(command::start_servers(self.mcp));
-        if self.catalog.outdated() {
-            work.push(command::refresh_catalog(self.app, false));
-        }
         let mut inputs = Box::pin(term::inputs());
         let mut tick = clock::ticks(limits::get().tui.frame_ms.ms());
         let _shared = self.shared;
         loop {
             if let Some(run) = self.account_work() {
                 work.push(run);
+            }
+            if std::mem::take(&mut self.list_due) {
+                work.push(command::refresh_catalog(self.app, false));
             }
             self.draw(turn.is_some());
             let step = tokio::select! {
@@ -385,8 +401,12 @@ impl<'a> Tui<'a> {
                     self.job_done(done)
                 }
                 Some(done) = work.next(), if !work.is_empty() => self.finish(done),
-                // Frames tick while something moves: a turn, or a toast that has to go away.
-                _ = tick.tick(), if turn.is_some() || self.toast.is_some() => Step::Continue,
+                // Frames tick while something moves: a turn, a toast that has to go away, or a
+                // mark that may scroll.
+                _ = tick.tick(), if turn.is_some() || self.toast.is_some() || self.marking() => {
+                    self.scroll_mark();
+                    Step::Continue
+                }
             };
             match step {
                 Step::Continue => {}
@@ -455,8 +475,8 @@ impl<'a> Tui<'a> {
 
     /// Says what the user has yet to hear of the MCP servers.
     fn servers_say(&mut self) {
-        for (_, note) in self.mcp.take_notes() {
-            self.feed.notice(&note, "warn");
+        for note in self.mcp.take_notes() {
+            self.feed.server_note(&note);
         }
     }
 
@@ -511,7 +531,7 @@ impl<'a> Tui<'a> {
             // budget it spends are this session's; the window it fills is its own.
             AgentEvent::Prompt { .. }
             | AgentEvent::Child { .. }
-            | AgentEvent::Mcp { .. }
+            | AgentEvent::Mcp(_)
             | AgentEvent::Budget { .. } => {
                 match event.innermost() {
                     AgentEvent::Prompt { id, prompt, .. } => {
@@ -523,9 +543,8 @@ impl<'a> Tui<'a> {
                         let card = card::from_prompt(prompt, self.draw_width());
                         self.cards.push_back((*id, card));
                     }
-                    AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note } => {
-                        self.feed.notice(note, "warn");
-                    }
+                    AgentEvent::Mcp(note) => self.feed.server_note(note),
+                    AgentEvent::Budget { note } => self.feed.notice(note, "warn"),
                     _ => {}
                 }
             }

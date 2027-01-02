@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::paths::Paths;
 use crate::config::trust;
 use crate::data;
+use crate::mcp::Note;
 use crate::permission::lists;
 use crate::permission::rule::Rule;
 use crate::{effort, io, mode};
@@ -18,6 +19,10 @@ const DEFAULTS: &str = data::raw!("defaults.toml");
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub model: String,
+    /// What the layers under `model`'s name, strongest first: these stand in for one that can no
+    /// longer be had.
+    #[serde(skip)]
+    pub fallbacks: Vec<String>,
     /// `None` leaves effort to the model's own default.
     #[serde(default)]
     pub effort: Option<String>,
@@ -45,9 +50,18 @@ pub struct Settings {
     /// What an untrusted project's config asked for and did not get.
     #[serde(skip)]
     pub untrusted: Option<trust::Untrusted>,
-    /// What is said once at the start of servers found in other apps' settings, by server.
+    /// What is said once at the start of servers found in other apps' settings.
     #[serde(skip)]
-    pub found_notes: Vec<(String, String)>,
+    pub found_notes: Vec<Note>,
+}
+
+impl Settings {
+    /// Every model or preset the layers name, strongest first.
+    pub fn models(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(&self.model)
+            .chain(&self.fallbacks)
+            .map(String::as_str)
+    }
 }
 
 /// Values from command-line flags: the last and strongest layer. One that is not given leaves
@@ -67,10 +81,18 @@ pub struct Overrides {
 
 pub fn load(paths: &Paths, flags: &Overrides) -> anyhow::Result<Settings> {
     let mut merged = defaults()?;
+    let mut models: Vec<String> = Vec::new();
+    let mut under = |merged: &toml::Table| {
+        let model = merged["model"].as_str().unwrap_or_default();
+        models.retain(|m| m != model);
+        models.insert(0, model.to_owned());
+    };
+    under(&merged);
     let user = paths.user_config();
     if let Some(layer) = read_layer(&user)? {
         merge(&mut merged, layer);
         check(&merged, &user)?;
+        under(&merged);
     }
     let mut untrusted = None;
     let project = paths.project_config();
@@ -82,15 +104,19 @@ pub fn load(paths: &Paths, flags: &Overrides) -> anyhow::Result<Settings> {
         untrusted = left_out;
         merge(&mut merged, layer);
         check(&merged, &project)?;
+        under(&merged);
     }
     // The model and effort the user last chose: above the config files, below a one-off flag.
     merge(
         &mut merged,
         toml::Table::try_from(crate::config::prefs::load(paths))?,
     );
+    under(&merged);
     merge(&mut merged, toml::Table::try_from(flags)?);
     let mut settings: Settings = toml::Value::Table(merged).try_into()?;
     settings.untrusted = untrusted;
+    models.retain(|m| *m != settings.model);
+    settings.fallbacks = models;
     if io::env::var("CROWBOT_NO_UPDATE").is_some() {
         settings.auto_update = false;
     }
@@ -252,6 +278,26 @@ mod tests {
             ..Overrides::default()
         };
         assert_eq!(load(&paths, &flags).unwrap().model, "flag");
+    }
+
+    #[test]
+    fn what_each_layer_names_stands_in_for_the_one_above_it() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::at(root.path().join("home"), root.path().join("proj"));
+        let built_in = load(&paths, &Overrides::default()).unwrap();
+        assert!(built_in.fallbacks.is_empty());
+        for (file, model) in [
+            (paths.user_config(), "user"),
+            (paths.project_config(), "project"),
+        ] {
+            let text = format!("model = '{model}'");
+            io::fs::write_atomic(&file, text.as_bytes(), io::fs::Access::Shared).unwrap();
+        }
+        crate::config::prefs::remember_model(&paths, "user");
+        let settings = load(&paths, &Overrides::default()).unwrap();
+        assert_eq!(settings.model, "user");
+        // Named twice, it stands where it counts most.
+        assert_eq!(settings.fallbacks, ["project", &built_in.model]);
     }
 
     fn project_with(config: &str) -> (tempfile::TempDir, Paths) {

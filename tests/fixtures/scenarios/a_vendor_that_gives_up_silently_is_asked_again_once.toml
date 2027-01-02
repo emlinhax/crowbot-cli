@@ -1,0 +1,9 @@
+description = "A reply of keepalives that ends in an error, before its first word, is asked for again"
+args = ["-p", "hi"]
+reply = [{ sse = "silence_then_error.sse" }, { text = "Hello." }]
+
+[expect]
+exit = 0
+stdout = "Hello.\n"
+stderr_contains = ["retrying in"]
+hits = { "/v1/chat/completions" = 2 }

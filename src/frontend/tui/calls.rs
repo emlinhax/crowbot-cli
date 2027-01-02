@@ -59,7 +59,7 @@ pub fn finished(tool: &str, arguments: &str, result: &ToolResult, width: usize) 
     let mut lines = vec![header(tool, arguments, state).truncate(width)];
     let inner = width.saturating_sub(2);
     let indent = |l: Line| {
-        let mut indented = Line::plain("  ");
+        let mut indented = Line::plain("  ").decor();
         indented.extend(l);
         indented
     };

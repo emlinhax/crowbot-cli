@@ -65,8 +65,8 @@ value = 120
 reason = "crowbot sends keepalives during long thinking, so two silent minutes means a dead stream"
 
 [chat.stall_timeout_secs]
-value = 300
-reason = "keepalives restart the idle bound, and one battery run hung 15 minutes on them after upstream stopped; its longest real wait for reply data was 20 s"
+value = 630
+reason = "crowbot gives up on a silent vendor after 600 s and charges nothing, while leaving before that is charged as an estimate; past it only a vendor's own keepalives go on, and one battery run hung 15 minutes on those"
 
 [chat.max_event_bytes]
 value = 8388608
@@ -75,6 +75,10 @@ reason = "an event is a few tokens, a whole reply at most; megabytes past that w
 [retry.max_attempts]
 value = 5
 reason = "enough to ride out a brief upstream blip without hiding a real outage"
+
+[retry.give_up_after_secs]
+value = 900
+reason = "one silent vendor (chat.stall_timeout_secs) is worth a second try, two in a row are not"
 
 [retry.initial_delay_ms]
 value = 2000
@@ -133,8 +137,8 @@ value = 30
 reason = "a subagent's job is one search or one change; past this many requests it is wandering"
 
 [subagent.parallel]
-value = 2
-reason = "subagents of one run that ask crowbot at once; the smoke account's plan answers two requests at a time and a third fails on 429"
+value = 8
+reason = "subagents of one run at work at once; crowbot takes 64 requests of an account at a time (16 answered together when tried), so what they run on this machine is the bound"
 
 [subagent.max_depth]
 value = 1
@@ -180,6 +184,10 @@ reason = "the longest message a server may send, as for a chat stream's event"
 value = 4096
 reason = "the end of what a server printed, kept to say why it failed"
 
+[mcp.gist_chars]
+value = 120
+reason = "the one line told of what a failed server printed: about a row; the whole of it is a click away"
+
 [mcp.list_pages]
 value = 20
 reason = "pages of tools a server may list; more means it is looping"
@@ -210,7 +218,7 @@ reason = "reads of a command's output (8 KiB each) waiting to be handled; past t
 
 [proc.clipboard_ms]
 value = 2000
-reason = "wl-copy takes the text and returns at once; one that has not by then is stuck on a compositor that will not answer"
+reason = "text is taken or handed over at once; a clipboard that has not by then is stuck on a program or a compositor that will not answer"
 
 [snapshot.timeout_secs]
 value = 30
@@ -447,6 +455,10 @@ reason = "long enough to read one word, gone before it hides anything for long"
 [tui.side_padding]
 value = 2
 reason = "blank columns on each side of the session keep text off the window's edge"
+
+[tui.drag_scroll_ms]
+value = 50
+reason = "a row at a time while text is marked past the edge: 20 a second can still be read and stopped"
 
 [tui.scroll_lines]
 value = 3

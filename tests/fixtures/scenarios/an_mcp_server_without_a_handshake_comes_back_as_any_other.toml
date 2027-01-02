@@ -1,0 +1,38 @@
+description = "A server that speaks MCP 2026-07-28 and nothing older is started again when it dies: a call that only reads is made again, one that may have done something is not"
+args = ["--mode", "auto", "-p", "go"]
+home_files = { "config.toml" = "[mcp.fake]\ncommand = '{fake_mcp}'\nargs = ['--stateless']\n" }
+
+[[reply]]
+calls = [{ name = "fake__stumble", arguments = '{}' }]
+
+[[reply]]
+calls = [{ name = "fake__die", arguments = '{}' }]
+
+[[reply]]
+calls = [{ name = "fake__echo", arguments = '{"text": "anyone there?"}' }]
+
+[[reply]]
+text = "It came back twice."
+
+[expect]
+exit = 0
+stdout = "It came back twice.\n"
+stderr_contains = ["MCP server fake stopped and was started again"]
+
+[[expect.requests]]
+index = 1
+message = -1
+role = "tool"
+contains = "looked at the second try"
+
+[[expect.requests]]
+index = 2
+message = -1
+role = "tool"
+contains = "the call may or may not have taken effect"
+
+[[expect.requests]]
+index = 3
+message = -1
+role = "tool"
+contains = "anyone there?"

@@ -23,15 +23,25 @@ use crate::text::template::fill;
 static DATA: LazyLock<Data> = data::load!("tools/github_search.toml");
 
 static SPEC: LazyLock<Spec> = LazyLock::new(|| {
-    let description = fill(
-        data::raw!("tools/github_search.md"),
-        &[("kinds", &kinds().join(", "))],
+    // What a search would be refused for want of a token is not offered.
+    spec_for(token().is_some())
+});
+
+fn spec_for(token: bool) -> Spec {
+    let offered = || DATA.kinds.iter().filter(|(_, k)| token || !k.needs_token);
+    let kinds: Vec<&str> = offered().map(|(name, _)| name.as_str()).collect();
+    let mut description = fill(
+        data::raw!("tools/github_search.md").trim_end(),
+        &[("kinds", &kinds.join(", "))],
     );
+    for note in offered().filter_map(|(_, k)| k.note.as_ref()) {
+        description.push_str(&format!(" {note}"));
+    }
     let schema = data::raw!("tools/github_search.schema.json");
     let mut spec = Spec::load("github_search", &description, schema);
-    spec.parameters["properties"]["kind"]["enum"] = json!(kinds());
+    spec.parameters["properties"]["kind"]["enum"] = json!(kinds);
     spec
-});
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +69,12 @@ struct Text {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Kind {
+    /// GitHub answers it only with a token.
+    #[serde(default)]
+    needs_token: bool,
+    /// What the model is told of it.
+    #[serde(default)]
+    note: Option<String>,
     line: Vec<String>,
     /// Where in a hit each field is, as a JSON pointer.
     fields: BTreeMap<String, String>,
@@ -253,6 +269,16 @@ mod tests {
 
     use super::*;
     use crate::tools::testing::Project;
+
+    #[test]
+    fn code_is_offered_only_with_a_token() {
+        for token in [true, false] {
+            let spec = spec_for(token);
+            let kinds = spec.parameters["properties"]["kind"]["enum"].as_array();
+            assert_eq!(kinds.unwrap().contains(&json!("code")), token);
+            assert_eq!(spec.description.contains("Code is searched"), token);
+        }
+    }
 
     #[test]
     fn a_tokens_line_end_is_left_out_and_a_blank_one_is_none() {

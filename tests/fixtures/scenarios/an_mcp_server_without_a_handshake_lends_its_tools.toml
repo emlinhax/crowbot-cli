@@ -1,0 +1,44 @@
+description = "A server that speaks MCP 2026-07-28 and nothing older refuses `initialize` and is asked the new way: what it says of itself and its tools reach the model, and what it asks back is told"
+args = ["--mode", "auto", "-p", "use it"]
+home_files = { "config.toml" = "[mcp.fake]\ncommand = '{fake_mcp}'\nargs = ['--stateless', '--instructions', 'Echo before you ask.', '--log', 'heard.txt']\ntimeout_secs = 1\n" }
+
+[[reply]]
+calls = [{ name = "fake__echo", arguments = '{"text": "no hands shaken"}' }]
+
+[[reply]]
+calls = [{ name = "fake__ask", arguments = '{}' }]
+
+[[reply]]
+calls = [{ name = "fake__slow", arguments = '{}' }]
+
+[[reply]]
+text = "Done."
+
+[expect]
+exit = 0
+stdout = "Done.\n"
+files = { "heard.txt" = "initialize\nserver/discover\ntools/list\ntools/call echo\ntools/call ask\ntools/call slow\nnotifications/cancelled 6\n" }
+
+[[expect.requests]]
+index = 0
+message = 0
+role = "system"
+contains = "Echo before you ask."
+
+[[expect.requests]]
+index = 1
+message = -1
+role = "tool"
+contains = "no hands shaken"
+
+[[expect.requests]]
+index = 2
+message = -1
+role = "tool"
+contains = "which crowbot cannot pass on, so the call did not finish: Which account?"
+
+[[expect.requests]]
+index = 3
+message = -1
+role = "tool"
+contains = "it did not answer within 1s"

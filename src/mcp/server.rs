@@ -6,15 +6,16 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-use super::State;
+use super::{Note, State};
 use crate::config::limits;
 use crate::live::lock::lock;
 use crate::mcp::protocol::{CallResult, DATA, ToolInfo};
 use crate::mcp::running::{Failed, Running};
+use crate::mcp::why::Why;
 use crate::text::template::fill;
 
 /// Starts it, the first time and again.
-pub type Start = Box<dyn Fn() -> BoxFuture<'static, Result<Running, String>> + Send + Sync>;
+pub type Start = Box<dyn Fn() -> BoxFuture<'static, Result<Running, Why>> + Send + Sync>;
 
 pub struct Server {
     pub name: String,
@@ -30,7 +31,7 @@ enum Now {
     /// Started, though it may have stopped since: the next call finds out.
     Running(Arc<Running>),
     /// It never ran: why.
-    Failed(String),
+    Failed(Why),
     /// It stopped for good: why, and its last run, whose tools stay listed.
     Stopped(String, Arc<Running>),
 }
@@ -41,7 +42,7 @@ pub struct Called {
     /// The server was started again on the way, so whatever it held open is gone.
     pub again: bool,
     /// What the user hears of the server, from the one call that found it so.
-    pub note: Option<String>,
+    pub note: Option<Note>,
 }
 
 impl Called {
@@ -133,7 +134,7 @@ impl Server {
             Some(reads) if reads || !(sent || read_only) => {
                 again.call(tool, arguments).await.map_err(Failed::why)
             }
-            _ if sent => Err(fill(&DATA.text.unsure, &[("why", &why)])),
+            _ if sent => Err(fill(&DATA.text.unsure, &[("why", &why.line)])),
             _ => Err(fill(&DATA.text.changed, &[("tool", tool)])),
         };
         Called {
@@ -148,8 +149,8 @@ impl Server {
     async fn start_again(
         &self,
         gone: &Arc<Running>,
-        why: &str,
-    ) -> (Result<Arc<Running>, String>, Option<String>) {
+        why: &Why,
+    ) -> (Result<Arc<Running>, String>, Option<Note>) {
         let mut restarts = self.restarts.lock().await;
         match self.running() {
             Ok(now) if Arc::ptr_eq(&now, gone) => {}
@@ -159,10 +160,13 @@ impl Server {
         let text = &DATA.text;
         let started = match *restarts < limits::get().mcp.restarts.value {
             true => (self.start)().await.map(Arc::new).map_err(|error| {
-                let vars = [("why", why), ("error", &error)];
-                fill(&text.not_again, &vars)
+                let vars = [("why", why.line.as_str()), ("error", &error.line)];
+                Why {
+                    line: fill(&text.not_again, &vars),
+                    printed: error.printed.or_else(|| why.printed.clone()),
+                }
             }),
-            false => Err(why.to_owned()),
+            false => Err(why.clone()),
         };
         let (now, words, why) = match &started {
             Ok(running) => {
@@ -171,14 +175,14 @@ impl Server {
             }
             // Trying at every call would hold each one up for as long as a start may take.
             Err(why) => (
-                Now::Stopped(why.clone(), gone.clone()),
+                Now::Stopped(why.line.clone(), gone.clone()),
                 &text.stopped,
-                why.as_str(),
+                why,
             ),
         };
         *lock(&self.now) = now;
-        let note = fill(words, &[("server", &self.name), ("why", why)]);
-        (started, Some(note))
+        let note = Note::of(&self.name, words, why);
+        (started.map_err(|why| why.line), Some(note))
     }
 
     pub async fn stop(&self) {
@@ -191,7 +195,7 @@ impl Server {
     fn running(&self) -> Result<Arc<Running>, String> {
         match &*lock(&self.now) {
             Now::Running(running) => Ok(Arc::clone(running)),
-            Now::Failed(why) | Now::Stopped(why, _) => Err(why.clone()),
+            Now::Failed(Why { line: why, .. }) | Now::Stopped(why, _) => Err(why.clone()),
             Now::Starting => Err(DATA.text.starting.clone()),
         }
     }
@@ -271,7 +275,7 @@ mod tests {
         let read = dies_once(true).await.call("t", true, json!({})).await;
         assert_eq!(text(&read), "run 1");
         assert!(read.again);
-        let note = read.note.unwrap();
+        let note = read.note.unwrap().note;
         assert!(
             note.contains("fake stopped and was started again"),
             "{note}"
@@ -342,7 +346,7 @@ mod tests {
         }
         let last = server.call("t", false, json!({})).await;
         assert!(!last.again);
-        assert!(last.note.unwrap().contains("fail from here on"));
+        assert!(last.note.unwrap().note.contains("fail from here on"));
         let after = server.call("t", false, json!({})).await;
         assert!(after.answer.is_err() && after.note.is_none());
         assert!(matches!(server.state(), State::Stopped));

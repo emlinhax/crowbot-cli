@@ -1,5 +1,6 @@
 //! The signed-in account: balance, plan, whether it can spend, and its keys.
 
+use jiff::Timestamp;
 use serde::Deserialize;
 
 use crate::api::error::ApiError;
@@ -53,6 +54,20 @@ pub struct Pass {
     /// How long until it is full again, in crowbot's words ("3 hours"); `None` when full.
     #[serde(default)]
     pub refills: Option<String>,
+    #[serde(default)]
+    pub ends_at: Option<Timestamp>,
+    /// The ids of the models it pays for.
+    #[serde(default)]
+    pub covers: Vec<String>,
+    /// The plan that follows when this one ends, if one is already paid for.
+    #[serde(default)]
+    pub next: Option<NextPass>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct NextPass {
+    pub label: String,
+    pub starts_at: Timestamp,
 }
 
 impl Pass {
@@ -164,12 +179,18 @@ mod tests {
             "can_spend": true, "has_pass": true, "spend_balance_when_dry": false,
             "pass": {"plan_id": "pro", "label": "Pro", "flair": null, "scope": [],
                      "ends_at": "2026-11-01T00:00:00+00:00", "allowance_bp": 6375,
-                     "refills": "3 hours", "refill_bp_per_hour": 1200, "full_in_s": 10800}}"#;
+                     "refills": "3 hours", "refill_bp_per_hour": 1200, "full_in_s": 10800,
+                     "covers": ["crow-2"], "credit_now_microdollars": 0,
+                     "next": {"plan_id": "max", "label": "Max",
+                              "starts_at": "2026-11-01T00:00:00.059658+00:00"}}}"#;
         let me: Me = serde_json::from_str(full).unwrap();
         let pass = me.pass.as_ref().unwrap();
         assert_eq!((pass.label.as_str(), pass.pct()), ("Pro", 63));
         assert_eq!(pass.refills.as_deref(), Some("3 hours"));
         assert_eq!(me.spend_balance_when_dry, Some(false));
+        assert_eq!(pass.ends_at, Some("2026-11-01T00:00:00Z".parse().unwrap()));
+        assert_eq!(pass.covers, ["crow-2"]);
+        assert_eq!(pass.next.as_ref().unwrap().label, "Max");
 
         let old: Me =
             serde_json::from_str(r#"{"balance_microdollars": 5, "can_spend": true}"#).unwrap();

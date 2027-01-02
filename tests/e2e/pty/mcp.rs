@@ -1,7 +1,7 @@
 //! MCP servers in a session: what an interrupt tells them, and the question about servers
 //! other apps list.
 
-use super::harness::{CTRL_D, END_INPUT, ESC, Session, in_session, in_session_with};
+use super::harness::{CTRL_D, END_INPUT, ESC, FAKE_TOOLS, Session, in_session, in_session_with};
 use crate::Sandbox;
 use crate::fake_crowbot::{ENV_KEY, Fake, Reply};
 
@@ -74,7 +74,7 @@ async fn a_server_another_app_lists_is_asked_about_once_and_then_used() {
     let (later, sandbox) = tokio::task::spawn_blocking(move || {
         let status = |s: &mut Session| {
             s.submit("/status");
-            s.wait_for("MCP: fake (Cursor), 8 tools");
+            s.wait_for(&format!("MCP: fake (Cursor), {FAKE_TOOLS}"));
         };
         start(&sandbox, &url, Some("y\r"), status);
         let later = start(&sandbox, &url, None, status);
@@ -129,7 +129,7 @@ async fn found_servers_are_answered_one_by_one_and_one_left_open_is_asked_about_
         s.send(END_INPUT);
         s.wait_bar(" · ");
         s.submit("/status");
-        s.wait_for("MCP: other (Cursor), 8 tools");
+        s.wait_for(&format!("MCP: other (Cursor), {FAKE_TOOLS}"));
         s.send(CTRL_D);
         assert!(s.wait_exit(), "{}", s.contents());
 
@@ -167,7 +167,7 @@ async fn a_slow_server_starts_behind_the_session_and_the_first_prompt_waits_for_
         s.submit("two");
         s.wait_for("The second.");
         s.submit("/status");
-        s.wait_for("MCP: fake, 8 tools");
+        s.wait_for(&format!("MCP: fake, {FAKE_TOOLS}"));
     })
     .await;
     let first = &fake.chat_bodies()[0];
@@ -225,4 +225,31 @@ async fn each_request_repeats_the_one_before_byte_for_byte_and_adds_to_it() {
         assert!(after.starts_with(&before), "{before}\n\n{after}");
         assert_eq!(tools, tools_after);
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_crashes_is_one_line_and_its_traceback_a_click_away() {
+    let fake = Fake::start().await;
+    let sandbox = Sandbox::default();
+    let path = |p: &std::path::Path| p.display().to_string().replace('\\', "/");
+    let server = path(env!("CARGO_BIN_EXE_crowbot-fake-mcp").as_ref());
+    let crash = path(&crate::common::tests_path("fixtures/mcp/traceback.txt"));
+    sandbox.write_home(
+        "config.toml",
+        &format!("[mcp.ida]\ncommand = '{server}'\nargs = ['--crash', '{crash}']\n"),
+    );
+    in_session(&fake, sandbox, Some(ENV_KEY), |s| {
+        s.wait_for("MCP server ida is not running");
+        s.wait_for("\"ConnectionRefusedError: [Errno 111]");
+        assert!(!s.contents().contains("Traceback"), "{}", s.contents());
+        let row = s.row_of("MCP server ida");
+        s.click(row);
+        s.wait_for("│   |     mcp.run(transport=\"stdio\")");
+        s.click(row);
+        s.wait_gone("Traceback");
+        s.submit("/status");
+        s.wait_for("ida not running");
+        assert!(!s.contents().contains("Traceback"), "{}", s.contents());
+    })
+    .await;
 }

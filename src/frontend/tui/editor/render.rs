@@ -12,7 +12,7 @@ impl Editor {
     pub fn field_lines(&self, width: usize) -> Vec<Line> {
         let prompt = Line::styled(
             format!("   {} ", ui::get().marks.field),
-            Style::fg("accent"),
+            Style::fg("accent").decor(),
         );
         self.render(width, limits::get().tui.field_rows.value, &prompt, "")
     }
@@ -104,7 +104,10 @@ fn wrap_with_cursor(text: &str, cursor: Option<usize>, avail: usize) -> (Vec<Lin
         }
         let w = width(shown).max(1);
         if used + w > avail && used > 0 {
-            rows.push(Line::default());
+            rows.push(Line {
+                joins: Some(String::new()),
+                ..Line::default()
+            });
             used = 0;
         }
         // `rows` starts with one row and only grows.

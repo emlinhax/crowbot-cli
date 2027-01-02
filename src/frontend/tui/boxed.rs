@@ -24,7 +24,7 @@ pub fn hint(text: &str, width: usize) -> Line {
 /// `title` on the top edge, `body` padded to the inner width, all within `width` cells.
 pub fn boxed(title: Line, body: &[Line], width: usize) -> Vec<Line> {
     let marks = &ui::get().marks;
-    let border = Style::fg("muted");
+    let border = Style::fg("muted").decor();
     let inner = inner(width);
     let mut lines = Vec::with_capacity(body.len() + 2);
     let mut top = Line::styled(format!("{} ", marks.top_left), border.clone());

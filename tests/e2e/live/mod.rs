@@ -1,7 +1,9 @@
 //! crowbot's tools against the real programs and servers they talk to, with a scripted model.
 //! `make live` runs them; CI does not, as what they reach is not ours.
 
+mod everything;
 mod github;
+mod kuna;
 #[cfg(target_os = "linux")]
 mod mcp;
 mod obscura;

@@ -35,7 +35,7 @@ Record what each phase taught us under **Learned**.
 - [x] `-p` / `--json`, session JSONL writer, stdin piping
 - [x] `make smoke` (opt-in, real API, deepseek-v4.1-flash, asserts < $0.001)
 - [ ] Real paired chat on Windows (needs the user to pair once)
-- [ ] `data/overflow.toml` moved to M5 with compaction, where it is first used
+- [x] `data/overflow.toml` moved to M5 with compaction, where it is first used
 
 **Learned**
 - Tests must give the binary a null stdin: an inherited pipe that never closes looks like piped
@@ -50,7 +50,8 @@ Record what each phase taught us under **Learned**.
 - [x] Permissions: rules (last match wins), gate layering defaults → config → approvals → mode locks; `shell_split`, arity; mode × tool matrix test
 - [x] Modes as data: MANUAL asks, AUTO allows everything (denies too), PLAN read-only with a plan file and reminder
 - [x] Loop unit tests (steer, follow-up, reject, feedback, always, auto-approve, length, doom loop, plan) and 4 e2e scenarios
-- [ ] A real run on the user's machine: `crowbot --mode auto -p "..."` against a scratch repo
+- [x] A real run on the user's machine: `crowbot --mode auto -p "..."` against a scratch repo
+      (the battery, M9)
 
 **Learned**
 - The shell tool that drives this repo turns `\\` into `\` inside heredocs; files with backslashes are
@@ -290,9 +291,8 @@ with the session (a project's only once trusted); their tools join the registry 
 - [x] 6.15 README and Learned (MCP)
 - e2e: one local batch after 6.5, 6.8, 6.12 and 6.14; each batch is pushed so CI covers Windows.
   Subagents: 61 after 6.5, 63 after 6.8. MCP: 64 after 6.12, 65 after 6.14.
-- Open (live): a real npx server on Linux and Windows (a `.cmd` shim started directly); the
-  gateway taking real-world schemas such as GitHub's; a battery re-run against the baseline, since
-  `task` and `system.md` changed it.
+- Open (live): a real npx server on Windows (a `.cmd` shim started directly); the gateway taking
+  real-world schemas such as GitHub's.
 
 **Learned (subagents)**
 - A subagent is the same loop under its parent: a `Shared` of its own whose cancel token is a
@@ -347,9 +347,8 @@ with the session (a project's only once trusted); their tools join the registry 
   `install.sh | sh` installed `crowbot 0.2.0 (v0.2.0-6)` into a throwaway home. The release ran
   its checks on every target (macOS 474 + 64, Windows 464 + 63 tests). The website's docs
   (crowbot ba068b2) show the one-liners; its deploy is a separate go.
-- Open: the updater's signature check runs for real only on the release after this one (older
-  installs do not check); notarisation and Authenticode (paid accounts); Intel macOS, arm64
-  Linux and Windows on ARM targets.
+- Open: notarisation and Authenticode (paid accounts); Intel macOS, arm64 Linux and Windows on ARM
+  targets.
 
 **Learned**
 - From 91c1b39 (2026-10-08) to efbb769 every CI job only built: `if: matrix.checks != false`
@@ -905,8 +904,7 @@ Turns is the metric (solved runs); solve = the task's own passcode check.
 - gemini-4-argon (3/6) and qwen-3.8-crow (4/6) genuinely underperform (they finish `done` with a
   wrong answer, or run long) — not a harness fault.
 - deepseek held on the code suite too (above), so the global default was flipped to it. Still open
-  as possible follow-ups: an effort sweep on the top few models may move turns further, and the code
-  battery suite still names glm-flash (could track the default). Neither is blocking.
+  as a possible follow-up: an effort sweep on the top few models may move turns further.
 
 ## M18 — Feed hierarchy, card details, visible command input (2026-10-19)
 The transcript read flat with gaps. Three fixes, built as planned.
@@ -991,8 +989,6 @@ fix for a subagent ending with `finish` (cherry-picked).
   What assumed one model per run was the window check and what the frontends showed.
 - Rows the selection steps over (a heading, a rule) were the one new picker idea; and a list longer
   than its window has to say so, or the presets under nine models are never seen.
-- Open: a stale `model` in prefs.json (a model crowbot dropped, a preset deleted) still fails the
-  start rather than giving way to the config's, as a resumed session's does.
 
 ## M21 — PLAN only plans, hands the plan over, and the user reads and edits it (2026-10-28)
 In PLAN, models answered or tried the change and wrote a plan only when told to. The locks already
@@ -1058,8 +1054,7 @@ nowhere here, and the words say so; on `/signup` the first Esc warns, the second
 - In a pty, a notice that repeats the card's own words has to be counted, not just found; and at
   100 columns the last words of a long line wrap.
 - Open: re-pairing one machine fills its account's live keys (`CEILING:` at `auth::pair`).
-  `[replace].device` says "can be paired again", which assumes the number is at hand. The release
-  to `prod` waits for the user's go, before crowbot's deploy 2.
+  `[replace].device` says "can be paired again", which assumes the number is at hand.
 
 ## M23 — Our own gaps, and the small fixes (planned 2026-12-31)
 tlw2's PR #5 offers about 20,000 lines on top of M22. Gone through group by group with the user: a
@@ -1104,8 +1099,7 @@ logout the "guest" calls still go out logged in. The rest are small, and most of
 - A fuzzy match that runs out of budget has to say "no match". Stopping early with one candidate in
   hand would call an ambiguous edit unique.
 - In a pty, Esc and the next key sent together are Alt and that key. Wait for what Esc does first.
-- Open: `max_body` has to go into the upstream cffetch before the next re-sync. The Windows lines
-  touched here (`after_exit`, the PowerShell tests) were read, not compiled; CI builds them.
+- Open: `max_body` has to go into the upstream cffetch before the next re-sync.
 
 ## M24 — MCP servers that recover, and start in the background (planned 2026-12-31)
 A server that stops stays stopped for the whole session, a slow one holds the first screen for up to
@@ -1272,8 +1266,116 @@ fix with its own test.
 - `cargo test --bins` leaves the `crowbot` binary as it was: build it before trying it by hand.
 - A baseline is only as lasting as its model. Running the released binary beside the new one asks
   what matters, whether the change made anything worse, and the vendor's bad hours hit both.
-- Open: an `upstream_error` that comes before any of the reply ends the run, and could be retried.
-- Open: without a token `github_search` still offers code, which GitHub then refuses (6 of 6 tries).
-- Open: without kuna the model still calls `decompile` first (all 12 vault runs), also where zword is
-  installed, and loses a turn to being told so.
-- Open: Wayland's clipboard, as `wl-copy` is not on this machine; the Windows lines, until CI runs.
+- Open: on Wayland, `wl-copy` and `wl-paste` are stand-ins in the tests, as neither is on this
+  machine.
+
+## M29 — Marking, copying and pasting text, and MCP errors on one line (planned 2027-01-02)
+The session takes the mouse, which switches the terminal's own selection off, so no text could be
+marked. PR #3 (keke2di) brings that back; what it left open is done on top of it.
+- [x] 29.1 the pull request, its author kept
+- [x] 29.2 a marked line copies as it was written: wraps, indents and borders stay out of it
+- [x] 29.3 a mark stays on its text while the conversation scrolls and grows; dragging past its edge
+      scrolls it
+- [x] 29.4 pasting on Wayland through `wl-paste`
+- [x] 29.5 a clipboard that does not answer never holds the session up
+- [x] 29.6 README; tests in a terminal
+- [x] 29.7 an MCP server that cannot start is one line, and the rest of what it printed a click away
+
+**Learned**
+- A mark has to know where its text is, not where the screen shows it: kept by block and row, it
+  survives scrolling, a streaming reply and a resize without a special case for any of them.
+- Reading the clipboard asks another program for it, and that program can hang. Pasting is work
+  beside the session with a limit, like everything else that waits on someone.
+- The line that names a failure is rarely the last one: Python ends some tracebacks with a ruler, an
+  exception group puts the cause in the middle, Node ends with its version.
+
+**Open**
+- Text only: an image on the clipboard is not pasted.
+- The pull request was written for the classic Windows console; nobody has tried it there since.
+
+## M30 — The CLI matches crowbot again (planned 2027-01-02)
+crowbot's server moved on for two months. Six of the nine models bundled here are gone, and a saved
+one that is gone stops the start before the updater runs.
+- [x] 30.0 the fake server does what the real one does now: 404 for a model it does not list, `retry`
+      in an error, keepalives that end in an empty `upstream_error`
+- [x] 30.1 v0.2.0-13 as published: signature, version, and v0.2.0-12 updating itself to it
+- [x] 30.2 a model that is gone never stops a start: session, remembered, configured, default, in
+      that order, and one notice. A typed `--model` still fails
+- [x] 30.3 a start that fails can still update
+- [x] 30.4 a model that goes mid-session gives way the same way
+- [x] 30.5 crowbot waits out the server's own limit on a silent vendor, which costs nothing, and asks
+      again after a failure that came before any output
+- [x] 30.6 addresses, hints, error kinds and the bundled model list as they are now; the key goes with
+      `/v1/models`
+- [x] 30.7 as many subagents at once as the account allows
+- [x] 30.8 `/account` says when the plan ends, what it covers and what is next; `crowbot account`
+- [x] 30.9 tools that cannot work here are not offered: `decompile` without kuna, `github_search`'s
+      code without a token
+
+**Learned**
+- A list from a server is not a constant. Every name kept on this side (a remembered model, a
+  configured one, the built-in default) needs something to fall back on for the day it is gone.
+- What can repair a start must not run after it: the updater came after the setup it would have
+  mended.
+- Leaving early can cost more than waiting. crowbot ends a silent vendor after 600 s for free; going
+  after 300 s was charged as an estimate that no cost shown here ever saw.
+- A prompt for a secret that shows before typing is hidden echoes what is pasted at once. A test
+  that failed one time in many was this.
+
+**Open**
+- If the built-in default itself is retired, a fresh install has nothing to fall back on but its
+  update.
+- A preset with one rule on a retired model gives way as a whole.
+
+## M31 — MCP 2026-07-28 (planned 2027-01-02)
+- [x] 31.1 accept 2025-11-25
+- [x] 31.2 the version without a handshake, asked for when a server refuses `initialize`
+- [x] 31.3 the fake server speaks it over both transports; one real server in `make live`
+
+**Learned**
+- The specification would have a client try the new way first. `initialize` first costs a server of
+  the new version alone one refused message, and leaves every server that works today as it was.
+- Over HTTP the new version is more than `_meta`: a tool may want arguments repeated as headers, and
+  a client that does not do so is refused. The release notes give that half a sentence.
+- The official servers still speak both versions, so none of them shows whether the new one works.
+  The example server does once it is told to refuse the old ones (`tests/e2e/live/everything.mjs`).
+
+**Open**
+- What a server asks back (`input_required`) is told to the model, not put to the user.
+- Changed tools of a server that speaks only the new version are seen once it is started again.
+
+## M32 — Subagent kinds of the user's own (planned 2027-01-02)
+What PRs #2 (jooaooalmeida) and #4 (keke2di) share. Presets already pick a model per kind.
+- [x] 32.1 `~/.crowbot/agents/<name>.toml`, in the format of `data/agents/`
+- [x] 32.2 README, tests
+
+**Learned**
+- Leaving `plan_exit` out was written in `general`'s file, where the next kind would have had to
+  know of it. What holds for every kind is in the code that makes one.
+- A name that is both in a file and the file's own can differ. Kinds are called what their file is.
+
+**Open**
+- The user's folder only, as for presets: a project cannot bring kinds.
+- A kind runs under the session's mode, never a stricter one.
+
+## M33 — Updates, docs, one release (planned 2027-01-02)
+- [x] 33.1 `rustls` and `cookie` (advisories), then every compatible version
+- [x] 33.2 `jiff` 1, `quick-xml` 0.43, `vt100`, `minisign`, a commit each; `htmd` stays at 0.5 (`Cargo.toml`
+      says why)
+- [x] 33.3 Rust 1.101
+- [x] 33.4 CI actions off Node 20; README, `docs/tools.md`, this file
+- [ ] 33.5 one release, tried as published
+
+**Learned**
+- Two versions of a library side by side on real pages showed more than either's changelog: the new
+  one was no better, and two thirds of a GitHub page were its scripts, which nobody had noticed.
+- A parser can change what it hands out without a line of ours failing to compile. quick-xml now
+  gives `&amp;` apart from the text around it, and the old code would have dropped it. The test was
+  written against the old version first.
+- A tool that is not always there takes the words that name it along. `decompile` went where kuna is
+  missing, and the system prompt still sent the model to it.
+
+**Open**
+- `bincode`, which syntect brings, is unmaintained (RUSTSEC-2025-0141); there is nothing to move to
+  until syntect does.
+- `ilammy/setup-nasm` has no release that runs on Node 24.

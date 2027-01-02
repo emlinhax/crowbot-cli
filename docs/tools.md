@@ -3,8 +3,16 @@
 Best-in-class external tools for an autonomous coding / reverse-engineering CLI on Linux. The short
 prompt note in `data/prompts/system.md` carries only the few highest-leverage "the default is wrong"
 picks; this is the fuller catalogue, kept out of the prompt so it does not bloat every turn.
-Researched 2026-10-18 (decompiler rankings from decbench.com's own scoreboard). Everything is
+Researched 2026-10-18 (decompiler rankings from decbench.com's own scoreboard); what crowbot wraps
+brought up to date 2027-01-02. Everything is
 free/open-source unless marked **paid**.
+
+## What crowbot wraps
+Each is the user's to install, and offered to the model only where it is on `PATH`; `crowbot doctor`
+says which are there and where to get the rest (`data/commands/doctor.toml`).
+- **kuna** is the `decompile` tool: a binary's functions, or one of them as C.
+- **zword** is the `zword` tool: what calls what, strings, patterns, a function emulated.
+- **obscura** draws a page for `webfetch` when it has scripts or lets nothing else in.
 
 ## The high-leverage picks (also in the prompt)
 - **HTTP from code → `httpx` or `requests`, not `urllib`.** urllib's default `User-Agent:
@@ -26,7 +34,7 @@ Union % = share of functions perfect on ≥1 of structural / type / recompile me
 - **Speed:** kuna ≈ Hex-Rays (~0.11 s/function), far ahead of Ghidra/Binary Ninja.
 - **Pick:** `kuna` (Apache-2.0, single Rust binary, `kuna decompile ./bin main`, `kuna install-skill`;
   https://kuna.noelo.org) — a prebuilt binary from its GitHub releases (github.com/Noelo-Lab/kuna),
-  **not** the unrelated `kuna` on PyPI. crowbot's `decompile` tool wraps it. `Ghidra` is the best
+  **not** the unrelated `kuna` on PyPI. `Ghidra` is the best
   free full *suite* (GUI + headless scripting). `angr` doubles as symbolic execution. IDA/Hex-Rays
   and Binary Ninja are paid.
 
@@ -70,5 +78,6 @@ over files, fast).
 
 ## Sources
 decbench.com (+ `/data/aggregates.json`) · kuna.noelo.org, github.com/Noelo-Lab/kuna ·
+github.com/sai2fast/zword · github.com/h4ckf0r0day/obscura ·
 github.com/BurntSushi/ripgrep · github.com/lexiforest/curl_cffi · github.com/pwndbg/pwndbg ·
 ast-grep.github.io · duckdb.org · ratatui.rs

@@ -9,6 +9,7 @@ use crate::api::chat::Event;
 use crate::conversation::error::ErrorInfo;
 use crate::conversation::message::{Assistant, ToolResult, Usage};
 use crate::live::prompt::Prompt;
+use crate::mcp::Note;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,11 +79,8 @@ pub enum AgentEvent {
         event: Box<AgentEvent>,
     },
     /// What is said once of an MCP server (it is not running, it was started again, a tool of
-    /// its is left out): the server, and the whole sentence.
-    Mcp {
-        server: String,
-        note: String,
-    },
+    /// its is left out).
+    Mcp(Note),
     /// A cap in `[budget]` is near, or stopped the run: the whole sentence.
     Budget {
         note: String,

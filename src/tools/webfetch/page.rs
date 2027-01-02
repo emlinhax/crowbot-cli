@@ -1,6 +1,7 @@
 //! A page over the browser transport: one request, no scripts run. A redirect is reported instead
 //! of followed, and a status that is an error is one.
 
+use htmd::HtmlToMarkdown;
 use serde_json::json;
 use url::Url;
 
@@ -34,7 +35,7 @@ pub async fn read(app: &App, url: &Url) -> Result<Page, Unread> {
     Ok(Page {
         scripted: html && body.to_ascii_lowercase().contains("<script"),
         text: match html {
-            true => htmd::convert(&body).unwrap_or_else(|_| body.into_owned()),
+            true => markdown(&body).unwrap_or_else(|| body.into_owned()),
             false => body.into_owned(),
         },
         partial: page.partial,
@@ -45,6 +46,20 @@ pub async fn read(app: &App, url: &Url) -> Result<Page, Unread> {
             "fingerprint": page.fingerprint,
         })),
     })
+}
+
+/// What `html` says, without its scripts and styles: on some sites they are most of it, and a page
+/// too long loses its end for them. One with nothing else keeps them, as its words may be in there.
+fn markdown(html: &str) -> Option<String> {
+    let said = HtmlToMarkdown::builder()
+        .skip_tags(vec!["script", "style"])
+        .build()
+        .convert(html)
+        .ok()?;
+    match said.trim().is_empty() {
+        true => htmd::convert(html).ok(),
+        false => Some(said),
+    }
 }
 
 /// A redirect is reported, not followed, so its target is asked for under its own host.
@@ -90,6 +105,15 @@ fn refusal(url: &str, status: u16, firewall: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pages_scripts_are_left_out_unless_they_are_all_there_is() {
+        let script = "<script>var menu = 1;</script><style>p { color: red }</style>";
+        let page = format!("<html><head>{script}</head><body><p>Spins at 3 rpm.</p></body></html>");
+        assert_eq!(markdown(&page).unwrap().trim(), "Spins at 3 rpm.");
+        let drawn = "<html><body><script>{\"speed\": \"3 rpm\"}</script></body></html>";
+        assert!(markdown(drawn).unwrap().contains("3 rpm"));
+    }
 
     #[test]
     fn a_redirect_names_its_target_instead_of_being_followed() {

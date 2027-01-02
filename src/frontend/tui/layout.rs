@@ -11,10 +11,14 @@ use crate::frontend::tui::view::View;
 use crate::text::styled::{Line, Style};
 use crate::text::template::fill;
 
+#[derive(Default)]
 pub struct Frame {
     pub rows: Vec<Line>,
     /// The transcript block drawn on each row, for clicks.
     pub blocks: Vec<Option<usize>>,
+    /// How many rows from the top show the transcript, and which of its rows the first one is.
+    pub feed: usize,
+    pub top: usize,
 }
 
 /// The blank columns on each side of a terminal `width` wide, and the width left to draw in.
@@ -76,7 +80,12 @@ pub fn compose(
     }
     rows.extend(stack.iter().cloned());
     blocks.resize(rows.len(), None);
-    Frame { rows, blocks }
+    Frame {
+        rows,
+        blocks,
+        feed: area.min(first),
+        top,
+    }
 }
 
 #[cfg(test)]
@@ -90,6 +99,7 @@ mod tests {
             feed.push(Block::Notice {
                 text: format!("n{i}"),
                 role: "muted".into(),
+                more: None,
             });
         }
         feed

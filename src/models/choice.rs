@@ -4,8 +4,10 @@
 use anyhow::anyhow;
 
 use crate::api::models::Model;
+use crate::config::paths::Paths;
+use crate::config::prefs;
 use crate::models::Catalog;
-use crate::models::preset::{Preset, Routes};
+use crate::models::preset::{self, Preset, Routes};
 
 #[derive(Clone, Debug)]
 pub enum Choice {
@@ -46,25 +48,97 @@ pub fn find(catalog: &Catalog, presets: &[Preset], id: &str) -> anyhow::Result<C
     }
     match presets.iter().find(|p| p.id == id) {
         Some(preset) => preset.resolve(catalog).map(Choice::Preset),
-        // crowbot silently swaps an unknown model id for its default, so refuse it here instead.
         None => Err(anyhow!("unknown model `{id}`; see `crowbot models`")),
     }
+}
+
+/// A model or preset chosen earlier that can no longer be had.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Gone {
+    pub id: String,
+    /// What is wrong with a preset that is still there; `None` when nothing has this name.
+    pub problem: Option<String>,
+}
+
+/// The first of `wanted` that can be had, and those before it, each once. One that is gone
+/// altogether is forgotten if it was remembered from an earlier session.
+pub fn first<'a>(
+    catalog: &Catalog,
+    paths: &Paths,
+    wanted: impl IntoIterator<Item = &'a str>,
+) -> anyhow::Result<(Choice, Vec<Gone>)> {
+    let presets = preset::load(paths);
+    let mut gone: Vec<Gone> = Vec::new();
+    let mut why = None;
+    for id in wanted {
+        if gone.iter().any(|g| g.id == id) {
+            continue;
+        }
+        let error = match find(catalog, &presets, id) {
+            Ok(choice) => return Ok((choice, gone)),
+            Err(error) => error,
+        };
+        let there = presets.iter().any(|p| p.id == id);
+        if !there && catalog.current() {
+            prefs::forget_model(paths, id);
+        }
+        gone.push(Gone {
+            id: id.to_owned(),
+            problem: there.then(|| format!("{error:#}")),
+        });
+        why.get_or_insert(error);
+    }
+    Err(why.unwrap_or_else(|| anyhow!("no model was asked for")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::preset;
+    use crate::io;
     use crate::models::{self as catalogs, Source};
 
-    #[test]
-    fn a_name_finds_a_model_else_a_preset_else_nothing() {
-        let catalog = Catalog {
+    fn catalog(note: Option<&str>) -> Catalog {
+        Catalog {
             models: catalogs::snapshot(),
             source: Source::Snapshot,
             fetched_at: None,
-            note: None,
-        };
+            note: note.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn the_first_that_can_be_had_wins_and_what_is_gone_is_forgotten() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::at(root.path().join("home"), root.path().join("proj"));
+        let live = catalog(None);
+        let model = live.models[0].id.as_str();
+        let broken = "[[rule]]\nmodel = \"retired\"";
+        let file = paths.presets().join("broken.toml");
+        io::fs::write_atomic(&file, broken.as_bytes(), io::fs::Access::Shared).unwrap();
+        let remembered = || prefs::load(&paths).model;
+
+        prefs::remember_model(&paths, "retired");
+        // A list that could not be fetched does not say what is gone.
+        first(&catalog(Some("offline")), &paths, ["retired", model]).unwrap();
+        assert_eq!(remembered().as_deref(), Some("retired"));
+        let (choice, gone) = first(&live, &paths, ["retired", "broken", "retired", model]).unwrap();
+        assert_eq!(choice.id(), model);
+        assert_eq!((remembered(), gone.len()), (None, 2));
+        assert_eq!((gone[0].id.as_str(), &gone[0].problem), ("retired", &None));
+        let problem = gone[1].problem.as_deref().unwrap();
+        assert!(problem.contains("names model `retired`"), "{problem}");
+
+        // A preset that is there is the user's to mend, so it stays chosen.
+        prefs::remember_model(&paths, "broken");
+        first(&live, &paths, ["broken", model]).unwrap();
+        assert_eq!(remembered().as_deref(), Some("broken"));
+        let err = first(&live, &paths, ["retired", "other"]).unwrap_err();
+        assert!(err.to_string().contains("`retired`"), "{err}");
+    }
+
+    #[test]
+    fn a_name_finds_a_model_else_a_preset_else_nothing() {
+        let catalog = catalog(None);
         let model = catalog.models[0].id.clone();
         let presets = [preset::parsed(
             "cheap",

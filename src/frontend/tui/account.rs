@@ -9,7 +9,7 @@ use crate::api::account::{self, Key, Me, Usage};
 use crate::api::endpoints;
 use crate::api::error::said;
 use crate::app::App;
-use crate::commands::account::standing;
+use crate::commands::account::{plan_lines, standing, usage_lines};
 use crate::commands::login::env_note;
 use crate::config::limits;
 use crate::frontend::tui::boxed::{self, boxed};
@@ -21,7 +21,6 @@ use crate::io::term::KeyEvent;
 use crate::live::prompt::Reply;
 use crate::text::styled::{Line, Style};
 use crate::text::template::fill;
-use crate::text::units;
 
 pub struct Account {
     stage: Stage,
@@ -58,7 +57,7 @@ pub enum Done {
     /// The account as it now is, and what to say first, if anything.
     Loaded {
         said: Option<String>,
-        me: Me,
+        me: Box<Me>,
         keys: Vec<Key>,
         usage: Usage,
     },
@@ -92,7 +91,7 @@ pub fn run(app: &App, job: Job) -> BoxFuture<'_, Done> {
         {
             Ok((me, keys, usage)) => Done::Loaded {
                 said: first,
-                me,
+                me: Box::new(me),
                 keys,
                 usage,
             },
@@ -114,11 +113,6 @@ fn text() -> &'static AccountText {
     &ui::get().account
 }
 
-/// `template` with the chat's address, where the account number changes the account.
-fn in_chat(template: &str) -> String {
-    fill(template, &[("chat", &endpoints::origin("chat"))])
-}
-
 fn state(on: bool) -> &'static str {
     let text = text();
     if on { &text.on } else { &text.off }
@@ -127,36 +121,6 @@ fn state(on: bool) -> &'static str {
 /// Balance fallback is on unless crowbot says it is off.
 fn fallback_on(me: &Me) -> bool {
     me.spend_balance_when_dry != Some(false)
-}
-
-/// The window's spend and requests, then the models that spent most.
-// CEILING: one window and the top models only; the request log (/api/me/usage/log) is unused.
-// Upgrade: a Usage stage over it, paged, if people want it outside the web statement.
-fn usage_lines(usage: &Usage) -> Vec<String> {
-    let text = text();
-    let spent: f64 = usage.models.iter().map(|m| m.spent_usd).sum();
-    let requests: u64 = usage.models.iter().map(|m| m.requests).sum();
-    let count = |n: u64| text.requests.of(usize::try_from(n).unwrap_or(usize::MAX));
-    let mut lines = vec![fill(
-        &text.usage,
-        &[
-            ("days", &usage.days.to_string()),
-            ("spent", &units::usd(spent)),
-            ("requests", &count(requests)),
-        ],
-    )];
-    let shown = limits::get().account.usage_models.value;
-    lines.extend(usage.models.iter().take(shown).map(|m| {
-        fill(
-            &text.usage_model,
-            &[
-                ("label", &m.label),
-                ("spent", &units::usd(m.spent_usd)),
-                ("requests", &count(m.requests)),
-            ],
-        )
-    }));
-    lines
 }
 
 impl Account {
@@ -188,7 +152,9 @@ impl Account {
         if !shadowed.is_empty() {
             body.extend(Line::styled(shadowed, Style::fg("muted")).wrap(inner, &Line::default()));
         }
-        if self.me.is_some() {
+        if let Some(me) = &self.me {
+            let plan = plan_lines(me).into_iter().map(Line::plain);
+            body.extend(plan.flat_map(|line| line.wrap(inner, &Line::default())));
             body.push(Line::default());
             body.extend(usage_lines(&self.usage).into_iter().map(Line::plain));
         }
@@ -229,7 +195,7 @@ impl Account {
         let title = fill(&text.keys, &[("n", &self.keys.len().to_string())]);
         let body = match self.manages() {
             true => Vec::new(),
-            false => Line::styled(in_chat(&text.manage_on_web), Style::fg("muted"))
+            false => Line::styled(endpoints::named(&text.manage_on_web), Style::fg("muted"))
                 .wrap(boxed::inner(self.width), &Line::default()),
         };
         Stage::Keys(Choice::new(title, body, options))
@@ -280,10 +246,10 @@ impl Card for Account {
             },
             Stage::Keys(choice) => match choice.key(action, key) {
                 Next::Answer(Reply::Choice(i)) if self.keys.get(i).is_some_and(|k| k.current) => {
-                    return Next::Error(in_chat(&text().current_kept));
+                    return Next::Error(endpoints::named(&text().current_kept));
                 }
                 Next::Answer(Reply::Choice(i)) if i < self.keys.len() && !self.manages() => {
-                    return Next::Error(in_chat(&text().manage_on_web));
+                    return Next::Error(endpoints::named(&text().manage_on_web));
                 }
                 Next::Answer(Reply::Choice(i)) if i < self.keys.len() => {
                     (self.confirm(i), Next::Stay)
@@ -316,7 +282,7 @@ impl Card for Account {
                 keys,
                 usage,
             } => {
-                self.me = Some(me);
+                self.me = Some(*me);
                 self.keys = keys;
                 self.usage = usage;
                 self.stage = self.overview();
@@ -406,7 +372,7 @@ mod tests {
         };
         let done = Done::Loaded {
             said: None,
-            me,
+            me: Box::new(me),
             keys,
             usage,
         };

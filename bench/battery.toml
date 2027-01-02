@@ -2,9 +2,9 @@
 # `make battery` runs the `code` suite; `make battery SUITE=mcp` the MCP one. The shipped binary
 # never reads this file.
 
-# The smoke account's plan runs 2 requests in flight; a third run fails on 429 once crowbot's
-# retries run out (2026-10-14: 84 of 90 runs at 4). Raise it only with a bigger plan.
-parallel = 2
+# Runs at once. crowbot takes far more; each also builds and tests its repo on this machine, and
+# runs that crowd each other out time out.
+parallel = 4
 
 [run_cap_micros]
 value = 2000000

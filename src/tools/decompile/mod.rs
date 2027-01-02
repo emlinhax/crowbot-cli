@@ -1,6 +1,6 @@
 //! The decompile tool: runs kuna to turn a compiled binary into readable C pseudocode, so a model
-//! reverses from pseudocode instead of hand-reading disassembly. kuna is a separate program; when
-//! it is not installed the model is told how to get it (and to fall back to objdump).
+//! reverses from pseudocode instead of hand-reading disassembly. It is offered only where kuna is
+//! installed.
 
 mod cache;
 
@@ -17,6 +17,8 @@ use crate::data;
 use crate::io::proc::{self, Program};
 use crate::permission::catalog;
 use crate::text::template::fill;
+
+const PROGRAM: &str = "kuna";
 
 static SPEC: LazyLock<Spec> = super::spec!("decompile");
 
@@ -47,6 +49,10 @@ impl Tool for Decompile {
         &SPEC
     }
 
+    fn needs(&self) -> Option<&'static str> {
+        Some(PROGRAM)
+    }
+
     fn check(&self, args: &Self::Args, cx: &ToolCx<'_>) -> Result<Check, Refusal> {
         // Reading and analysing the binary asks what a read of it asks.
         let target = target::resolve(&cx.app.paths, &args.binary)?;
@@ -59,7 +65,7 @@ impl Tool for Decompile {
         cx: &'a ToolCx<'a>,
     ) -> BoxFuture<'a, Result<Output, String>> {
         Box::pin(async move {
-            let Some(kuna) = proc::which("kuna") else {
+            let Some(kuna) = proc::which(PROGRAM) else {
                 return Ok(Output::error(TEXT.no_kuna.clone()));
             };
             let target = target::resolve(&cx.app.paths, &args.binary)?;
@@ -141,7 +147,7 @@ mod tests {
     /// True only for the real kuna decompiler: an unrelated binary of the same name (there is a
     /// `kuna` on PyPI) answers `--version` differently, so it neither drives nor fails the test.
     async fn real_kuna() -> bool {
-        let Some(kuna) = proc::which("kuna") else {
+        let Some(kuna) = proc::which(PROGRAM) else {
             return false;
         };
         let out = proc::exec(&Program {
@@ -162,7 +168,7 @@ mod tests {
         // the model can act on, not a crash.
         let project = Project::new();
         project.write("prog", "not really a binary");
-        if proc::which("kuna").is_some() {
+        if proc::which(PROGRAM).is_some() {
             return; // Any kuna on PATH would be run instead of the no-kuna branch under test.
         }
         let out = project.run(&Decompile, json!({ "binary": "prog" })).await;

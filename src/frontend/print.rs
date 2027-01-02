@@ -21,6 +21,7 @@ use crate::io::term;
 use crate::live::event::{AgentEvent, DeltaKind, Ended, Outcome};
 use crate::live::prompt::{Prompt, Reply};
 use crate::live::state::Shared;
+use crate::mcp::Note;
 use crate::mode;
 use crate::models::preset::Routes;
 use crate::models::{Catalog, Want};
@@ -61,13 +62,15 @@ pub async fn run(
         shared,
         mut transcript,
         gone,
+        left_out,
         shadow,
         mcp,
         ..
     } = Setup::load(app, from, Want::Current).await?;
-    if let Some(gone) = gone {
-        term::warn(&words::model_gone(&gone, choice.id()));
+    if let Some(text) = words::gave_way(&gone, choice.id()) {
+        term::warn(&text);
     }
+    left_out.iter().for_each(|text| term::warn(text));
     // Nothing else asks for the account here; only a preset that reads it waits on the request.
     if choice.preset().is_some_and(Routes::reads_account)
         && let Ok(me) = account::me(&app.api).await
@@ -87,8 +90,8 @@ pub async fn run(
         declined: Mutex::new(Vec::new()),
     };
     let emit = |event: AgentEvent| out.event(event);
-    for (server, note) in mcp.take_notes() {
-        emit(AgentEvent::Mcp { server, note });
+    for note in mcp.take_notes() {
+        emit(AgentEvent::Mcp(note));
     }
     let cx = RunCtx {
         app,
@@ -174,7 +177,7 @@ impl Printer<'_> {
                 AgentEvent::ToolStart {
                     name, arguments, ..
                 } => self.note(&call_line(&words::get().print.child_call, name, arguments)),
-                AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note } => self.warn(note),
+                AgentEvent::Mcp(Note { note, .. }) | AgentEvent::Budget { note } => self.warn(note),
                 _ => {}
             },
             AgentEvent::ToolEnd { result } if result.is_error => {
@@ -218,7 +221,7 @@ impl Printer<'_> {
                 words::get().retrying,
                 *delay_ms as f64 / 1000.0
             )),
-            AgentEvent::Mcp { note, .. } | AgentEvent::Budget { note } => self.warn(note),
+            AgentEvent::Mcp(Note { note, .. }) | AgentEvent::Budget { note } => self.warn(note),
             AgentEvent::Unsaved { path, error } => {
                 self.warn(&fill(
                     &words::get().unsaved,

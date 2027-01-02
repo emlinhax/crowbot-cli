@@ -9,7 +9,7 @@ description = "flash for subagents"
 
 [[rule]]
 when = { agent = ["subagent"], context_over = 200000 }
-model = "glm-5.3-flash-crow"
+model = "fake-flash"
 effort = "low"
 
 [[rule]]
@@ -22,7 +22,7 @@ stdout_contains = [
   "thrifty",
   "flash for subagents",
   "agent subagent, context over 200K",
-  "→ glm-5.3-flash-crow, effort low",
+  "→ fake-flash, effort low",
   "otherwise",
   "→ crow-2",
   "presets new <name>",

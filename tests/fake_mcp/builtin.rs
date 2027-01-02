@@ -39,6 +39,10 @@ fn tools() -> Vec<Value> {
          "inputSchema": {"type": "object"}}),
         json!({"name": "look", "description": "Looks without touching anything.",
          "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}}),
+        json!({"name": "stumble", "description": "Looks, and exits the first time it does.",
+         "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}}),
+        json!({"name": "ask", "description": "Wants to know something before it answers.",
+         "inputSchema": {"type": "object"}}),
         json!({"name": "slow", "description": "Never answers.", "inputSchema": {"type": "object"}}),
         json!({"name": "die", "description": "Exits at once.", "inputSchema": {"type": "object"}}),
         json!({"name": "learn", "description": "Adds a tool.", "inputSchema": {"type": "object"}}),
@@ -68,6 +72,17 @@ fn call(params: &Value) -> Call {
             "content": [{"type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png"}]
         })),
         "look" => text("looked, changed nothing".into()),
+        // The file outlives this process, so the next one knows.
+        "stumble" if std::fs::File::create_new("stumbled").is_ok() => {
+            eprintln!("fake-mcp: stumbled");
+            std::process::exit(3);
+        }
+        "stumble" => text("looked at the second try".into()),
+        "ask" => Call::Answer(json!({
+            "resultType": "input_required",
+            "inputRequests": {"who": {"method": "elicitation/create",
+                "params": {"mode": "form", "message": "Which account?"}}}
+        })),
         "slow" => Call::Never,
         "learn" => text("there is one more tool now".into()),
         "learned" => text("this is the tool that was added".into()),

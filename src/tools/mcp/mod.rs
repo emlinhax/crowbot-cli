@@ -66,7 +66,7 @@ pub fn join(servers: &Servers, registry: &mut Registry) -> Vec<Note> {
                     ("tool", &info.name),
                     ("why", &why),
                 ];
-                left_out.push((server.name.clone(), fill(&TEXT.left_out, &vars)));
+                left_out.push(Note::new(&server.name, fill(&TEXT.left_out, &vars)));
             }
         }
     }
@@ -76,6 +76,9 @@ pub fn join(servers: &Servers, registry: &mut Registry) -> Vec<Note> {
 impl McpTool {
     /// `Err` says why the model cannot be offered it.
     fn new(server: &Arc<Server>, info: &ToolInfo) -> Result<Self, String> {
+        if let Some(why) = &info.unusable {
+            return Err(why.clone());
+        }
         Ok(Self {
             spec: Spec {
                 name: name(&server.name, &info.name),
@@ -136,10 +139,7 @@ impl Tool for McpTool {
             let called = self.server.call(&self.tool, self.read_only, args).await;
             let server = &self.server.name;
             if let Some(note) = called.note {
-                (cx.emit)(AgentEvent::Mcp {
-                    server: server.clone(),
-                    note,
-                });
+                (cx.emit)(AgentEvent::Mcp(note));
             }
             let mut output = match called.answer {
                 Ok(answer) => result::output(answer),

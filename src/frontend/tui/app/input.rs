@@ -1,5 +1,5 @@
-//! What a key, a click or a paste does in the session: cards first, then the command popup,
-//! then the editor and its actions.
+//! What a key, a click, a drag or a paste does in the session: cards first, then the command
+//! popup, then the editor and its actions.
 
 use super::{Step, Switch, Tui};
 use crate::commands::{self, Scope};
@@ -8,7 +8,8 @@ use crate::conversation::message::Part;
 use crate::frontend::tui::card::{self, Next};
 use crate::frontend::tui::keymap::{self, Action};
 use crate::frontend::tui::queue::Kind;
-use crate::frontend::tui::{command, forums, palette};
+use crate::frontend::tui::select::{Cell, Selection};
+use crate::frontend::tui::{command, forums, layout, palette};
 use crate::io::clock;
 use crate::io::term::{Button, Input, KeyCode, KeyEvent};
 use crate::mode;
@@ -27,6 +28,13 @@ impl<'a> Tui<'a> {
             },
             other => other,
         };
+        // A mark lasts until the next thing done, other than moving the text it is on.
+        let marked = match input {
+            Input::Drag { .. } | Input::Release { .. } | Input::Scroll(_) | Input::Resize(..) => {
+                None
+            }
+            _ => self.unmark(),
+        };
         match input {
             Input::Resize(width, height) => {
                 self.screen.resize(width, height);
@@ -37,46 +45,123 @@ impl<'a> Tui<'a> {
                 self.view.scroll(notches * lines);
                 Step::Continue
             }
+            // A press starts a mark; letting go where it began is a click.
             Input::Click {
                 row,
+                column,
                 button: Button::Left,
             } => {
-                if let Some(Some(block)) = self.blocks.get(row) {
-                    self.feed.toggle(*block);
+                let at = self.cell(row, column);
+                self.selection = Some(Selection::start(at, &self.frame, clock::instant()));
+                self.view.hold();
+                Step::Continue
+            }
+            Input::Drag { row, column } => {
+                let at = self.cell(row, column);
+                if let Some(selection) = &mut self.selection {
+                    selection.extend(at, &self.frame);
                 }
                 Step::Continue
             }
-            // What the session card offers (the login code) wherever it is clicked, else the
-            // block under the pointer.
+            Input::Release { row, column } => {
+                self.release(self.cell(row, column));
+                Step::Continue
+            }
+            // What is marked, else what the session card offers (the login code) wherever it is
+            // clicked, else the block under the pointer; with none of those, a paste.
             Input::Click {
                 row,
                 button: Button::Right,
+                ..
             } => {
-                let text = self
-                    .panel
-                    .as_ref()
-                    .and_then(|card| card.copied())
-                    .map(str::to_owned)
+                let text = marked
+                    .or_else(|| self.panel.as_ref()?.copied().map(str::to_owned))
                     .or_else(|| {
-                        let block = self.blocks.get(row).copied().flatten()?;
+                        let block = self.frame.blocks.get(row).copied().flatten()?;
                         self.feed.copy_text(block)
                     });
-                if let Some(text) = text {
-                    self.copy(&text);
+                match text {
+                    Some(text) => self.copy(&text),
+                    None => return Step::Work(command::paste()),
                 }
                 Step::Continue
             }
             Input::Paste(text) => {
-                if let Some(card) = &mut self.panel {
-                    card.insert(&text);
-                } else if let Some((_, card)) = self.cards.front_mut() {
-                    card.insert(&text);
-                } else {
-                    self.editor.insert(&text);
-                }
+                self.paste(&text);
                 Step::Continue
             }
-            Input::Key(key) => self.key(&key, running, busy),
+            Input::Key(key) => match (marked, keymap::get().action(&key)) {
+                // Ctrl+C on marked text copies it, as in a terminal, rather than clearing the
+                // editor or stopping the run.
+                (Some(text), Some(Action::CtrlC)) => {
+                    self.copy(&text);
+                    Step::Continue
+                }
+                // A terminal that hands these keys over does not paste itself.
+                (_, Some(Action::Paste)) => Step::Work(command::paste()),
+                _ => self.key(&key, running, busy),
+            },
+        }
+    }
+
+    /// The screen cell at `row` and `column`, counted inside the left margin as frames are.
+    fn cell(&self, row: usize, column: usize) -> Cell {
+        let (pad, _) = layout::margins(self.screen.width());
+        Cell {
+            row,
+            column: column.saturating_sub(pad),
+        }
+    }
+
+    /// The left button went up over `at`: what it marked is copied, or the block under a click
+    /// opens or closes.
+    fn release(&mut self, at: Cell) {
+        self.view.let_go();
+        let Some(mut selection) = self.selection.take_if(|s| s.held()) else {
+            return;
+        };
+        selection.extend(at, &self.frame);
+        if selection.is_click() {
+            if let Some(Some(block)) = self.frame.blocks.get(at.row) {
+                self.feed.toggle(*block);
+            }
+        } else if let Some(text) = selection.let_go(&self.frame, &self.feed) {
+            self.copy(text);
+            self.selection = Some(selection);
+        }
+    }
+
+    /// Takes the mark off the screen: the text it was let go over.
+    fn unmark(&mut self) -> Option<String> {
+        self.view.let_go();
+        self.selection.take()?.text().map(str::to_owned)
+    }
+
+    /// Whether the left button is down on what may become a mark.
+    pub(super) fn marking(&self) -> bool {
+        self.selection.as_ref().is_some_and(Selection::held)
+    }
+
+    /// Scrolls on while a mark is held past the conversation's edge.
+    pub(super) fn scroll_mark(&mut self) {
+        let Some(selection) = &mut self.selection else {
+            return;
+        };
+        let rows = selection.scroll(&self.frame, clock::instant());
+        // Scrolling by nothing at the bottom would follow again.
+        if rows != 0 {
+            self.view.scroll(rows);
+        }
+    }
+
+    /// Hands pasted text to whatever has the keys: the session card, a prompt, else the editor.
+    pub(super) fn paste(&mut self, text: &str) {
+        if let Some(card) = &mut self.panel {
+            card.insert(text);
+        } else if let Some((_, card)) = self.cards.front_mut() {
+            card.insert(text);
+        } else {
+            self.editor.insert(text);
         }
     }
 

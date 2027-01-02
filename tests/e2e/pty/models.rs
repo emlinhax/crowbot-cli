@@ -8,9 +8,59 @@ use serde_json::{Value, json};
 
 use super::harness::{ESC, WAIT, in_session};
 use crate::Sandbox;
-use crate::fake_crowbot::{ENV_KEY, Fake};
+use crate::fake_crowbot::{ENV_KEY, Fake, Reply};
 
 const DEFAULT_MODEL: &str = "deepseek-v4.1-flash";
+
+fn remembered(home: &Path) -> Option<String> {
+    let file = std::fs::read_to_string(home.join("prefs.json")).unwrap();
+    let prefs: Value = serde_json::from_str(&file).unwrap();
+    prefs["model"].as_str().map(str::to_owned)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remembered_model_that_is_gone_is_said_once_and_forgotten() {
+    let fake = Fake::start().await;
+    fake.retire("crow-2");
+    let sandbox = with_old_list(&fake, |_| true).await;
+    sandbox.write_home("prefs.json", r#"{"model": "crow-2", "effort": "high"}"#);
+    let home = sandbox.home().to_owned();
+    let sandbox = in_session(&fake, sandbox, Some(ENV_KEY), |s| {
+        s.wait_for("crowbot no longer has crow-2.");
+        assert!(s.bottom_row().contains(DEFAULT_MODEL), "{}", s.contents());
+    })
+    .await
+    .sandbox;
+    assert_eq!(remembered(&home), None);
+    in_session(&fake, sandbox, Some(ENV_KEY), |s| {
+        assert!(!s.contents().contains("no longer has"), "{}", s.contents());
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_that_goes_mid_session_gives_way_after_one_refusal() {
+    let fake = Arc::new(Fake::start().await);
+    fake.script([Reply::text("Back again.")]);
+    let sandbox = Sandbox::default();
+    sandbox.write_home("prefs.json", r#"{"model": "crow-2"}"#);
+    let (crowbot, home) = (fake.clone(), sandbox.home().to_owned());
+    let _ended = in_session(&fake, sandbox, Some(ENV_KEY), move |s| {
+        assert!(s.bottom_row().contains("crow-2"), "{}", s.contents());
+        crowbot.retire("crow-2");
+        s.submit("hi");
+        s.wait_for("crowbot no longer has crow-2.");
+        s.wait_bar(DEFAULT_MODEL);
+        s.submit("again");
+        s.wait_for("Back again.");
+    })
+    .await;
+    assert_eq!(remembered(&home), None);
+    let sent: Vec<Value> = (fake.chat_bodies().iter())
+        .map(|b| b["model"].clone())
+        .collect();
+    assert_eq!(sent.last().unwrap(), DEFAULT_MODEL, "{sent:?}");
+}
 
 /// A sandbox whose model list is two hours old and holds the models `keep` keeps.
 async fn with_old_list(fake: &Fake, keep: fn(&str) -> bool) -> Sandbox {

@@ -12,6 +12,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 use crate::common::{mobiquo, sse};
+use crate::fake_mcp_url;
 
 const MODELS: &str = include_str!("../fixtures/api/models.json");
 const USAGE: &str = include_str!("../fixtures/api/usage.json");
@@ -65,6 +66,8 @@ pub const FORUM_PASSWORD: &str = "hunter2";
 pub const FORUM_COOKIE: &str = "bbsessionhash=fake; path=/; HttpOnly";
 /// Where the fake forum lives on the fake server.
 pub const FORUM_PATH: &str = "/forum";
+/// The kinds of error crowbot itself marks as worth sending again.
+const RETRY: &[&str] = &["rate_limited", "no_provider", "upstream_unavailable"];
 
 /// One scripted reply to a chat request.
 pub enum Reply {
@@ -94,6 +97,10 @@ struct Inner {
     paths: Vec<String>,
     /// Whether the model list keeps its callers waiting.
     models_held: bool,
+    /// Models crowbot has stopped serving.
+    retired: Vec<&'static str>,
+    /// Whether a chat request is kept waiting for its reply.
+    chats_held: bool,
     /// Each chat request as it came.
     chats: Vec<String>,
     script: VecDeque<Reply>,
@@ -182,7 +189,8 @@ impl Fake {
             .route("/search/{kind}", get(github_search))
             .route("/web/blocked", get(web_blocked))
             .route("/forum/mobiquo/mobiquo.php", post(mobiquo))
-            .route("/mcp", post(mcp))
+            .route("/mcp", post(fake_mcp_url::handshake))
+            .route("/mcp/stateless", post(fake_mcp_url::stateless))
             .layer(middleware::from_fn_with_state(inner.clone(), record))
             .with_state(inner.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -224,6 +232,17 @@ impl Fake {
     /// The model list answers nobody until this is called again with `false`.
     pub fn hold_models(&self, held: bool) {
         self.inner.lock().unwrap().models_held = held;
+    }
+
+    /// Takes `model` off the list, and turns away what is sent to it from now on.
+    pub fn retire(&self, model: &'static str) {
+        self.inner.lock().unwrap().retired.push(model);
+    }
+
+    /// Chats answer nobody until this is called again with `false`.
+    #[cfg(target_os = "linux")]
+    pub fn hold_chats(&self, held: bool) {
+        self.inner.lock().unwrap().chats_held = held;
     }
 
     pub fn stale_proofs(&self, count: usize) {
@@ -285,10 +304,14 @@ fn funded() -> Value {
 }
 
 fn error(status: u16, kind: &str, retry_after: Option<u64>) -> Response {
+    let mut said = json!({"message": format!("fake {kind}"), "type": kind});
+    if RETRY.contains(&kind) {
+        said["retry"] = true.into();
+    }
     let mut resp = (
         StatusCode::from_u16(status).unwrap(),
         [("x-request-id", "req_fake")],
-        axum::Json(json!({"error": {"message": format!("fake {kind}"), "type": kind}})),
+        axum::Json(json!({ "error": said })),
     )
         .into_response();
     if let Some(secs) = retry_after {
@@ -296,36 +319,6 @@ fn error(status: u16, kind: &str, retry_after: Option<u64>) -> Response {
             .insert(header::RETRY_AFTER, secs.to_string().parse().unwrap());
     }
     resp
-}
-
-/// An MCP server over streamable HTTP with one tool, `echo`: it opens session `fake-session` at
-/// `initialize` and turns away anything later that does not carry it.
-async fn mcp(headers: HeaderMap, axum::Json(body): axum::Json<Value>) -> Response {
-    let method = body["method"].as_str().unwrap_or_default();
-    let session = headers.get("mcp-session-id").and_then(|v| v.to_str().ok());
-    if method != "initialize" && session != Some("fake-session") {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let Some(id) = body.get("id").cloned() else {
-        return StatusCode::ACCEPTED.into_response();
-    };
-    let result = match method {
-        "initialize" => json!({"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}}),
-        "tools/list" => json!({"tools": [{"name": "echo", "description": "Says back its text.",
-            "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]}),
-        "tools/call" => {
-            let text = &body["params"]["arguments"]["text"];
-            json!({"content": [{"type": "text", "text": text}]})
-        }
-        _ => return StatusCode::NOT_FOUND.into_response(),
-    };
-    let message = json!({"jsonrpc": "2.0", "id": id, "result": result});
-    let mut response = axum::Json(message).into_response();
-    if method == "initialize" {
-        let session = header::HeaderValue::from_static("fake-session");
-        response.headers_mut().insert("mcp-session-id", session);
-    }
-    response
 }
 
 /// A plain page, as a documentation site serves it.
@@ -376,16 +369,34 @@ async fn github_search() -> Response {
     axum::Json(json!({"total_count": 1, "items": [hit]})).into_response()
 }
 
-async fn models(State(inner): State<Shared>) -> impl IntoResponse {
-    while inner.lock().unwrap().models_held {
+async fn wait_while(inner: &Shared, held: impl Fn(&Inner) -> bool) {
+    while held(&inner.lock().unwrap()) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    ([(header::CONTENT_TYPE, "application/json")], MODELS)
+}
+
+async fn models(State(inner): State<Shared>) -> impl IntoResponse {
+    wait_while(&inner, |i| i.models_held).await;
+    axum::Json(listed(&inner))
+}
+
+/// The model list, without those retired.
+fn listed(inner: &Shared) -> Value {
+    let mut list: Value = serde_json::from_str(MODELS).unwrap();
+    let retired = &inner.lock().unwrap().retired;
+    let models = list["data"].as_array_mut().unwrap();
+    models.retain(|m| !retired.iter().any(|id| m["id"] == *id));
+    list
 }
 
 async fn chat(State(inner): State<Shared>, headers: HeaderMap, body: String) -> Response {
     if !authorized(&inner, &headers) {
         return error(401, "invalid_api_key", None);
+    }
+    let wanted = serde_json::from_str::<Value>(&body).unwrap_or_default()["model"].take();
+    let models = listed(&inner);
+    if !(models["data"].as_array().unwrap().iter()).any(|m| m["id"] == wanted) {
+        return error(404, "model_not_found", None);
     }
     let (reply, base, home) = {
         let mut inner = inner.lock().unwrap();
@@ -396,6 +407,7 @@ async fn chat(State(inner): State<Shared>, headers: HeaderMap, body: String) -> 
             inner.home.clone(),
         )
     };
+    wait_while(&inner, |i| i.chats_held).await;
     // The session's plan file, as the conversation names it: `<home>/plans/<session>.md`.
     let plans = format!("{home}/plans/");
     let plan_file = body

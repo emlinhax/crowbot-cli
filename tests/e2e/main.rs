@@ -6,6 +6,7 @@ mod chat;
 #[path = "../common/mod.rs"]
 mod common;
 mod fake_crowbot;
+mod fake_mcp_url;
 mod install;
 mod live;
 mod login;
@@ -77,6 +78,17 @@ impl Sandbox {
     /// Writes `text` at `rel` under the project, making its folders.
     pub fn write_project(&self, rel: &str, text: &str) {
         write(&self.project().join(rel), text);
+    }
+
+    /// Puts `name`, a shell script of this `body`, before whatever else PATH has by that name.
+    #[cfg(unix)]
+    pub fn put_program(&mut self, name: &str, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = self.user().join("bin");
+        write(&bin.join(name), &format!("#!/bin/sh\n{body}\n"));
+        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = std::env::var("PATH").unwrap();
+        self.set_env("PATH", &format!("{}:{path}", bin.display()));
     }
 
     /// Runs crowbot pointed at `api_url`, with `key` as its env key; with none it has only

@@ -10,6 +10,7 @@ use axum::response::IntoResponse;
 use axum::routing::post;
 use serde_json::{Value, json};
 
+use crate::agent::kinds::Kinds;
 use crate::agent::{RunCtx, run};
 use crate::api::Api;
 use crate::api::models::Model;
@@ -175,7 +176,7 @@ impl Harness {
         on: impl Fn(&AgentEvent, &Shared) + Send + Sync,
     ) -> (Ended, Transcript, Vec<Value>) {
         let shell = self.app.settings.shell.as_deref();
-        let tools = Toolbox::fixed(Registry::builtin(shell));
+        let tools = Toolbox::fixed(Registry::builtin(shell, Kinds::builtin()));
         let events = Mutex::new(Vec::new());
         let emit = |event: AgentEvent| {
             on(&event, shared);

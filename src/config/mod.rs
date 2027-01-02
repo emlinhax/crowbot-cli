@@ -2,6 +2,7 @@
 //! project folders are trusted, and every limit.
 
 pub mod limits;
+pub mod own_files;
 pub mod paths;
 pub mod prefs;
 pub mod settings;

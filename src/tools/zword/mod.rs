@@ -20,7 +20,7 @@ use crate::permission::gate::Ask;
 use crate::text::template::fill;
 use crate::text::truncate::{self, Keep};
 
-pub const PROGRAM: &str = "zword";
+const PROGRAM: &str = "zword";
 
 static DATA: LazyLock<Data> = data::load!("tools/zword.toml");
 
@@ -197,6 +197,10 @@ impl Tool for Zword {
 
     fn spec(&self) -> &Spec {
         &SPEC
+    }
+
+    fn needs(&self) -> Option<&'static str> {
+        Some(PROGRAM)
     }
 
     fn check(&self, args: &Args, cx: &ToolCx<'_>) -> Result<Check, Refusal> {

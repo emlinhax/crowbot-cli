@@ -21,8 +21,25 @@ pub enum Error {
         sent: bool,
     },
     TimedOut,
-    /// The server answered with an error.
-    Remote(String),
+    Remote(Refusal),
+}
+
+/// The error a server answered with.
+#[derive(Debug, PartialEq)]
+pub struct Refusal {
+    pub code: i64,
+    pub message: String,
+    pub data: Value,
+}
+
+impl Refusal {
+    fn of(error: &Value) -> Self {
+        Self {
+            code: error["code"].as_i64().unwrap_or_default(),
+            message: error["message"].as_str().unwrap_or("an error").to_owned(),
+            data: error["data"].clone(),
+        }
+    }
 }
 
 /// The end of what a server sends.
@@ -48,6 +65,8 @@ pub struct Rpc {
     closed: Arc<Mutex<Option<String>>>,
     /// It has said that its tools are not the ones it listed last.
     tools_changed: Arc<AtomicBool>,
+    /// What every message carries in `_meta`, to a server that wants it there.
+    meta: Mutex<Option<Value>>,
 }
 
 impl Rpc {
@@ -74,7 +93,20 @@ impl Rpc {
             next: AtomicU64::new(1),
             closed,
             tools_changed,
+            meta: Mutex::new(None),
         }
+    }
+
+    /// Has every message from now on carry `meta` in `_meta`.
+    pub fn carry(&self, meta: Value) {
+        *lock(&self.meta) = Some(meta);
+    }
+
+    fn message(&self, method: &str, mut params: Value) -> Value {
+        if let Some(meta) = &*lock(&self.meta) {
+            params["_meta"] = meta.clone();
+        }
+        json!({"jsonrpc": "2.0", "method": method, "params": params})
     }
 
     /// Whether the server has said, since this was last asked, that its tools changed.
@@ -113,8 +145,9 @@ impl Rpc {
         if self.closed().is_some() {
             return Err(closed(false));
         }
-        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        if self.outgoing.send(line.to_string()).is_err() {
+        let mut message = self.message(method, params);
+        message["id"] = id.into();
+        if self.outgoing.send(message.to_string()).is_err() {
             return Err(closed(false));
         }
         match clock::timeout(limit, rx).await {
@@ -126,8 +159,8 @@ impl Rpc {
 
     /// Tells the server `method`, which it does not answer.
     pub fn notify(&self, method: &str, params: Value) {
-        let line = json!({"jsonrpc": "2.0", "method": method, "params": params});
-        let _ = self.outgoing.send(line.to_string());
+        let message = self.message(method, params);
+        let _ = self.outgoing.send(message.to_string());
     }
 }
 
@@ -186,9 +219,7 @@ async fn dispatch(
                     continue;
                 };
                 let answer = match message.get("error") {
-                    Some(error) => Err(Error::Remote(
-                        error["message"].as_str().unwrap_or("an error").to_owned(),
-                    )),
+                    Some(error) => Err(Error::Remote(Refusal::of(error))),
                     None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                 };
                 let _ = tx.send(answer);

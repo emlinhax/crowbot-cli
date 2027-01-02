@@ -12,6 +12,7 @@ use crate::frontend::tui::feed::Feed;
 use crate::frontend::tui::ui;
 use crate::frontend::tui::view::View;
 use crate::frontend::words;
+use crate::models::choice::Gone;
 use crate::session::transcript::{Resumed, Transcript};
 use crate::session::undo::{self, Undone};
 use crate::snapshot::Restored;
@@ -28,7 +29,7 @@ pub(super) enum Switch {
 
 impl<'a> Tui<'a> {
     /// A conversation read back from its file: shown as it was, with where it stood.
-    pub(super) fn resumed(&mut self, messages: &[Message], resumed: &Resumed, gone: Option<&str>) {
+    pub(super) fn resumed(&mut self, messages: &[Message], resumed: &Resumed) {
         self.feed.replay(messages, &child_messages);
         self.context_tokens = last_input(messages);
         let cost = units::usd_micros(resumed.spent_micros);
@@ -37,8 +38,11 @@ impl<'a> Tui<'a> {
             &[("path", &self.session_file), ("cost", &cost)],
         );
         self.feed.notice(&text, "muted");
-        if let Some(gone) = gone {
-            let text = words::model_gone(gone, self.next.choice.id());
+    }
+
+    /// Says that the session's model stands in for what is `gone`, if anything is.
+    pub(super) fn gave_way(&mut self, gone: &[Gone]) {
+        if let Some(text) = words::gave_way(gone, self.next.choice.id()) {
             self.feed.notice(&text, "warn");
         }
     }
@@ -65,7 +69,7 @@ impl<'a> Tui<'a> {
         self.earlier.retain(|path| *path != self.session_file);
         self.shared.start_over();
         let stopped = self.shared.jobs.stop_commands().len();
-        let mut gone = None;
+        let mut gone = Vec::new();
         if let Some(resumed) = &resumed {
             match going_on(self.app, &self.catalog, resumed.state.as_ref(), true) {
                 Ok(going) => {
@@ -94,7 +98,8 @@ impl<'a> Tui<'a> {
         let text = &ui::get().text;
         match &resumed {
             Some(resumed) => {
-                self.resumed(&transcript.messages, resumed, gone.as_deref());
+                self.resumed(&transcript.messages, resumed);
+                self.gave_way(&gone);
                 if saved {
                     let said = template::fill(&ui::get().resume.saved, &[("path", &put_away)]);
                     self.feed.notice(&said, "muted");

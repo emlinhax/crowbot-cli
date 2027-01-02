@@ -188,7 +188,7 @@ mod tests {
             pass: Some(crate::api::account::Pass {
                 label: "Pro".into(),
                 allowance_bp: 6_375,
-                refills: None,
+                ..Default::default()
             }),
             ..Me::default()
         };

@@ -183,7 +183,8 @@ mod tests {
 
     impl Term {
         fn new() -> Self {
-            let mut vt = vt100::Parser::new(ROWS, COLS, 0);
+            let (rows, cols) = (ROWS.try_into().unwrap(), COLS.try_into().unwrap());
+            let mut vt = vt100::Parser::new(rows, cols, 0);
             // What the session's terminal guard sets: no auto-wrap.
             vt.process(b"\x1b[?7l");
             Self {

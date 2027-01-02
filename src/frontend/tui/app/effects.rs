@@ -41,6 +41,13 @@ impl<'a> Tui<'a> {
                 self.account_landed(changes, result);
                 return Step::Continue;
             }
+            Work::Pasted(text) => {
+                match text {
+                    Some(text) => self.paste(&text),
+                    None => self.toast(&ui::get().text.nothing_to_paste),
+                }
+                return Step::Continue;
+            }
             Work::Servers => {
                 self.servers_say();
                 return Step::Continue;
@@ -111,11 +118,17 @@ impl<'a> Tui<'a> {
     }
 
     /// The session's model as the new list has it: its prices and limits may have changed, or it is
-    /// gone, which only its next request would tell.
+    /// gone and gives way to what the settings name.
     fn read_choice_again(&mut self) {
-        let presets = preset::load(&self.app.paths);
-        match choice::find(&self.catalog, &presets, self.next.choice.id()) {
-            Ok(choice) => self.next.choice = choice,
+        let current = self.next.choice.id().to_owned();
+        let wanted = std::iter::once(current.as_str()).chain(self.app.settings.models());
+        match choice::first(&self.catalog, &self.app.paths, wanted) {
+            Ok((choice, gone)) if gone.is_empty() => self.next.choice = choice,
+            Ok((choice, gone)) => {
+                self.next.switch(choice);
+                self.served = None;
+                self.gave_way(&gone);
+            }
             Err(e) => self.feed.notice(&format!("{e:#}"), "warn"),
         }
     }
@@ -146,7 +159,12 @@ impl<'a> Tui<'a> {
     /// Puts `text` on the clipboard and says so at the top right.
     pub(super) fn copy(&mut self, text: &str) {
         clipboard::copy(text);
-        self.toast = Some(Toast::new(&ui::get().text.copied, clock::instant()));
+        self.toast(&ui::get().text.copied);
+    }
+
+    /// A short note at the top right.
+    pub(super) fn toast(&mut self, text: &str) {
+        self.toast = Some(Toast::new(text, clock::instant()));
     }
 
     /// Asks for `effort` from the next turn on, and remembers it for the next session.

@@ -52,11 +52,12 @@ pub async fn stream(
 ) -> Assistant {
     let body = serde_json::to_value(wire::Request::from(turn)).expect("chat requests serialize");
     let mut attempt = 1;
+    let began = io::clock::instant();
     loop {
         let outcome = attempt_once(api, turn, &body, cancel, on).await;
         if !outcome.emitted
             && let Some(error) = &outcome.message.error
-            && let Some(delay) = retry::delay(error, outcome.retry_after, attempt)
+            && let Some(delay) = retry::delay(error, outcome.retry_after, attempt, began.elapsed())
         {
             on(Event::Retry {
                 attempt,

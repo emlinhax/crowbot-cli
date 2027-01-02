@@ -1,0 +1,16 @@
+description = "A preset chosen earlier whose rule names a retired model gives way to the configured model, naming the file"
+args = ["-p", "hi"]
+reply = [{ text = "Hello." }]
+
+[home_files]
+"prefs.json" = '{"model": "thrifty"}'
+"config.toml" = 'model = "fake-coder"'
+"presets/thrifty.toml" = """
+[[rule]]
+model = "retired-model"
+"""
+
+[expect]
+exit = 0
+stderr_contains = ["Going on with fake-coder: preset `thrifty`", "thrifty.toml", "rule 1 names model `retired-model`"]
+models = ["fake-coder"]

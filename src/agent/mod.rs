@@ -79,8 +79,8 @@ impl<'a> RunCtx<'a> {
             () = cancel.cancelled() => return false,
             notes = self.tools.refresh() => notes,
         };
-        for (server, note) in notes {
-            (self.emit)(AgentEvent::Mcp { server, note });
+        for note in notes {
+            (self.emit)(AgentEvent::Mcp(note));
         }
         true
     }

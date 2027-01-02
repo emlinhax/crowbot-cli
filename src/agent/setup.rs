@@ -6,14 +6,15 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 
+use crate::agent::kinds::Kinds;
 use crate::app::App;
 use crate::config::settings::{Overrides, Settings};
 use crate::live::budget::Meter;
 use crate::live::state::Shared;
 use crate::mcp::Servers;
 use crate::mode::{self, Mode};
-use crate::models::choice::{self, Choice};
-use crate::models::{self, Catalog, Want, preset};
+use crate::models::choice::{self, Choice, Gone};
+use crate::models::{self, Catalog, Want};
 use crate::session::entry::State;
 use crate::session::transcript::{Resumed, Transcript};
 use crate::snapshot::Shadow;
@@ -29,8 +30,10 @@ pub struct Setup {
     pub transcript: Transcript,
     /// Set when the session goes on from a file.
     pub resumed: Option<Resumed>,
-    /// The model the resumed session used, when crowbot no longer serves it.
-    pub gone: Option<String>,
+    /// What was chosen earlier and can no longer be had, before what `choice` is.
+    pub gone: Vec<Gone>,
+    /// What to say of the user's own subagent kinds that cannot be used.
+    pub left_out: Vec<String>,
     /// The project's files before each prompt changed them, for /undo.
     pub shadow: Shadow,
     /// The MCP servers config.toml names, for the frontend to start.
@@ -50,8 +53,8 @@ pub struct Going {
     pub choice: Choice,
     pub effort: Option<String>,
     pub mode: &'static Mode,
-    /// The model the session recorded, when crowbot no longer serves it.
-    pub gone: Option<String>,
+    /// What was chosen earlier and can no longer be had, before what `choice` is.
+    pub gone: Vec<Gone>,
 }
 
 impl Setup {
@@ -72,13 +75,14 @@ impl Setup {
         let recorded = resumed.as_ref().and_then(|r| r.state.as_ref());
         let mode_too = from.as_ref().is_some_and(|f| f.mode);
         let mut going = going_on(app, &catalog, recorded, mode_too);
-        if catalog.outdated() && going.as_ref().map_or(true, |g| g.gone.is_some()) {
+        if catalog.outdated() && going.as_ref().map_or(true, |g| !g.gone.is_empty()) {
             catalog = models::load(&app.api, &app.paths, Want::Live).await;
             going = going_on(app, &catalog, recorded, mode_too);
         }
         let going = going?;
         let mcp = Arc::new(Servers::new(&app.settings, &app.paths, &app.http));
-        let own = Registry::builtin(app.settings.shell.as_deref());
+        let (kinds, left_out) = Kinds::load(&app.paths);
+        let own = Registry::builtin(app.settings.shell.as_deref(), kinds);
         Ok(Self {
             catalog,
             choice: going.choice,
@@ -88,6 +92,7 @@ impl Setup {
             transcript,
             resumed,
             gone: going.gone,
+            left_out,
             shadow,
             mcp,
         })
@@ -95,22 +100,19 @@ impl Setup {
 }
 
 /// The model, effort and mode to go on with, from the command line, then what the session
-/// `recorded`, then the settings; the recorded mode only when `mode_too`.
+/// `recorded`, then the settings; the recorded mode only when `mode_too`. A model that can no
+/// longer be had gives way to the next, unless the command line asks for it.
 pub fn going_on(
     app: &App,
     catalog: &Catalog,
     recorded: Option<&State>,
     mode_too: bool,
 ) -> anyhow::Result<Going> {
-    let mut wanted = chosen(&app.settings, &app.flags, recorded, mode_too);
-    let presets = preset::load(&app.paths);
-    let find = |id: &str| choice::find(catalog, &presets, id);
-    // A recorded model or preset that can no longer be had gives way to the setting; a typed one
-    // is an error below.
-    let gone = (recorded.is_some() && find(&wanted.model).is_err())
-        .then(|| std::mem::replace(&mut wanted.model, app.settings.model.clone()))
-        .filter(|_| app.flags.model.is_none());
-    let choice = find(&wanted.model)?;
+    let wanted = chosen(&app.settings, &app.flags, recorded, mode_too);
+    let typed = app.flags.model.is_some();
+    let next = app.settings.models().filter(|_| !typed);
+    let models = std::iter::once(wanted.model.as_str()).chain(next);
+    let (choice, gone) = choice::first(catalog, &app.paths, models)?;
     let mode_id = wanted.mode.as_deref().unwrap_or(&app.settings.mode);
     let mode = mode::get(mode_id)
         .or_else(|| mode::get(&app.settings.mode))

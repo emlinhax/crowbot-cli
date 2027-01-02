@@ -1,5 +1,5 @@
 //! One run of an MCP server: started as the program config.toml names or reached at its URL,
-//! introduced (`initialize`), its tools listed, called, and stopped.
+//! introduced, its tools listed, called, and stopped.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -14,8 +14,9 @@ use crate::io::proc::child::{self, Process, Service, Stderr};
 use crate::live::lock::lock;
 use crate::mcp::config::{self, Reach};
 use crate::mcp::http;
-use crate::mcp::protocol::{self, CallResult, DATA, Initialized, ToolInfo, ToolPage};
+use crate::mcp::protocol::{self, CallResult, DATA, Discovered, Initialized, ToolInfo, ToolPage};
 use crate::mcp::rpc::{self, Rpc};
+use crate::mcp::why::Why;
 use crate::text::template::fill;
 use crate::text::wildcard::wildcard;
 
@@ -48,7 +49,7 @@ enum Link {
 pub enum Failed {
     /// The server has stopped; `sent` when the call may have reached it before.
     Stopped {
-        why: String,
+        why: Why,
         sent: bool,
     },
     Unanswered(String),
@@ -57,15 +58,16 @@ pub enum Failed {
 impl Failed {
     pub fn why(self) -> String {
         match self {
-            Self::Stopped { why, .. } | Self::Unanswered(why) => why,
+            Self::Stopped { why, .. } => why.line,
+            Self::Unanswered(why) => why,
         }
     }
 }
 
 impl Running {
     /// Starts the server in the project, or reaches it at its URL, and asks for its tools;
-    /// `Err` says why it is not running, with the end of what it printed when it printed anything.
-    pub async fn start(cfg: &config::Server, paths: &Paths, web: &Http) -> Result<Self, String> {
+    /// `Err` says why it is not running.
+    pub async fn start(cfg: &config::Server, paths: &Paths, web: &Http) -> Result<Self, Why> {
         let text = &DATA.text;
         let limits = &limits::get().mcp;
         let limit = cfg
@@ -93,15 +95,18 @@ impl Running {
             Link::Url(_) => None,
         };
         match listed {
-            Ok(introduced) => Ok(Self {
-                tools: Mutex::new(offered(introduced.tools, cfg.tools.as_deref())),
-                allowed: cfg.tools.clone(),
-                instructions: introduced.instructions,
-                rpc,
-                limit,
-                stderr,
-                link: Mutex::new(Some(link)),
-            }),
+            Ok(mut introduced) => {
+                link.mirror(&mut introduced.tools);
+                Ok(Self {
+                    tools: Mutex::new(offered(introduced.tools, cfg.tools.as_deref())),
+                    allowed: cfg.tools.clone(),
+                    instructions: introduced.instructions,
+                    rpc,
+                    limit,
+                    stderr,
+                    link: Mutex::new(Some(link)),
+                })
+            }
             Err(why) => {
                 link.stop().await;
                 Err(said(&why, stderr.as_ref()).await)
@@ -119,7 +124,10 @@ impl Running {
         if !self.rpc.take_tools_changed() {
             return;
         }
-        if let Ok(tools) = list(&self.rpc).await {
+        if let Ok(mut tools) = list(&self.rpc).await {
+            if let Some(link) = &*lock(&self.link) {
+                link.mirror(&mut tools);
+            }
             *lock(&self.tools) = offered(tools, self.allowed.as_deref());
         }
     }
@@ -129,14 +137,14 @@ impl Running {
         self.rpc.closed().is_some()
     }
 
-    /// Calls its tool `tool`, by the server's name for it. One that has stopped fails it at once,
-    /// with the end of what it printed.
+    /// Calls its tool `tool`, by the server's name for it. One that has stopped fails it at once.
     pub async fn call(&self, tool: &str, arguments: Value) -> Result<CallResult, Failed> {
         let params = protocol::call(tool, arguments);
         match self.rpc.request("tools/call", params, self.limit).await {
-            Ok(answer) => {
-                serde_json::from_value(answer).map_err(|e| Failed::Unanswered(e.to_string()))
-            }
+            Ok(answer) => serde_json::from_value(answer)
+                .map_err(|e| e.to_string())
+                .and_then(CallResult::finished)
+                .map_err(Failed::Unanswered),
             Err(rpc::Error::Closed { why, sent }) => Err(Failed::Stopped {
                 why: said(&why, self.stderr.as_ref()).await,
                 sent,
@@ -156,6 +164,13 @@ impl Running {
 }
 
 impl Link {
+    /// Readies it for calls to `tools`, which at a URL may want arguments as headers too.
+    fn mirror(&self, tools: &mut [ToolInfo]) {
+        if let Self::Url(connection) = self {
+            connection.mirror(tools);
+        }
+    }
+
     async fn stop(self) {
         match self {
             Self::Program(process) => process.stop(limits::get().mcp.stop_ms.ms()).await,
@@ -199,14 +214,10 @@ fn offered(tools: Vec<ToolInfo>, allowed: Option<&[String]>) -> Vec<ToolInfo> {
 }
 
 /// `why`, with the end of what the server printed on stderr, if it printed anything.
-async fn said(why: &str, stderr: Option<&Stderr>) -> String {
-    let Some(stderr) = stderr else {
-        return why.to_owned();
-    };
-    let stderr = stderr.tail(limits::get().mcp.stop_ms.ms()).await;
-    match stderr.is_empty() {
-        true => why.to_owned(),
-        false => fill(&DATA.text.said, &[("why", why), ("stderr", &stderr)]),
+async fn said(why: &str, stderr: Option<&Stderr>) -> Why {
+    match stderr {
+        Some(stderr) => Why::printing(why, &stderr.tail(limits::get().mcp.stop_ms.ms()).await),
+        None => why.to_owned().into(),
     }
 }
 
@@ -217,32 +228,62 @@ pub struct Introduced {
     pub instructions: Option<String>,
 }
 
-/// Introduces crowbot, checks the version the server answers with, and lists its tools.
-// CEILING: the `initialize` handshake of 2025-06-18 and before; 2026-07-28 replaces it with
-// `server/discover`, which servers on that version alone would expect. Upgrade: probe
-// `server/discover` first and fall back to `initialize`.
+/// Introduces crowbot, settles on a version both speak, and lists the server's tools. One that
+/// refuses `initialize` is asked as MCP 2026-07-28 has it, which did away with that.
+// CEILING: a server of 2026-07-28 says that its tools changed only to who listens for it
+// (`subscriptions/listen`), so they are seen once it is started again. Upgrade: listen.
 pub async fn handshake(rpc: &Rpc) -> Result<Introduced, String> {
     let wait = limits::get().mcp.start_secs.secs();
-    let answer = rpc
+    let instructions = match rpc
         .request("initialize", protocol::initialize(), wait)
         .await
-        .map_err(|e| why(&e, wait))?;
-    let hello: Initialized = serde_json::from_value(answer).map_err(|e| e.to_string())?;
-    if !DATA.accepted.contains(&hello.protocol_version) {
-        let accepted = DATA.accepted.join(", ");
-        return Err(fill(
-            &DATA.text.version,
-            &[
-                ("version", &hello.protocol_version),
-                ("accepted", &accepted),
-            ],
-        ));
-    }
-    rpc.notify("notifications/initialized", json!({}));
+    {
+        Ok(answer) => {
+            let hello: Initialized = serde_json::from_value(answer).map_err(|e| e.to_string())?;
+            if !DATA.accepted.contains(&hello.protocol_version) {
+                return Err(speaks(&hello.protocol_version));
+            }
+            rpc.notify("notifications/initialized", json!({}));
+            hello.instructions
+        }
+        Err(rpc::Error::Remote(refused)) => match discover(rpc, wait).await? {
+            Some(found) => found.instructions,
+            None => return Err(refused.message),
+        },
+        Err(e) => return Err(why(&e, wait)),
+    };
     Ok(Introduced {
         tools: list(rpc).await?,
-        instructions: hello.instructions.filter(|text| !text.trim().is_empty()),
+        instructions: instructions.filter(|text| !text.trim().is_empty()),
     })
+}
+
+/// What a server without a handshake says of itself; from then on every message says what crowbot
+/// is and the version it speaks. `None` when this is no such server.
+async fn discover(rpc: &Rpc, wait: Duration) -> Result<Option<Discovered>, String> {
+    let mut theirs = Vec::new();
+    for version in &DATA.stateless {
+        rpc.carry(protocol::meta(version));
+        theirs = match rpc.request("server/discover", json!({}), wait).await {
+            Ok(answer) => match serde_json::from_value::<Discovered>(answer) {
+                Ok(found) if found.versions.contains(version) => return Ok(Some(found)),
+                Ok(found) => found.versions,
+                Err(_) => return Ok(None),
+            },
+            Err(rpc::Error::Remote(refused)) if refused.code == protocol::UNSUPPORTED_VERSION => {
+                serde_json::from_value(refused.data["supported"].clone()).unwrap_or_default()
+            }
+            Err(_) => return Ok(None),
+        };
+    }
+    Err(speaks(&theirs.join(", ")))
+}
+
+/// That a server speaks `version`, and crowbot others.
+fn speaks(version: &str) -> String {
+    let accepted = [DATA.accepted.as_slice(), &DATA.stateless].concat();
+    let vars = [("version", version), ("accepted", &accepted.join(", "))];
+    fill(&DATA.text.version, &vars)
 }
 
 /// Every tool the server lists, page by page.
@@ -271,7 +312,8 @@ async fn list(rpc: &Rpc) -> Result<Vec<ToolInfo>, String> {
 /// An RPC failure in the words /status and the start notice use.
 fn why(error: &rpc::Error, waited: Duration) -> String {
     match error {
-        rpc::Error::Closed { why, .. } | rpc::Error::Remote(why) => why.clone(),
+        rpc::Error::Closed { why, .. } => why.clone(),
+        rpc::Error::Remote(refused) => refused.message.clone(),
         rpc::Error::TimedOut => {
             let secs = waited.as_secs().to_string();
             fill(&DATA.text.timed_out, &[("secs", &secs)])
@@ -285,8 +327,11 @@ pub mod testing {
     use super::*;
 
     /// What a played server does with a request.
+    #[derive(Clone)]
     pub enum Played {
         Answer(Value),
+        /// Answers with this error.
+        Refuses(Value),
         /// Leaves it unanswered.
         Silent,
         /// Stops, as a program that exits.
@@ -317,6 +362,10 @@ pub mod testing {
                 match play(method, &message["params"]) {
                     Played::Answer(result) => {
                         let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
+                        let _ = in_tx.send(Ok(reply.to_string()));
+                    }
+                    Played::Refuses(error) => {
+                        let reply = json!({"jsonrpc": "2.0", "id": id, "error": error});
                         let _ = in_tx.send(Ok(reply.to_string()));
                     }
                     Played::Silent => {}
@@ -402,6 +451,76 @@ mod tests {
             why.contains("1999-01-01") && why.contains("2025-06-18"),
             "{why}"
         );
+    }
+
+    /// A server that refuses `initialize`, and answers the rest with `play`.
+    fn refusing(play: impl Fn(&str, &Value) -> Played + Send + 'static) -> Rpc {
+        serve(move |method, params| match method {
+            "initialize" => Played::Refuses(json!({"code": -32601, "message": "what is that"})),
+            _ => play(method, params),
+        })
+    }
+
+    #[tokio::test]
+    async fn a_server_that_knows_no_handshake_is_told_all_with_each_request() {
+        let rpc = refusing(|method, params| {
+            let meta = &params["_meta"];
+            assert_eq!(meta[protocol::VERSION], "2026-07-28", "{method}");
+            assert_eq!(
+                meta["io.modelcontextprotocol/clientInfo"]["name"],
+                "crowbot"
+            );
+            assert!(meta["io.modelcontextprotocol/clientCapabilities"].is_object());
+            Played::Answer(match method {
+                "server/discover" => json!({"supportedVersions": ["2026-07-28"],
+                    "capabilities": {"tools": {}}, "instructions": "Ask nicely."}),
+                _ => json!({"resultType": "complete", "tools": [{"name": "a"}]}),
+            })
+        });
+        let found = handshake(&rpc).await.unwrap();
+        assert_eq!(found.instructions.as_deref(), Some("Ask nicely."));
+        assert_eq!(found.tools.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_server_of_a_version_still_to_come_says_which_it_speaks() {
+        let newer = ["2031-01-01"];
+        let refuses = json!({"code": -32022, "message": "no", "data": {"supported": newer}});
+        let answers = json!({"supportedVersions": newer, "capabilities": {}});
+        for (said, play) in [
+            ("refused", Played::Refuses(refuses)),
+            ("answered", Played::Answer(answers)),
+        ] {
+            let rpc = refusing(move |_, _| play.clone());
+            let why = handshake(&rpc).await.unwrap_err();
+            let named = why.contains("2031-01-01") && why.contains("2026-07-28");
+            assert!(named, "{said}: {why}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_refuses_either_way_says_why_it_refused_the_first() {
+        let rpc = refusing(|_, _| Played::Refuses(json!({"code": -32601, "message": "nor that"})));
+        assert_eq!(handshake(&rpc).await.unwrap_err(), "what is that");
+    }
+
+    #[test]
+    fn what_a_server_asks_back_is_said_and_is_no_answer() {
+        let finished = |answer: Value| {
+            let result: CallResult = serde_json::from_value(answer).unwrap();
+            result.finished().map(|done| done.content)
+        };
+        let asks = json!({"resultType": "input_required", "inputRequests": {
+            "who": {"method": "elicitation/create", "params": {"message": "Who are you?"}},
+            "why": {"method": "roots/list"}}});
+        let why = finished(asks).unwrap_err();
+        assert!(why.contains("Who are you?; roots/list"), "{why}");
+        let later = json!({"resultType": "input_required", "requestState": "x"});
+        let why = finished(later).unwrap_err();
+        assert!(why.contains("did not say what"), "{why}");
+        let why = finished(json!({"resultType": "task"})).unwrap_err();
+        assert!(why.contains("task"), "{why}");
+        assert!(finished(json!({"resultType": "complete", "content": []})).is_ok());
     }
 
     #[tokio::test]

@@ -1,0 +1,11 @@
+description = "A file in the user's agents folder that names a tool crowbot lacks is said once and left out; the run goes on with the other kinds"
+args = ["-p", "hello"]
+home_files = { "agents/reviewer.toml" = "summary = 's'\ntools = ['grpe']\nprompt = 'p'\n" }
+
+[[reply]]
+text = "Hi."
+
+[expect]
+exit = 0
+stdout = "Hi.\n"
+stderr_contains = ["reviewer.toml is left out: crowbot has no tool `grpe`."]

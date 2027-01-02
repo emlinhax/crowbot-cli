@@ -9,6 +9,7 @@ use crate::app::App;
 use crate::commands::{self, Ctx, Missing, Outcome, Scope, Session};
 use crate::config::limits;
 use crate::frontend::tui::ui;
+use crate::io::clipboard;
 use crate::mcp::Servers;
 use crate::models::{self, Catalog, Want};
 use crate::snapshot::Shadow;
@@ -29,6 +30,8 @@ pub enum Work {
     },
     /// The MCP servers have started, or failed to.
     Servers,
+    /// The clipboard's text, to go to whatever has the keys; `None` when it has none.
+    Pasted(Option<String>),
 }
 
 /// Starts `line` (what followed the `/`); `Err` is the notice for a command that does not run
@@ -79,6 +82,10 @@ pub fn start_servers(servers: &Servers) -> BoxFuture<'_, Work> {
         servers.start().await;
         Work::Servers
     })
+}
+
+pub fn paste<'a>() -> BoxFuture<'a, Work> {
+    Box::pin(async { Work::Pasted(clipboard::paste().await) })
 }
 
 /// How the files differ from the snapshot `before`, whoever changed them. With none, nothing was

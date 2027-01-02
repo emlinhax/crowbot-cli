@@ -16,7 +16,8 @@ more = "[{shown} of {total} on page {page}.]"
 incomplete = "[GitHub ran out of time and did not search everything.]"
 
 # A kind: where in a hit each field is (a JSON pointer), and the parts of its line in order. A part
-# shows only when the hit has every field it names.
+# shows only when the hit has every field it names. `needs_token`: without one GitHub refuses it, so
+# it is not offered. `note`: what the model is told of it.
 [kinds.repositories]
 line = ["{name}", "{stars} stars", "{language}", "pushed {pushed}", "{about}", "{url}"]
 [kinds.repositories.fields]
@@ -28,6 +29,8 @@ about = "/description"
 url = "/html_url"
 
 [kinds.code]
+needs_token = true
+note = "Code is searched by exact words, only on default branches."
 line = ["{repo}", "{path}", "{match}", "{url}"]
 [kinds.code.fields]
 repo = "/repository/full_name"

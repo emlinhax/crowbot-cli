@@ -1,0 +1,41 @@
+description = "A kind of subagent in the user's folder is offered beside the built-in ones, runs with the tools and words its file gives it, and a preset's rule can name it"
+args = ["--model", "thrifty", "-p", "review the parser"]
+
+[home_files]
+"agents/reviewer.toml" = '''
+summary = "Reviews a change for mistakes."
+tools = ["read", "gr*", "plan_exit"]
+prompt = "You review what you are given and change nothing."
+'''
+"presets/thrifty.toml" = '''
+[[rule]]
+when = { agent = ["reviewer"] }
+model = "fake-flash"
+
+[[rule]]
+model = "crow-2"
+'''
+
+[[reply]]
+calls = [{ name = "task", arguments = '{"description": "review", "prompt": "Review src/parse.rs.", "subagent_type": "reviewer"}' }]
+
+[[reply]]
+text = "CHILD: nothing wrong"
+
+[[reply]]
+text = "The reviewer found nothing."
+
+[expect]
+exit = 0
+stdout = "The reviewer found nothing.\n"
+models = ["crow-2", "fake-flash", "crow-2"]
+
+[[expect.tools]]
+index = 1
+names = ["read", "grep"]
+
+[[expect.requests]]
+index = 1
+message = 0
+role = "system"
+contains = "You review what you are given and change nothing."

@@ -1,0 +1,8 @@
+# What crowbot says of the user's own kinds of subagent (~/.crowbot/agents/<name>.toml,
+# src/agent/kinds.rs); {placeholders} are filled in. The built-in kinds are in data/agents/.
+
+# Said once when the session starts, of a file that cannot be used; {problem} is one of those below,
+# own_files.toml's or what the TOML parser says.
+left_out = "The subagent kind {path} is left out: {problem}."
+reserved = "presets use the name `{id}` for something else, so the file needs another"
+unknown_tool = "crowbot has no tool `{tool}`"

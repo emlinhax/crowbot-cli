@@ -40,6 +40,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::agent::kinds::Kinds;
 use crate::app::App;
 use crate::config::limits;
 use crate::conversation::message::Usage;
@@ -275,6 +276,10 @@ pub trait Tool: Send + Sync {
     fn stops_on_cancel(&self) -> bool {
         false
     }
+    /// The program it runs, without which it is not offered.
+    fn needs(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// A `Tool` that takes the model's JSON, so tools with different arguments share one registry.
@@ -283,6 +288,7 @@ pub trait AnyTool: Send + Sync {
     fn check(&self, args: &Value, cx: &ToolCx<'_>) -> Result<Check, Refusal>;
     fn run<'a>(&'a self, args: Value, cx: &'a ToolCx<'a>) -> BoxFuture<'a, Output>;
     fn stops_on_cancel(&self) -> bool;
+    fn needs(&self) -> Option<&'static str>;
 }
 
 impl<T: Tool> AnyTool for T {
@@ -309,6 +315,16 @@ impl<T: Tool> AnyTool for T {
     fn stops_on_cancel(&self) -> bool {
         Tool::stops_on_cancel(self)
     }
+
+    fn needs(&self) -> Option<&'static str> {
+        Tool::needs(self)
+    }
+}
+
+/// Whether crowbot has a tool called `name`, one it cannot offer here included.
+pub fn exists(name: &str) -> bool {
+    static EVERY: LazyLock<Registry> = LazyLock::new(Registry::every);
+    EVERY.get(name).is_some()
 }
 
 /// The tools a run offers, in the order the model is shown them.
@@ -331,23 +347,22 @@ pub struct Taken;
 
 impl Registry {
     /// Every tool there is a use for here, with bash running `shell` (the `shell` setting; `None`
-    /// picks one).
-    pub fn builtin(shell: Option<&str>) -> Self {
-        Self::with(shell, proc::which(zword::PROGRAM).is_some())
+    /// picks one) and `task` starting subagents of `kinds`.
+    pub fn builtin(shell: Option<&str>, kinds: Kinds) -> Self {
+        Self::with(shell, kinds, |program| proc::which(program).is_some())
     }
 
     /// Every tool, whatever is installed here.
-    #[cfg(test)]
     pub fn every() -> Self {
-        Self::with(None, true)
+        Self::with(None, Kinds::builtin(), |_| true)
     }
 
-    fn with(shell: Option<&str>, zword: bool) -> Self {
+    fn with(shell: Option<&str>, kinds: Kinds, installed: impl Fn(&str) -> bool) -> Self {
         let shell = bash::shell::resolve(shell);
         let mut vars = limits::vars("tools");
         vars.push(("shell_note".to_owned(), shell.note.clone()));
         let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        let mut tools: Vec<Arc<dyn AnyTool>> = vec![
+        let tools: Vec<Arc<dyn AnyTool>> = vec![
             Arc::new(read::Read),
             Arc::new(write::Write),
             Arc::new(edit::Edit),
@@ -367,16 +382,17 @@ impl Registry {
             Arc::new(todowrite::TodoWrite),
             Arc::new(question::Question),
             Arc::new(plan_exit::PlanExit),
-            Arc::new(task::Task),
+            Arc::new(task::Task::new(Arc::new(kinds))),
             Arc::new(finish::Finish),
+            Arc::new(zword::Zword),
         ];
-        if zword {
-            tools.push(Arc::new(zword::Zword));
-        }
         let mut registry = Self {
             entries: Vec::new(),
         };
-        for tool in tools {
+        for tool in tools
+            .into_iter()
+            .filter(|t| t.needs().is_none_or(&installed))
+        {
             registry
                 .add(tool, &vars)
                 .expect("built-in tools have names of their own");
@@ -454,6 +470,17 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_whose_program_is_missing_is_not_offered() {
+        let bare = Registry::with(None, Kinds::builtin(), |_| false);
+        for (name, program) in [("decompile", "kuna"), ("zword", "zword")] {
+            assert!(bare.get(name).is_none(), "{name}");
+            let with = Registry::with(None, Kinds::builtin(), |p| p == program);
+            assert_eq!(with.entries.len(), bare.entries.len() + 1);
+            assert!(with.get(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
     fn a_long_reply_keeps_its_head_and_says_where_it_was_cut() {
         let max = limits::get().tools.max_lines.value;
         let text: String = (0..max + 5).map(|i| format!("{i}\n")).collect();
@@ -498,7 +525,7 @@ mod tests {
 
     #[test]
     fn a_tool_added_later_keeps_its_words_and_a_taken_name_is_refused() {
-        let mut registry = Registry::builtin(None);
+        let mut registry = Registry::builtin(None, Kinds::builtin());
         let before = registry.wire();
         registry
             .add(outside("server__echo", "Echoes {max_lines} lines."), &[])

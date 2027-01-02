@@ -5,8 +5,8 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use quick_xml::Reader;
-use quick_xml::escape::partial_escape;
-use quick_xml::events::Event;
+use quick_xml::escape::{partial_escape, resolve_xml_entity};
+use quick_xml::events::{BytesRef, Event};
 
 /// A parameter we send; `Bytes` goes as `<base64>`.
 pub enum Arg {
@@ -129,10 +129,10 @@ fn write_arg(s: &mut String, arg: &Arg) {
 /// Read the single value of a `methodResponse`, or its fault.
 pub fn parse(xml: &[u8]) -> Result<Value, XmlError> {
     let root = tree(xml)?;
-    if let Some(fault_value) = root.find(b"fault").and_then(|f| f.find(b"value")) {
+    if let Some(fault_value) = root.find("fault").and_then(|f| f.find("value")) {
         return Err(fault(&value(fault_value)));
     }
-    root.find(b"value").map(value).ok_or(XmlError::Empty)
+    root.find("value").map(value).ok_or(XmlError::Empty)
 }
 
 fn fault(value: &Value) -> XmlError {
@@ -149,22 +149,22 @@ fn fault(value: &Value) -> XmlError {
 /// One element of the response: its name, its text, and the elements inside it.
 #[derive(Default)]
 struct Node {
-    name: Vec<u8>,
+    name: String,
     text: String,
     children: Vec<Node>,
 }
 
 impl Node {
-    fn child(&self, name: &[u8]) -> Option<&Node> {
+    fn child(&self, name: &str) -> Option<&Node> {
         self.children.iter().find(|c| c.name == name)
     }
 
-    fn all<'a>(&'a self, name: &'a [u8]) -> impl Iterator<Item = &'a Node> {
+    fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Node> {
         self.children.iter().filter(move |c| c.name == name)
     }
 
     /// The first element called `name`, this one or any inside it, depth first.
-    fn find(&self, name: &[u8]) -> Option<&Node> {
+    fn find(&self, name: &str) -> Option<&Node> {
         if self.name == name {
             return Some(self);
         }
@@ -176,20 +176,21 @@ impl Node {
 /// nearest open element of its name (a stray one is ignored), and a start tag matching the open
 /// element (a second `<member>` while one is open) closes that first.
 fn tree(xml: &[u8]) -> Result<Node, XmlError> {
-    let mut reader = Reader::from_reader(xml);
+    // Some forums answer in an encoding of their own: what is not UTF-8 is lost, the rest is read.
+    let xml = String::from_utf8_lossy(xml);
+    let mut reader = Reader::from_str(&xml);
     let cfg = reader.config_mut();
+    cfg.allow_dangling_amp = true;
     cfg.check_end_names = false;
     cfg.expand_empty_elements = true;
     let mut open = vec![Node::default()];
-    let mut buf = Vec::new();
     loop {
-        buf.clear();
         let event = reader
-            .read_event_into(&mut buf)
+            .read_event()
             .map_err(|e| XmlError::Parse(e.to_string()))?;
         match event {
             Event::Start(e) => {
-                let name = e.name().as_ref().to_vec();
+                let name = e.name().as_ref().to_owned();
                 if open.len() > 1 && open.last().is_some_and(|top| top.name == name) {
                     close(&mut open);
                 }
@@ -208,14 +209,9 @@ fn tree(xml: &[u8]) -> Result<Node, XmlError> {
                     }
                 }
             }
-            Event::Text(t) => {
-                let text = t
-                    .unescape()
-                    .map(|c| c.into_owned())
-                    .unwrap_or_else(|_| String::from_utf8_lossy(t.as_ref()).into_owned());
-                push_text(&mut open, &text);
-            }
-            Event::CData(c) => push_text(&mut open, &String::from_utf8_lossy(c.as_ref())),
+            Event::Text(t) => push_text(&mut open, t.as_ref()),
+            Event::GeneralRef(r) => push_text(&mut open, &referred(&r)),
+            Event::CData(c) => push_text(&mut open, c.as_ref()),
             Event::Eof => break,
             _ => {}
         }
@@ -224,6 +220,15 @@ fn tree(xml: &[u8]) -> Result<Node, XmlError> {
         close(&mut open);
     }
     Ok(open.pop().unwrap_or_default())
+}
+
+/// What `&…;` stands for; one XML does not know stays as it was written.
+fn referred(reference: &BytesRef<'_>) -> String {
+    if let Ok(Some(c)) = reference.resolve_char_ref() {
+        return c.to_string();
+    }
+    let name: &str = reference.as_ref();
+    resolve_xml_entity(name).map_or_else(|| format!("&{name};"), str::to_owned)
 }
 
 fn close(open: &mut Vec<Node>) {
@@ -250,24 +255,24 @@ fn value(node: &Node) -> Value {
         };
         return Value::Str(text);
     };
-    match typed.name.as_slice() {
-        b"base64" => {
+    match typed.name.as_str() {
+        "base64" => {
             let raw: String = typed.text.split_whitespace().collect();
             let bytes = BASE64.decode(raw).unwrap_or_default();
             Value::Str(String::from_utf8_lossy(&bytes).into_owned())
         }
-        b"array" => Value::Array(
+        "array" => Value::Array(
             typed
-                .child(b"data")
-                .map(|data| data.all(b"value").map(value).collect())
+                .child("data")
+                .map(|data| data.all("value").map(value).collect())
                 .unwrap_or_default(),
         ),
-        b"struct" => Value::Struct(
+        "struct" => Value::Struct(
             typed
-                .all(b"member")
+                .all("member")
                 .map(|member| {
-                    let name = member.child(b"name").map(|n| n.text.clone());
-                    let value = member.child(b"value").map(value);
+                    let name = member.child("name").map(|n| n.text.clone());
+                    let value = member.child("value").map(value);
                     (
                         name.unwrap_or_default(),
                         value.unwrap_or(Value::Str(String::new())),
@@ -360,6 +365,28 @@ mod tests {
         assert_eq!(v.get_str("a"), Some("1"));
         let b = v.get("b").and_then(Value::as_array).unwrap();
         assert_eq!(b[0].as_str(), Some("x"));
+    }
+
+    #[test]
+    fn what_is_escaped_reads_as_what_it_stands_for() {
+        let said = |text: &str| {
+            let xml = format!(
+                "<methodResponse><params><param><value><string>{text}</string></value></param></params></methodResponse>"
+            );
+            parse(xml.as_bytes()).unwrap().as_str().unwrap().to_owned()
+        };
+        assert_eq!(said("Tom &amp; Jerry &lt;3"), "Tom & Jerry <3");
+        assert_eq!(said("it&#8217;s &#x41;"), "it\u{2019}s A");
+        assert_eq!(said("a <![CDATA[<b> & c]]>"), "a <b> & c");
+        // Neither is XML; a forum sends both, and the rest of its answer still counts.
+        assert_eq!(said("one&nbsp;two"), "one&nbsp;two");
+        assert_eq!(said("Q & A"), "Q & A");
+    }
+
+    #[test]
+    fn a_letter_in_another_encoding_loses_only_itself() {
+        let xml = b"<methodResponse><params><param><value><string>caf\xe9 au lait</string></value></param></params></methodResponse>";
+        assert_eq!(parse(xml).unwrap().as_str(), Some("caf\u{fffd} au lait"));
     }
 
     #[test]

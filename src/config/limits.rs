@@ -124,6 +124,7 @@ pub struct ChatLimits {
 #[serde(deny_unknown_fields)]
 pub struct RetryLimits {
     pub max_attempts: Limit<u32>,
+    pub give_up_after_secs: Limit<u64>,
     pub initial_delay_ms: Limit<u64>,
     pub factor: Limit<u32>,
     pub max_delay_ms: Limit<u64>,
@@ -146,6 +147,7 @@ pub struct McpLimits {
     pub restarts: Limit<usize>,
     pub line_bytes: Limit<usize>,
     pub stderr_bytes: Limit<usize>,
+    pub gist_chars: Limit<usize>,
     pub list_pages: Limit<usize>,
     pub server_name_chars: Limit<usize>,
     pub name_chars: Limit<usize>,
@@ -317,6 +319,7 @@ pub struct TuiLimits {
     pub toast_ms: Limit<u64>,
     pub side_padding: Limit<usize>,
     pub scroll_lines: Limit<usize>,
+    pub drag_scroll_ms: Limit<u64>,
     pub status_frame_ms: Limit<NonZero<u64>>,
     pub shimmer_ms: Limit<u64>,
     pub glint_rest: Limit<usize>,

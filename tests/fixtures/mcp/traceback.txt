@@ -1,0 +1,15 @@
+INFO     Starting MCP server 'ida' with transport 'stdio'
+  + Exception Group Traceback (most recent call last):
+  |   File "/srv/ida/server.py", line 212, in <module>
+  |     main()
+  |   File "/srv/ida/server.py", line 205, in main
+  |     mcp.run(transport="stdio")
+  |   File "/usr/lib/python3/site-packages/anyio/_backends/_asyncio.py", line 763, in __aexit__
+  |     raise BaseExceptionGroup(
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/srv/ida/server.py", line 97, in connect
+    |     sock.connect((host, port))
+    | ConnectionRefusedError: [Errno 111] Connection refused
+    +------------------------------------

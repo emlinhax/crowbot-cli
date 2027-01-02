@@ -1,5 +1,5 @@
 # Release file per platform, keyed by std::env::consts OS and ARCH. Assets are `crowbot-<target>`;
-# a test checks them against ci.yml. The website's src/crowbot/content/cli.yaml lists the same
+# a test checks them against ci.yml. The website's src/crowbot/content/catalogs/cli.yaml lists the same
 # files: change both.
 sums = "SHA256SUMS"
 

@@ -213,23 +213,17 @@ async fn undo_puts_back_the_files_the_prompt_changed() {
 /// A `git` in front of the real one, whose checkouts wait until `go` exists.
 #[cfg(unix)]
 fn hold_checkouts(sandbox: &mut Sandbox, go: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt;
-
     let path = std::env::var("PATH").unwrap();
     let real = std::env::split_paths(&path)
         .map(|dir| dir.join("git"))
         .find(|git| git.exists())
         .unwrap();
-    let bin = sandbox.user().join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
     let script = format!(
-        "#!/bin/sh\ncase \" $* \" in *' checkout '*) while [ ! -e '{}' ]; do sleep 0.05; done;; esac\nexec '{}' \"$@\"\n",
+        "case \" $* \" in *' checkout '*) while [ ! -e '{}' ]; do sleep 0.05; done;; esac\nexec '{}' \"$@\"",
         go.display(),
         real.display()
     );
-    std::fs::write(bin.join("git"), script).unwrap();
-    std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    sandbox.set_env("PATH", &format!("{}:{path}", bin.display()));
+    sandbox.put_program("git", &script);
 }
 
 #[cfg(unix)]

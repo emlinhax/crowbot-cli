@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::harness::{BACKSPACE, DOWN, ENTER, ESC, LEFT, TAB, in_session};
+use super::harness::{BACKSPACE, DOWN, ENTER, ESC, FAKE_TOOLS, LEFT, TAB, in_session};
 use crate::Sandbox;
 use crate::fake_crowbot::{ENV_KEY, Fake, Reply};
 
@@ -350,7 +350,9 @@ async fn slash_status_names_the_mcp_servers_and_how_they_stand() {
     in_session(&fake, sandbox, Some(ENV_KEY), |s| {
         s.wait_for("MCP server gone is not running");
         s.submit("/status");
-        s.wait_for("MCP: fake, 8 tools; gone not running (no-such-mcp was not found)");
+        s.wait_for(&format!(
+            "MCP: fake, {FAKE_TOOLS}; gone not running (no-such-mcp was not found)"
+        ));
     })
     .await;
 }

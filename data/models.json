@@ -2,6 +2,28 @@
     "object": "list",
     "data": [
         {
+            "id": "kimi-k3.1-pro-crow",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "Kimi K3.1 Pro [UNCENSORED]",
+            "description": "Kimi K3.1 Abliterated",
+            "context_window": 1048576,
+            "max_output_tokens": 32768,
+            "pricing": {
+                "input_per_1m_usd": 3.5,
+                "cached_input_per_1m_usd": 0.5,
+                "output_per_1m_usd": 10.0
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": true,
+                "vision": true
+            }
+        },
+        {
             "id": "crow-2",
             "object": "model",
             "owned_by": "crowbot",
@@ -19,83 +41,87 @@
                 "reasoning": true,
                 "tool_calling": true,
                 "temperature": true,
-                "caching": false
+                "caching": false,
+                "vision": false
             }
         },
         {
-            "id": "glm-5.3-flash-crow",
+            "id": "glm-5.3",
             "object": "model",
             "owned_by": "crowbot",
-            "display_name": "GLM 5.3 Flash [UNCENSORED]",
-            "description": "GLM 5.3 Flash Abliterated",
-            "context_window": 1048576,
-            "max_output_tokens": 32768,
+            "display_name": "GLM 5.3 [Cyber] [UNCENSORED]",
+            "description": "Experimental: may refuse but cheaper",
+            "context_window": 1000000,
+            "max_output_tokens": 131072,
             "pricing": {
-                "input_per_1m_usd": 0.2,
-                "cached_input_per_1m_usd": 0.1,
-                "output_per_1m_usd": 0.6
+                "input_per_1m_usd": 1.5,
+                "cached_input_per_1m_usd": 0.3,
+                "output_per_1m_usd": 4.5
             },
             "capabilities": {
                 "streaming": true,
                 "reasoning": true,
                 "tool_calling": true,
                 "temperature": true,
-                "caching": false
+                "caching": true,
+                "vision": false
             }
         },
         {
-            "id": "gpt-6.1-sol",
+            "id": "deepseek-v4.1-flash-1214-crow",
             "object": "model",
             "owned_by": "crowbot",
-            "display_name": "GPT 6.1 Sol",
-            "description": "OpenAI's fast one, newest release.",
+            "display_name": "DeepSeek V4.1 Flash 1214 [UNCENSORED]",
+            "description": "The newer abliterated variant.",
+            "context_window": 1048576,
+            "max_output_tokens": 32768,
+            "pricing": {
+                "input_per_1m_usd": 0.38,
+                "cached_input_per_1m_usd": 0.012,
+                "output_per_1m_usd": 1.25
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": true,
+                "vision": false
+            }
+        },
+        {
+            "id": "gpt-6.2-sol",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "GPT 6.2 Sol",
+            "description": "OpenAI's fast one, newer release.",
             "context_window": 1048576,
             "max_output_tokens": 128000,
             "pricing": {
-                "input_per_1m_usd": 0.18,
-                "cached_input_per_1m_usd": 0.009,
-                "output_per_1m_usd": 0.9
+                "input_per_1m_usd": 0.16,
+                "cached_input_per_1m_usd": 0.008,
+                "output_per_1m_usd": 0.8
             },
             "capabilities": {
                 "streaming": true,
                 "reasoning": true,
                 "tool_calling": true,
                 "temperature": true,
-                "caching": false
+                "caching": false,
+                "vision": false
             }
         },
         {
-            "id": "mimo-2.6-flash-crow",
+            "id": "gpt-6.2-sol-fast",
             "object": "model",
             "owned_by": "crowbot",
-            "display_name": "MiMo 2.6 Flash [UNCENSORED]",
-            "description": "Mimo 2.6 Flash Abliterated",
+            "display_name": "GPT 6.2 Sol [ULTRA]",
+            "description": "GPT 6.2 Sol on crack",
             "context_window": 1048576,
-            "max_output_tokens": 32768,
+            "max_output_tokens": 128000,
             "pricing": {
-                "input_per_1m_usd": 1.0,
-                "cached_input_per_1m_usd": 0.5,
-                "output_per_1m_usd": 1.5
-            },
-            "capabilities": {
-                "streaming": true,
-                "reasoning": true,
-                "tool_calling": true,
-                "temperature": true,
-                "caching": false
-            }
-        },
-        {
-            "id": "qwen-3.8-crow",
-            "object": "model",
-            "owned_by": "crowbot",
-            "display_name": "Qwen 3.8 [UNCENSORED]",
-            "description": "Qwen 3.8 27B Abliterated",
-            "context_window": 524288,
-            "max_output_tokens": 32768,
-            "pricing": {
-                "input_per_1m_usd": 0.4,
-                "cached_input_per_1m_usd": 0.3,
+                "input_per_1m_usd": 0.2,
+                "cached_input_per_1m_usd": 0.01,
                 "output_per_1m_usd": 1.0
             },
             "capabilities": {
@@ -103,7 +129,206 @@
                 "reasoning": true,
                 "tool_calling": true,
                 "temperature": true,
-                "caching": false
+                "caching": false,
+                "vision": false
+            }
+        },
+        {
+            "id": "gpt-6.3-astra",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "GPT 6.3 Astra",
+            "description": "OpenAI's latest baby. Good for anything.",
+            "context_window": 1048576,
+            "max_output_tokens": 272000,
+            "pricing": {
+                "input_per_1m_usd": 0.48,
+                "cached_input_per_1m_usd": 0.024,
+                "output_per_1m_usd": 2.4
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": false,
+                "vision": false
+            }
+        },
+        {
+            "id": "claude-opus-5-6",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "Claude Opus 5.6",
+            "description": "Anthropic's newest Opus. For the hardest work.",
+            "context_window": 1048576,
+            "max_output_tokens": 128000,
+            "pricing": {
+                "input_per_1m_usd": 0.78,
+                "cached_input_per_1m_usd": 0.039,
+                "output_per_1m_usd": 3.9
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": false,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": false,
+                "vision": false
+            }
+        },
+        {
+            "id": "qwen-4-35b-crow",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "Qwen 4 35B [UNCENSORED]",
+            "description": "Qwen 4 35B Abliterated FAST",
+            "context_window": 1048576,
+            "max_output_tokens": 32768,
+            "pricing": {
+                "input_per_1m_usd": 0.25,
+                "cached_input_per_1m_usd": 0.025,
+                "output_per_1m_usd": 1.4
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": false,
+                "vision": false
+            }
+        },
+        {
+            "id": "claude-opus-5-5",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "Claude Opus 5.5",
+            "description": "Anthropic's largest. For the hardest work.",
+            "context_window": 1048576,
+            "max_output_tokens": 128000,
+            "pricing": {
+                "input_per_1m_usd": 0.78,
+                "cached_input_per_1m_usd": 0.039,
+                "output_per_1m_usd": 3.9
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": false,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": false,
+                "vision": false
+            }
+        },
+        {
+            "id": "kimi-k3.1-pro",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "Kimi K3.1 Pro",
+            "description": "Moonshot's newest, a step past K3.",
+            "context_window": 1048576,
+            "max_output_tokens": 1048576,
+            "pricing": {
+                "input_per_1m_usd": 0.28,
+                "cached_input_per_1m_usd": 0.028,
+                "output_per_1m_usd": 1.4
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": false,
+                "vision": false
+            }
+        },
+        {
+            "id": "deepseek-v4.1-flash",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "DeepSeek V4.1 Flash 1017 [CHEAP]",
+            "description": "DeepSeek's fast one. Cheap enough to leave running.",
+            "context_window": 1048576,
+            "max_output_tokens": 128000,
+            "pricing": {
+                "input_per_1m_usd": 0.0285,
+                "cached_input_per_1m_usd": 0.0006,
+                "output_per_1m_usd": 0.114
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": true,
+                "vision": false
+            }
+        },
+        {
+            "id": "deepseek-v4.1-flash-1214",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "DeepSeek V4.1 Flash 1214",
+            "description": "DeepSeek's newest fast one.",
+            "context_window": 1048576,
+            "max_output_tokens": 128000,
+            "pricing": {
+                "input_per_1m_usd": 0.1,
+                "cached_input_per_1m_usd": 0.002,
+                "output_per_1m_usd": 0.4
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": true,
+                "vision": false
+            }
+        },
+        {
+            "id": "glm-5.3-cheap",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "GLM 5.3 [CHEAP]",
+            "description": "Zhipu's flagship. Cheap enough to leave running.",
+            "context_window": 1048576,
+            "max_output_tokens": 128000,
+            "pricing": {
+                "input_per_1m_usd": 0.1941,
+                "cached_input_per_1m_usd": 0.0361,
+                "output_per_1m_usd": 0.6101
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": true,
+                "vision": false
+            }
+        },
+        {
+            "id": "glm-5.4",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "GLM 5.4",
+            "description": "Zhipu's newest flagship.",
+            "context_window": 1048576,
+            "max_output_tokens": 128000,
+            "pricing": {
+                "input_per_1m_usd": 0.23,
+                "cached_input_per_1m_usd": 0.0427,
+                "output_per_1m_usd": 0.7229
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": true,
+                "vision": false
             }
         },
         {
@@ -115,79 +340,105 @@
             "context_window": 1048576,
             "max_output_tokens": 65536,
             "pricing": {
-                "input_per_1m_usd": 0.34,
-                "cached_input_per_1m_usd": 0.017,
-                "output_per_1m_usd": 1.7
+                "input_per_1m_usd": 0.6,
+                "cached_input_per_1m_usd": 0.03,
+                "output_per_1m_usd": 3.0
             },
             "capabilities": {
                 "streaming": true,
                 "reasoning": true,
                 "tool_calling": true,
                 "temperature": true,
-                "caching": false
+                "caching": false,
+                "vision": false
             }
         },
         {
-            "id": "kimi-k3",
+            "id": "gemini-4-carbon",
             "object": "model",
             "owned_by": "crowbot",
-            "display_name": "Kimi K3",
-            "description": "Moonshot's coding specialist.",
-            "context_window": 1048576,
-            "max_output_tokens": 1048576,
-            "pricing": {
-                "input_per_1m_usd": 0.27,
-                "cached_input_per_1m_usd": 0.027,
-                "output_per_1m_usd": 1.35
-            },
-            "capabilities": {
-                "streaming": true,
-                "reasoning": true,
-                "tool_calling": true,
-                "temperature": true,
-                "caching": false
-            }
-        },
-        {
-            "id": "deepseek-v4.1-flash",
-            "object": "model",
-            "owned_by": "crowbot",
-            "display_name": "DeepSeek V4.1 Flash",
-            "description": "DeepSeek's fast one. Cheap enough to leave running.",
-            "context_window": 1048576,
-            "max_output_tokens": 128000,
-            "pricing": {
-                "input_per_1m_usd": 0.03,
-                "cached_input_per_1m_usd": 0.0006,
-                "output_per_1m_usd": 0.12
-            },
-            "capabilities": {
-                "streaming": true,
-                "reasoning": true,
-                "tool_calling": true,
-                "temperature": true,
-                "caching": true
-            }
-        },
-        {
-            "id": "gemini-3.8-flash",
-            "object": "model",
-            "owned_by": "crowbot",
-            "display_name": "Gemini 3.8 Flash",
-            "description": "Google's fast one. A million tokens of context, quick to answer.",
+            "display_name": "Gemini 4 Carbon",
+            "description": "Google's newest Gemini 4.",
             "context_window": 1048576,
             "max_output_tokens": 65536,
             "pricing": {
-                "input_per_1m_usd": 0.0675,
-                "cached_input_per_1m_usd": 0.0067,
-                "output_per_1m_usd": 0.3375
+                "input_per_1m_usd": 0.6,
+                "cached_input_per_1m_usd": 0.03,
+                "output_per_1m_usd": 3.0
             },
             "capabilities": {
                 "streaming": true,
                 "reasoning": true,
                 "tool_calling": true,
                 "temperature": true,
-                "caching": false
+                "caching": false,
+                "vision": false
+            }
+        },
+        {
+            "id": "odin-cheap",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "Odin [CHEAP]",
+            "description": "Cheapest Cybersecurity Available",
+            "context_window": 1048576,
+            "max_output_tokens": 128000,
+            "pricing": {
+                "input_per_1m_usd": 0.1,
+                "cached_input_per_1m_usd": 0.005,
+                "output_per_1m_usd": 0.5
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": false,
+                "vision": false
+            }
+        },
+        {
+            "id": "odin-ln",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "Odin Lightning",
+            "description": "DeepSeek Cyber 1214 - 1000 tokens/s",
+            "context_window": 1048576,
+            "max_output_tokens": 32768,
+            "pricing": {
+                "input_per_1m_usd": 0.5,
+                "cached_input_per_1m_usd": 0.012,
+                "output_per_1m_usd": 2.0
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": true,
+                "vision": false
+            }
+        },
+        {
+            "id": "odin",
+            "object": "model",
+            "owned_by": "crowbot",
+            "display_name": "Odin [UNCENSORED]",
+            "description": "Fast Cyber (experimental: may refuse)",
+            "context_window": 1048576,
+            "max_output_tokens": 32768,
+            "pricing": {
+                "input_per_1m_usd": 0.5,
+                "cached_input_per_1m_usd": 0.01,
+                "output_per_1m_usd": 1.5
+            },
+            "capabilities": {
+                "streaming": true,
+                "reasoning": true,
+                "tool_calling": true,
+                "temperature": true,
+                "caching": true,
+                "vision": false
             }
         }
     ]

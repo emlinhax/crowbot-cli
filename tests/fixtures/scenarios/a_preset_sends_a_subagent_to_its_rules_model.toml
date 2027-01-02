@@ -7,7 +7,7 @@ description = "flash for subagents"
 
 [[rule]]
 when = { agent = ["subagent"] }
-model = "glm-5.3-flash-crow"
+model = "fake-flash"
 
 [[rule]]
 model = "crow-2"
@@ -25,7 +25,7 @@ text = "The parser is in src/parse.rs."
 [expect]
 exit = 0
 stdout = "The parser is in src/parse.rs.\n"
-models = ["crow-2", "glm-5.3-flash-crow", "crow-2"]
+models = ["crow-2", "fake-flash", "crow-2"]
 
 [[expect.requests]]
 index = 0

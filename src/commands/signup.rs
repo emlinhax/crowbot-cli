@@ -96,8 +96,8 @@ pub fn creating() -> &'static str {
 /// What the number is for, and what this machine `kept` at `path`: the number, or only its own
 /// key.
 pub fn about(path: &str, kept: KeyKind) -> String {
-    let chat = endpoints::origin("chat");
-    fill(TEXT.about.get(kept), &[("path", path), ("chat", &chat)])
+    let about = endpoints::named(TEXT.about.get(kept));
+    fill(&about, &[("path", path)])
 }
 
 /// The request for the number's last digits.
@@ -111,7 +111,7 @@ pub fn mismatch() -> &'static str {
 
 /// What to do with the new account.
 pub fn next() -> String {
-    let mut out = fill(&TEXT.next, &[("chat", &endpoints::origin("chat"))]);
+    let mut out = endpoints::named(&TEXT.next);
     out.push_str(super::login::env_note());
     out
 }
