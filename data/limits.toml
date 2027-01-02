@@ -137,8 +137,8 @@ value = 30
 reason = "a subagent's job is one search or one change; past this many requests it is wandering"
 
 [subagent.parallel]
-value = 2
-reason = "subagents of one run that ask crowbot at once; the smoke account's plan answers two requests at a time and a third fails on 429"
+value = 8
+reason = "subagents of one run at work at once; crowbot takes 64 requests of an account at a time (16 answered together when tried), so what they run on this machine is the bound"
 
 [subagent.max_depth]
 value = 1

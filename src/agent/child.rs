@@ -454,7 +454,10 @@ mod tests {
         let place = crate::config::limits::get().subagent.parallel.value;
         let calls: Vec<(String, Value)> = (0..place + 1)
             .map(|i| {
-                let args = json!({"description": "x", "prompt": "x", "subagent_type": "explore"});
+                // Each its own: the same call over and over is stopped as a loop.
+                let prompt = format!("look at {i}");
+                let args =
+                    json!({"description": "x", "prompt": prompt, "subagent_type": "explore"});
                 (format!("c{i}"), args)
             })
             .collect();
