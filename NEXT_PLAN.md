@@ -1277,3 +1277,51 @@ fix with its own test.
 - Open: without kuna the model still calls `decompile` first (all 12 vault runs), also where zword is
   installed, and loses a turn to being told so.
 - Open: Wayland's clipboard, as `wl-copy` is not on this machine; the Windows lines, until CI runs.
+
+## M29 — Marking, copying and pasting text, and MCP errors on one line (planned 2027-01-02)
+The session takes the mouse, which switches the terminal's own selection off, so no text could be
+marked. PR #3 (keke2di) brings that back; what it left open is done on top of it.
+- [x] 29.1 the pull request, its author kept
+- [x] 29.2 a marked line copies as it was written: wraps, indents and borders stay out of it
+- [ ] 29.3 a mark stays on its text while the conversation scrolls and grows; dragging past its edge
+      scrolls it
+- [ ] 29.4 pasting on Wayland through `wl-paste`
+- [ ] 29.5 a clipboard that does not answer never holds the session up
+- [ ] 29.6 README; tests in a terminal
+- [ ] 29.7 an MCP server that cannot start is one line, and the rest of what it printed a click away
+
+## M30 — The CLI matches crowbot again (planned 2027-01-02)
+crowbot's server moved on for two months. Six of the nine models bundled here are gone, and a saved
+one that is gone stops the start before the updater runs.
+- [ ] 30.0 the fake server does what the real one does now: 404 for a model it does not list, `retry`
+      in an error, keepalives that end in an empty `upstream_error`
+- [ ] 30.1 v0.2.0-13 as published: signature, version, and v0.2.0-12 updating itself to it
+- [ ] 30.2 a model that is gone never stops a start: session, remembered, configured, default, in
+      that order, and one notice. A typed `--model` still fails
+- [ ] 30.3 a start that fails can still update
+- [ ] 30.4 a model that goes mid-session gives way the same way
+- [ ] 30.5 crowbot waits out the server's own limit on a silent vendor, which costs nothing, and asks
+      again after a failure that came before any output
+- [ ] 30.6 addresses, hints, error kinds and the bundled model list as they are now; the key goes with
+      `/v1/models`
+- [ ] 30.7 as many subagents at once as the account allows
+- [ ] 30.8 `/account` says when the plan ends, what it covers and what is next; `crowbot account`
+- [ ] 30.9 tools that cannot work here are not offered: `decompile` without kuna, `github_search`'s
+      code without a token
+
+## M31 — MCP 2026-07-28 (planned 2027-01-02)
+- [ ] 31.1 accept 2025-11-25
+- [ ] 31.2 the version without a handshake, asked for when a server refuses `initialize`
+- [ ] 31.3 the fake server speaks it over both transports; one real server in `make live`
+
+## M32 — Subagent kinds of the user's own (planned 2027-01-02)
+What PRs #2 (jooaooalmeida) and #4 (keke2di) share. Presets already pick a model per kind.
+- [ ] 32.1 `~/.crowbot/agents/<name>.toml`, in the format of `data/agents/`
+- [ ] 32.2 README, tests
+
+## M33 — Updates, docs, one release (planned 2027-01-02)
+- [ ] 33.1 `rustls` and `cookie` (advisories), then every compatible version
+- [ ] 33.2 `jiff` 1, `htmd` 0.8, `quick-xml` 0.43, `vt100`, `minisign`, a commit each
+- [ ] 33.3 Rust 1.101
+- [ ] 33.4 CI actions off Node 20; README, `docs/tools.md`, this file
+- [ ] 33.5 one release, tried as published
