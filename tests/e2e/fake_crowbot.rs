@@ -239,6 +239,8 @@ impl Fake {
         self.inner.lock().unwrap().retired.push(model);
     }
 
+    /// Chats answer nobody until this is called again with `false`.
+    #[cfg(target_os = "linux")]
     pub fn hold_chats(&self, held: bool) {
         self.inner.lock().unwrap().chats_held = held;
     }
