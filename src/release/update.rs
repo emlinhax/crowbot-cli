@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use anyhow::{Context, anyhow, bail};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use tokio::task::JoinHandle;
 
 use crate::api::endpoints;
 use crate::config::limits;
@@ -24,6 +25,8 @@ static TEXT: LazyLock<Text> = data::load!("update.toml", "text");
 #[serde(deny_unknown_fields)]
 struct Text {
     updated: String,
+    mending: String,
+    mended: String,
     up_to_date: String,
     available: String,
     development: String,
@@ -126,19 +129,43 @@ pub enum Tell {
     NextStart,
 }
 
-/// What a session does about updates as it starts: clears away a replaced binary, hands back the
-/// news an earlier run left (once), and when a look is due takes it in the background, recording
-/// only what it did.
-pub fn on_start(http: &Http, paths: &Paths, enabled: bool) -> Option<Change> {
+/// What a session does about updates as it starts: clears away a replaced binary, takes the news
+/// an earlier run left (once), and when a look is due takes it in the background, recording only
+/// what it did.
+pub fn on_start(http: &Http, paths: &Paths, enabled: bool) -> Updates {
     let _ = swept();
     let news = take_news(paths);
-    if due(&load(paths), io::clock::now(), enabled) {
+    let look = due(&load(paths), io::clock::now(), enabled).then(|| {
         let (http, paths) = (http.clone(), paths.clone());
-        tokio::spawn(async move {
-            let _ = now(&http, &paths, Tell::NextStart).await;
-        });
+        tokio::spawn(async move { now(&http, &paths, Tell::NextStart).await })
+    });
+    Updates { news, look }
+}
+
+/// The updates of a start.
+pub struct Updates {
+    /// What an earlier run installed.
+    news: Option<Change>,
+    /// The look this start takes, when one is due.
+    look: Option<JoinHandle<anyhow::Result<Outcome>>>,
+}
+
+impl Updates {
+    /// The news, beside what the start came to. One that failed waits for its look first: the
+    /// update may be what mends it, and a start that always fails would never get one.
+    pub async fn beside<T>(self, start: anyhow::Result<T>) -> anyhow::Result<(Option<Change>, T)> {
+        match (start, self.look) {
+            (Ok(started), _) => Ok((self.news, started)),
+            (Err(e), None) => Err(e),
+            (Err(e), Some(look)) => {
+                io::term::warn(&TEXT.mending);
+                if let Ok(Ok(Outcome::Updated(change))) = look.await {
+                    io::term::warn(&change.fill(&TEXT.mended));
+                }
+                Err(e)
+            }
+        }
     }
-    news
 }
 
 /// This binary, with any copy an earlier update left beside it cleared away.
@@ -348,6 +375,31 @@ mod tests {
         assert_eq!(due(&stale, now, true), release::tag().is_some());
     }
 
+    #[tokio::test]
+    async fn only_a_start_that_failed_waits_for_its_look() {
+        let updates = |secs| Updates {
+            news: Some(change()),
+            look: Some(tokio::spawn(async move {
+                io::clock::sleep(std::time::Duration::from_secs(secs)).await;
+                Ok(Outcome::Updated(change()))
+            })),
+        };
+        let started = updates(60).beside(Ok("started")).await.unwrap();
+        assert_eq!(started, (Some(change()), "started"));
+        let failing = updates(0);
+        let look = failing.look.as_ref().unwrap().abort_handle();
+        let failed = failing.beside::<()>(Err(anyhow!("no model"))).await;
+        assert_eq!(failed.unwrap_err().to_string(), "no model");
+        assert!(look.is_finished());
+    }
+
+    fn change() -> Change {
+        Change {
+            from: "v0.2.0-1".into(),
+            to: "v0.2.0-2".into(),
+        }
+    }
+
     /// A stand-in for GitHub: the newest release `tag`, its file for this platform, its sums
     /// and, when there is one, their signature.
     async fn github(tag: &str, file: Vec<u8>, sums: String, signed: Option<String>) -> String {
@@ -405,13 +457,7 @@ mod tests {
             Outcome::UpToDate("v0.2.0-2".into())
         );
         let outcome = run(url.clone(), "v0.2.0-1").await.unwrap();
-        assert_eq!(
-            outcome,
-            Outcome::Updated(Change {
-                from: "v0.2.0-1".into(),
-                to: "v0.2.0-2".into()
-            })
-        );
+        assert_eq!(outcome, Outcome::Updated(change()));
         assert_eq!(io::fs::read_bytes(&exe).unwrap(), b"new build");
         assert_eq!(
             run(url, "v0.2.0-2").await.unwrap(),

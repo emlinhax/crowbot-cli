@@ -97,6 +97,9 @@ pub async fn run(
     resume: Option<&Path>,
 ) -> anyhow::Result<ExitCode> {
     let from = resume.map(|path| Continue { path, mode: true });
+    let updates = update::on_start(&app.http, &app.paths, app.settings.auto_update);
+    let setup = Setup::load(app, from, Want::Recent).await;
+    let (news, setup) = updates.beside(setup).await?;
     let Setup {
         catalog,
         choice,
@@ -108,7 +111,7 @@ pub async fn run(
         gone,
         shadow,
         mcp,
-    } = Setup::load(app, from, Want::Recent).await?;
+    } = setup;
     let session_file = transcript.file().display().to_string();
     let (tx, rx) = mpsc::unbounded_channel();
     let emit = move |event: AgentEvent| {
@@ -132,7 +135,7 @@ pub async fn run(
         tui.resumed(&transcript.messages, resumed);
     }
     tui.gave_way(&gone);
-    if let Some(change) = update::on_start(&app.http, &app.paths, app.settings.auto_update) {
+    if let Some(change) = news {
         tui.feed.notice(&change.say(), "done");
     }
     tui.servers_say();

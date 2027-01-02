@@ -1,6 +1,9 @@
 # `crowbot update` and the start-of-session notice; {placeholders} are filled in.
 [text]
 updated = "crowbot updated to {to} (from {from})."
+# A start that failed, with an update due.
+mending = "The start failed; looking for a newer crowbot before giving up."
+mended = "crowbot updated to {to} (from {from}); start it again."
 up_to_date = "Already the newest release, {tag}."
 available = "crowbot {to} is out (this is {from}). `crowbot update` installs it."
 development = "A development build has no release to update from; install a release to get updates."
