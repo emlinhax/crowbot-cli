@@ -94,6 +94,8 @@ struct Inner {
     paths: Vec<String>,
     /// Whether the model list keeps its callers waiting.
     models_held: bool,
+    /// Whether a chat request is kept waiting for its reply.
+    chats_held: bool,
     /// Each chat request as it came.
     chats: Vec<String>,
     script: VecDeque<Reply>,
@@ -224,6 +226,10 @@ impl Fake {
     /// The model list answers nobody until this is called again with `false`.
     pub fn hold_models(&self, held: bool) {
         self.inner.lock().unwrap().models_held = held;
+    }
+
+    pub fn hold_chats(&self, held: bool) {
+        self.inner.lock().unwrap().chats_held = held;
     }
 
     pub fn stale_proofs(&self, count: usize) {
@@ -376,10 +382,14 @@ async fn github_search() -> Response {
     axum::Json(json!({"total_count": 1, "items": [hit]})).into_response()
 }
 
-async fn models(State(inner): State<Shared>) -> impl IntoResponse {
-    while inner.lock().unwrap().models_held {
+async fn wait_while(inner: &Shared, held: impl Fn(&Inner) -> bool) {
+    while held(&inner.lock().unwrap()) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+}
+
+async fn models(State(inner): State<Shared>) -> impl IntoResponse {
+    wait_while(&inner, |i| i.models_held).await;
     ([(header::CONTENT_TYPE, "application/json")], MODELS)
 }
 
@@ -396,6 +406,7 @@ async fn chat(State(inner): State<Shared>, headers: HeaderMap, body: String) -> 
             inner.home.clone(),
         )
     };
+    wait_while(&inner, |i| i.chats_held).await;
     // The session's plan file, as the conversation names it: `<home>/plans/<session>.md`.
     let plans = format!("{home}/plans/");
     let plan_file = body

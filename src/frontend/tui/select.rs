@@ -1,47 +1,140 @@
-//! Highlighting with the left button, as a terminal's own selection does: a drag marks the cells
+//! Marking text with the left button, as a terminal's own selection does: a drag marks the cells
 //! from where it started to where the pointer is, row by row, and letting go copies them. It
 //! stands in for the terminal's, which the mouse reports take away.
-//! CEILING: it marks screen cells, so a drag past the top or bottom does not scroll.
+
+use std::time::Instant;
 
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::config::limits;
+use crate::frontend::tui::feed::Feed;
+use crate::frontend::tui::layout::Frame;
 use crate::text::styled::{self, Line};
 
-/// A screen cell, zero-based.
+/// A cell, zero-based: on the screen, or in the part of it a mark is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cell {
     pub row: usize,
     pub column: usize,
 }
 
+/// What a mark is in, and stays in wherever the pointer goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// The conversation, its rows counted from its start: a mark stays on its text while that
+    /// scrolls and grows.
+    Feed,
+    /// What is under it or floats over it, by the rows of the screen.
+    Around,
+}
+
+#[derive(Debug)]
+enum State {
+    /// The button is down, the pointer over this cell of the screen; when it last scrolled.
+    Held { over: Cell, scrolled: Instant },
+    /// Let go, over this text.
+    Done(String),
+}
+
 #[derive(Debug)]
 pub struct Selection {
+    part: Part,
     from: Cell,
     to: Cell,
+    state: State,
 }
 
 impl Selection {
-    pub fn start(at: Cell) -> Self {
-        Self { from: at, to: at }
+    /// The button went down on `at`, a cell of the screen showing `frame`.
+    pub fn start(at: Cell, frame: &Frame, now: Instant) -> Self {
+        let part = match at.row < frame.feed {
+            true => Part::Feed,
+            false => Part::Around,
+        };
+        let from = part.cell(at, frame);
+        Self {
+            part,
+            from,
+            to: from,
+            state: State::Held {
+                over: at,
+                scrolled: now,
+            },
+        }
     }
 
-    pub fn extend(&mut self, to: Cell) {
-        self.to = to;
+    /// The pointer moved to `at` with the button down.
+    pub fn extend(&mut self, at: Cell, frame: &Frame) {
+        if let State::Held { over, .. } = &mut self.state {
+            *over = at;
+            self.to = self.part.cell(at, frame);
+        }
     }
 
-    /// Whether it covers more than the cell it started on; a press let go where it began is a
-    /// click.
-    pub fn dragged(&self) -> bool {
-        self.from != self.to
+    /// Keeps up with a new `frame`: one held goes on to what is under the pointer now. `false`
+    /// when the text it was let go over is no longer there.
+    pub fn follow(&mut self, frame: &Frame, feed: &Feed) -> bool {
+        match &self.state {
+            State::Held { over, .. } => {
+                self.to = self.part.cell(*over, frame);
+                true
+            }
+            State::Done(text) => *text == self.covered(frame, feed),
+        }
+    }
+
+    /// The rows to scroll by at `now`: held at the top or bottom of the conversation, it goes
+    /// on past it.
+    pub fn scroll(&mut self, frame: &Frame, now: Instant) -> isize {
+        let pace = limits::get().tui.drag_scroll_ms.ms();
+        let one_row = self.from.row == self.to.row;
+        match (&mut self.state, self.part) {
+            (State::Held { over, scrolled }, Part::Feed) if now >= *scrolled + pace => {
+                let by = match over.row {
+                    // Along the top row it may only be marking that row.
+                    0 if !one_row => -1,
+                    row if row >= frame.feed => 1,
+                    _ => return 0,
+                };
+                *scrolled = now;
+                by
+            }
+            _ => 0,
+        }
+    }
+
+    /// Whether the button is still down.
+    pub fn held(&self) -> bool {
+        matches!(self.state, State::Held { .. })
+    }
+
+    /// Whether it is no more than the cell it started on.
+    pub fn is_click(&self) -> bool {
+        self.from == self.to
+    }
+
+    /// The button went up: the text it covers, if any.
+    pub fn let_go(&mut self, frame: &Frame, feed: &Feed) -> Option<&str> {
+        self.state = State::Done(self.covered(frame, feed));
+        self.text()
+    }
+
+    /// What it was let go over.
+    pub fn text(&self) -> Option<&str> {
+        match &self.state {
+            State::Done(text) if !text.is_empty() => Some(text),
+            _ => None,
+        }
+    }
+
+    /// Its first and last cell, both included.
+    fn ends(&self) -> (Cell, Cell) {
+        (self.from.min(self.to), self.from.max(self.to))
     }
 
     /// The columns of `row` it covers, both ends included.
     fn columns(&self, row: usize) -> Option<(usize, usize)> {
-        let (first, last) = if self.from <= self.to {
-            (self.from, self.to)
-        } else {
-            (self.to, self.from)
-        };
+        let (first, last) = self.ends();
         if row < first.row || row > last.row {
             return None;
         }
@@ -54,10 +147,15 @@ impl Selection {
         Some((start, end))
     }
 
-    /// Shows the cells it copies reversed.
-    pub fn paint(&self, rows: &mut [Line]) {
+    /// Shows the cells it copies reversed in `rows`, those of `frame`.
+    pub fn paint(&self, frame: &Frame, rows: &mut [Line]) {
         for (i, row) in rows.iter_mut().enumerate() {
-            if let Some(range) = self.columns(i) {
+            let at = match (self.part, i < frame.feed) {
+                (Part::Feed, true) => frame.top + i,
+                (Part::Around, false) => i,
+                _ => continue,
+            };
+            if let Some(range) = self.columns(at) {
                 *row = painted(row, range);
             }
         }
@@ -65,13 +163,23 @@ impl Selection {
 
     /// The covered text, as it was before it was wrapped and put behind indents and borders, each
     /// line without the spaces that end it.
-    pub fn text(&self, rows: &[Line]) -> String {
-        let covered = rows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, row)| Some((row, self.columns(i)?)));
+    fn covered(&self, frame: &Frame, feed: &Feed) -> String {
+        let (first, last) = self.ends();
+        let rows: Vec<Line> = match self.part {
+            Part::Feed => {
+                let rows = feed.rows(first.row, last.row + 1);
+                rows.into_iter().map(|(row, _)| row).collect()
+            }
+            Part::Around => {
+                let rows = frame.rows.iter().skip(first.row);
+                rows.take(last.row + 1 - first.row).cloned().collect()
+            }
+        };
         let mut out = String::new();
-        for (i, (row, range)) in covered.enumerate() {
+        for (i, row) in rows.iter().enumerate() {
+            let Some(range) = self.columns(first.row + i) else {
+                continue;
+            };
             if i > 0 {
                 out.push_str(row.joins.as_deref().unwrap_or("\n"));
             }
@@ -84,6 +192,28 @@ impl Selection {
         }
         // Without the blank rows and borders it began or ended on.
         out.trim_end().trim_start_matches('\n').to_owned()
+    }
+}
+
+impl Part {
+    /// The cell of this part under `at`, a cell of the screen; from outside it, its end on that
+    /// side.
+    fn cell(self, at: Cell, frame: &Frame) -> Cell {
+        match self {
+            Self::Feed if at.row < frame.feed => Cell {
+                row: frame.top + at.row,
+                ..at
+            },
+            Self::Feed => Cell {
+                row: frame.top + frame.feed.saturating_sub(1),
+                column: usize::MAX,
+            },
+            Self::Around if at.row < frame.feed => Cell {
+                row: frame.feed,
+                column: 0,
+            },
+            Self::Around => at,
+        }
     }
 }
 
@@ -137,52 +267,151 @@ fn painted(row: &Line, range: (usize, usize)) -> Line {
 mod tests {
     use super::*;
     use crate::frontend::tui::boxed;
-    use crate::frontend::tui::feed::{Block, Feed};
+    use crate::frontend::tui::feed::Block;
+    use crate::frontend::tui::layout;
+    use crate::frontend::tui::view::View;
+    use crate::io::clock;
     use crate::text::styled::Style;
 
     fn at(row: usize, column: usize) -> Cell {
         Cell { row, column }
     }
 
-    fn rows() -> Vec<Line> {
-        vec![
+    /// A screen of `rows` with no conversation on it.
+    fn screen(rows: Vec<Line>) -> Frame {
+        Frame {
+            rows,
+            ..Frame::default()
+        }
+    }
+
+    /// What dragging from `from` to `to` copies.
+    fn dragged(from: Cell, to: Cell, frame: &Frame, feed: &Feed) -> Option<String> {
+        let mut selection = Selection::start(from, frame, clock::instant());
+        selection.extend(to, frame);
+        selection.let_go(frame, feed).map(str::to_owned)
+    }
+
+    fn rows() -> Frame {
+        screen(vec![
             Line::plain("first row   "),
             Line::plain("second"),
             Line::plain("third row"),
-        ]
+        ])
+    }
+
+    /// A conversation of `n` one-row notices, a blank row between each, over a bar of one row.
+    fn notices(feed: &mut Feed, n: std::ops::Range<usize>) {
+        for i in n {
+            feed.notice(&format!("n{i}"), "muted");
+        }
+    }
+
+    fn compose(feed: &mut Feed, view: &mut View) -> Frame {
+        layout::compose(
+            feed,
+            view,
+            &[Line::plain("bar")],
+            &[],
+            (40, 10),
+            clock::instant(),
+        )
     }
 
     #[test]
     fn a_drag_copies_from_where_it_started_to_where_it_ends_either_way() {
-        let mut selection = Selection::start(at(0, 6));
-        selection.extend(at(2, 4));
-        assert_eq!(selection.text(&rows()), "row\nsecond\nthird");
-        let mut backwards = Selection::start(at(2, 4));
-        backwards.extend(at(0, 6));
-        assert_eq!(backwards.text(&rows()), "row\nsecond\nthird");
-        let mut within = Selection::start(at(1, 4));
-        within.extend(at(1, 1));
-        assert_eq!(within.text(&rows()), "econ");
+        let (frame, feed) = (rows(), Feed::new());
+        let copied = |from, to| dragged(from, to, &frame, &feed).unwrap();
+        assert_eq!(copied(at(0, 6), at(2, 4)), "row\nsecond\nthird");
+        assert_eq!(copied(at(2, 4), at(0, 6)), "row\nsecond\nthird");
+        assert_eq!(copied(at(1, 4), at(1, 1)), "econ");
     }
 
     #[test]
     fn letting_go_where_it_started_is_a_click() {
-        let mut selection = Selection::start(at(1, 2));
-        assert!(!selection.dragged());
-        selection.extend(at(1, 3));
-        assert!(selection.dragged());
-        selection.extend(at(1, 2));
-        assert!(!selection.dragged());
+        let (frame, feed) = (rows(), Feed::new());
+        let mut selection = Selection::start(at(1, 2), &frame, clock::instant());
+        assert!(selection.is_click());
+        selection.extend(at(1, 3), &frame);
+        assert!(!selection.is_click());
+        selection.extend(at(1, 2), &frame);
+        assert!(selection.is_click());
+        // Nothing but blank cells is nothing to copy.
+        assert_eq!(dragged(at(0, 9), at(0, 11), &frame, &feed), None);
+    }
+
+    #[test]
+    fn a_mark_stays_on_its_text_while_the_conversation_grows_and_scrolls() {
+        let (mut feed, mut view) = (Feed::new(), View::default());
+        notices(&mut feed, 0..20);
+        let frame = compose(&mut feed, &mut view);
+        let row = frame.rows.iter().position(|r| r.text() == "n18").unwrap();
+        let mut selection = Selection::start(at(row, 0), &frame, clock::instant());
+        selection.extend(at(row, 1), &frame);
+        assert_eq!(selection.let_go(&frame, &feed), Some("n1"));
+        notices(&mut feed, 20..22);
+        view.scroll(-1);
+        let frame = compose(&mut feed, &mut view);
+        assert!(selection.follow(&frame, &feed));
+        let mut shown = frame.rows.clone();
+        selection.paint(&frame, &mut shown);
+        let marked: Vec<String> = shown
+            .iter()
+            .map(Line::to_tagged)
+            .filter(|r| r.contains("reverse"))
+            .collect();
+        assert_eq!(marked, ["[muted+reverse]n1[/][muted]8[/]"]);
+    }
+
+    #[test]
+    fn a_mark_goes_once_its_text_is_no_longer_there() {
+        let (mut frame, feed) = (rows(), Feed::new());
+        let mut selection = Selection::start(at(1, 0), &frame, clock::instant());
+        selection.extend(at(1, 5), &frame);
+        selection.let_go(&frame, &feed);
+        assert!(selection.follow(&frame, &feed));
+        frame.rows[1] = Line::plain("other");
+        assert!(!selection.follow(&frame, &feed));
+    }
+
+    #[test]
+    fn held_past_the_conversation_it_scrolls_on_at_its_pace() {
+        let (mut feed, mut view) = (Feed::new(), View::default());
+        notices(&mut feed, 0..20);
+        let frame = compose(&mut feed, &mut view);
+        let (start, pace) = (clock::instant(), limits::get().tui.drag_scroll_ms.ms());
+        let mut selection = Selection::start(at(4, 0), &frame, start);
+        selection.extend(at(0, 0), &frame);
+        assert_eq!(selection.scroll(&frame, start), 0);
+        assert_eq!(selection.scroll(&frame, start + pace), -1);
+        assert_eq!(selection.scroll(&frame, start + pace), 0);
+        view.scroll(-1);
+        let scrolled = compose(&mut feed, &mut view);
+        selection.follow(&scrolled, &feed);
+        assert_eq!(
+            selection.to,
+            at(frame.top - 1, 0),
+            "it goes on past the top"
+        );
+        // Over the bar it scrolls down, and takes none of the bar.
+        selection.extend(at(9, 2), &frame);
+        assert_eq!(selection.scroll(&frame, start + pace * 2), 1);
+        assert!(!selection.let_go(&frame, &feed).unwrap().contains("bar"));
+        // Along the top row it marks that row and scrolls nothing.
+        let mut along = Selection::start(at(0, 0), &frame, start);
+        along.extend(at(0, 3), &frame);
+        assert_eq!(along.scroll(&frame, start + pace), 0);
     }
 
     #[test]
     fn the_covered_cells_show_reversed_and_keep_their_text_and_colours() {
         let mut row = Line::styled("ab", Style::fg("accent"));
         row.push("cd", Style::default());
-        let mut rows = vec![row, Line::plain("untouched")];
-        let mut selection = Selection::start(at(0, 1));
-        selection.extend(at(0, 2));
-        selection.paint(&mut rows);
+        let frame = screen(vec![row, Line::plain("untouched")]);
+        let mut selection = Selection::start(at(0, 1), &frame, clock::instant());
+        selection.extend(at(0, 2), &frame);
+        let mut rows = frame.rows.clone();
+        selection.paint(&frame, &mut rows);
         assert_eq!(
             rows[0].to_tagged(),
             "[accent]a[/][accent+reverse]b[/][reverse]c[/]d"
@@ -194,15 +423,13 @@ mod tests {
     fn a_wrapped_line_in_a_card_copies_whole_and_without_its_border() {
         let command = "cargo test --locked --bins select";
         let body = Line::plain(command).wrap(boxed::inner(20), &Line::plain("  "));
-        let rows = boxed::boxed(Line::plain("bash"), &body, 20);
         assert!(body.len() > 2, "it wrapped: {body:?}");
-        let mut all = Selection::start(at(1, 0));
-        all.extend(at(rows.len() - 1, 19));
-        assert_eq!(all.text(&rows), command);
-        // From the middle of a row that goes on from the one above.
-        let mut rest = Selection::start(at(2, 0));
-        rest.extend(at(rows.len() - 1, 19));
-        assert_eq!(rest.text(&rows), "--locked --bins select");
+        let frame = screen(boxed::boxed(Line::plain("bash"), &body, 20));
+        let end = at(frame.rows.len() - 1, 19);
+        let copied = |from| dragged(from, end, &frame, &Feed::new()).unwrap();
+        assert_eq!(copied(at(1, 0)), command);
+        // From the middle of it, where a row goes on from the one above.
+        assert_eq!(copied(at(2, 0)), "--locked --bins select");
     }
 
     #[test]
@@ -213,23 +440,17 @@ mod tests {
             md: format!("Here:\n\n```py\n{code}\n```"),
             first: true,
         });
-        let total = feed.measure(60, crate::io::clock::instant());
-        let rows: Vec<Line> = feed
-            .rows(0, total)
-            .into_iter()
-            .map(|(row, _)| row)
-            .collect();
-        let first = rows.iter().position(|r| r.text().contains("def")).unwrap();
-        let mut selection = Selection::start(at(first, 0));
-        selection.extend(at(first + 3, 59));
-        assert_eq!(selection.text(&rows), code);
+        let frame = compose(&mut feed, &mut View::default());
+        let first = frame.rows.iter().position(|r| r.text().contains("def"));
+        let first = first.unwrap();
+        let copied = dragged(at(first, 0), at(first + 3, 39), &frame, &feed);
+        assert_eq!(copied.as_deref(), Some(code));
     }
 
     #[test]
     fn a_wide_character_is_taken_whole_from_either_of_its_cells() {
-        let rows = vec![Line::plain("a漢b")];
-        let mut selection = Selection::start(at(0, 2));
-        selection.extend(at(0, 3));
-        assert_eq!(selection.text(&rows), "漢b");
+        let frame = screen(vec![Line::plain("a漢b")]);
+        let copied = dragged(at(0, 2), at(0, 3), &frame, &Feed::new());
+        assert_eq!(copied.as_deref(), Some("漢b"));
     }
 }

@@ -28,10 +28,12 @@ impl<'a> Tui<'a> {
             },
             other => other,
         };
-        // A highlight lasts until the next thing done; only the drag making it carries it on.
-        let highlight = match input {
-            Input::Drag { .. } | Input::Release { .. } => None,
-            _ => self.selection.take().filter(Selection::dragged),
+        // A mark lasts until the next thing done, other than moving the text it is on.
+        let marked = match input {
+            Input::Drag { .. } | Input::Release { .. } | Input::Scroll(_) | Input::Resize(..) => {
+                None
+            }
+            _ => self.unmark(),
         };
         match input {
             Input::Resize(width, height) => {
@@ -43,55 +45,39 @@ impl<'a> Tui<'a> {
                 self.view.scroll(notches * lines);
                 Step::Continue
             }
-            // A press starts a highlight; letting go where it began is a click.
+            // A press starts a mark; letting go where it began is a click.
             Input::Click {
                 row,
                 column,
                 button: Button::Left,
             } => {
-                self.selection = Some(Selection::start(self.cell(row, column)));
+                let at = self.cell(row, column);
+                self.selection = Some(Selection::start(at, &self.frame, clock::instant()));
+                self.view.hold();
                 Step::Continue
             }
             Input::Drag { row, column } => {
                 let at = self.cell(row, column);
-                match &mut self.selection {
-                    Some(selection) => selection.extend(at),
-                    None => self.selection = Some(Selection::start(at)),
+                if let Some(selection) = &mut self.selection {
+                    selection.extend(at, &self.frame);
                 }
                 Step::Continue
             }
             Input::Release { row, column } => {
-                let at = self.cell(row, column);
-                let Some(mut selection) = self.selection.take() else {
-                    return Step::Continue;
-                };
-                selection.extend(at);
-                if !selection.dragged() {
-                    if let Some(Some(block)) = self.blocks.get(row) {
-                        self.feed.toggle(*block);
-                    }
-                    return Step::Continue;
-                }
-                let text = selection.text(&self.shown);
-                if !text.trim().is_empty() {
-                    self.copy(&text);
-                }
-                self.selection = Some(selection);
+                self.release(self.cell(row, column));
                 Step::Continue
             }
-            // A highlight, else what the session card offers (the login code) wherever it is
+            // What is marked, else what the session card offers (the login code) wherever it is
             // clicked, else the block under the pointer; with none of those, a paste.
             Input::Click {
                 row,
                 button: Button::Right,
                 ..
             } => {
-                let text = highlight
-                    .map(|selection| selection.text(&self.shown))
-                    .filter(|text| !text.trim().is_empty())
+                let text = marked
                     .or_else(|| self.panel.as_ref()?.copied().map(str::to_owned))
                     .or_else(|| {
-                        let block = self.blocks.get(row).copied().flatten()?;
+                        let block = self.frame.blocks.get(row).copied().flatten()?;
                         self.feed.copy_text(block)
                     });
                 match text {
@@ -104,11 +90,11 @@ impl<'a> Tui<'a> {
                 self.paste(&text);
                 Step::Continue
             }
-            Input::Key(key) => match (highlight, keymap::get().action(&key)) {
-                // Ctrl+C on a highlight copies it, as a terminal's selection does, rather than
-                // clearing the editor or stopping the run.
-                (Some(selection), Some(Action::CtrlC)) => {
-                    self.copy(&selection.text(&self.shown));
+            Input::Key(key) => match (marked, keymap::get().action(&key)) {
+                // Ctrl+C on marked text copies it, as in a terminal, rather than clearing the
+                // editor or stopping the run.
+                (Some(text), Some(Action::CtrlC)) => {
+                    self.copy(&text);
                     Step::Continue
                 }
                 (_, Some(Action::Paste)) => {
@@ -126,6 +112,47 @@ impl<'a> Tui<'a> {
         Cell {
             row,
             column: column.saturating_sub(pad),
+        }
+    }
+
+    /// The left button went up over `at`: what it marked is copied, or the block under a click
+    /// opens or closes.
+    fn release(&mut self, at: Cell) {
+        self.view.let_go();
+        let Some(mut selection) = self.selection.take_if(|s| s.held()) else {
+            return;
+        };
+        selection.extend(at, &self.frame);
+        if selection.is_click() {
+            if let Some(Some(block)) = self.frame.blocks.get(at.row) {
+                self.feed.toggle(*block);
+            }
+        } else if let Some(text) = selection.let_go(&self.frame, &self.feed) {
+            self.copy(text);
+            self.selection = Some(selection);
+        }
+    }
+
+    /// Takes the mark off the screen: the text it was let go over.
+    fn unmark(&mut self) -> Option<String> {
+        self.view.let_go();
+        self.selection.take()?.text().map(str::to_owned)
+    }
+
+    /// Whether the left button is down on what may become a mark.
+    pub(super) fn marking(&self) -> bool {
+        self.selection.as_ref().is_some_and(Selection::held)
+    }
+
+    /// Scrolls on while a mark is held past the conversation's edge.
+    pub(super) fn scroll_mark(&mut self) {
+        let Some(selection) = &mut self.selection else {
+            return;
+        };
+        let rows = selection.scroll(&self.frame, clock::instant());
+        // Scrolling by nothing at the bottom would follow again.
+        if rows != 0 {
+            self.view.scroll(rows);
         }
     }
 

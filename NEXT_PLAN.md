@@ -1283,7 +1283,7 @@ The session takes the mouse, which switches the terminal's own selection off, so
 marked. PR #3 (keke2di) brings that back; what it left open is done on top of it.
 - [x] 29.1 the pull request, its author kept
 - [x] 29.2 a marked line copies as it was written: wraps, indents and borders stay out of it
-- [ ] 29.3 a mark stays on its text while the conversation scrolls and grows; dragging past its edge
+- [x] 29.3 a mark stays on its text while the conversation scrolls and grows; dragging past its edge
       scrolls it
 - [ ] 29.4 pasting on Wayland through `wl-paste`
 - [ ] 29.5 a clipboard that does not answer never holds the session up

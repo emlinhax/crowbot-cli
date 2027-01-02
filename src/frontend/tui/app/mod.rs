@@ -30,6 +30,7 @@ use crate::frontend::tui::card::{self, Card};
 use crate::frontend::tui::command::{self, Work};
 use crate::frontend::tui::editor::Editor;
 use crate::frontend::tui::feed::Feed;
+use crate::frontend::tui::layout::Frame;
 use crate::frontend::tui::palette::Palette;
 use crate::frontend::tui::paste::Burst;
 use crate::frontend::tui::progress::Progress;
@@ -49,7 +50,6 @@ use crate::models::{Catalog, Want};
 use crate::release::{self, update};
 use crate::session::transcript::Transcript;
 use crate::snapshot::Shadow;
-use crate::text::styled::Line;
 use crate::text::template;
 use crate::text::theme;
 use crate::text::units;
@@ -178,11 +178,9 @@ struct Tui<'a> {
     screen: Screen,
     feed: Feed,
     view: View,
-    /// The transcript block on each screen row of the last frame, for clicks.
-    blocks: Vec<Option<usize>>,
-    /// The last frame's rows inside the margins, for what a drag copies.
-    shown: Vec<Line>,
-    /// What the left button is highlighting, or last highlighted.
+    /// The last frame, for what is under the pointer.
+    frame: Frame,
+    /// What the left button is marking, or last marked.
     selection: Option<Selection>,
     editor: Editor,
     palette: Palette,
@@ -240,8 +238,7 @@ impl<'a> Tui<'a> {
             screen: Screen::new(width, height, theme::get(), term::color_depth()),
             feed: Feed::new(),
             view: View::default(),
-            blocks: Vec::new(),
-            shown: Vec::new(),
+            frame: Frame::default(),
             selection: None,
             editor,
             palette: Palette::default(),
@@ -393,8 +390,12 @@ impl<'a> Tui<'a> {
                     self.job_done(done)
                 }
                 Some(done) = work.next(), if !work.is_empty() => self.finish(done),
-                // Frames tick while something moves: a turn, or a toast that has to go away.
-                _ = tick.tick(), if turn.is_some() || self.toast.is_some() => Step::Continue,
+                // Frames tick while something moves: a turn, a toast that has to go away, or a
+                // mark that may scroll.
+                _ = tick.tick(), if turn.is_some() || self.toast.is_some() || self.marking() => {
+                    self.scroll_mark();
+                    Step::Continue
+                }
             };
             match step {
                 Step::Continue => {}

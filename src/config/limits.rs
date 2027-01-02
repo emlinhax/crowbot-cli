@@ -317,6 +317,7 @@ pub struct TuiLimits {
     pub toast_ms: Limit<u64>,
     pub side_padding: Limit<usize>,
     pub scroll_lines: Limit<usize>,
+    pub drag_scroll_ms: Limit<u64>,
     pub status_frame_ms: Limit<NonZero<u64>>,
     pub shimmer_ms: Limit<u64>,
     pub glint_rest: Limit<usize>,

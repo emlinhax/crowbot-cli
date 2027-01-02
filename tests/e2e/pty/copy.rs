@@ -1,7 +1,7 @@
 //! Copying to the clipboard. Linux only: DISPLAY is cleared, so a copy goes out as OSC 52, which
 //! the test reads. Elsewhere it would hit the developer's clipboard.
 
-use super::harness::{CTRL_C, ESC, Session, WAIT, in_session};
+use super::harness::{CTRL_C, ESC, ROWS, Session, WAIT, in_session};
 use crate::Sandbox;
 use crate::fake_crowbot::{ENV_KEY, Fake, Reply};
 
@@ -10,12 +10,39 @@ impl Session {
         self.press(row, 2);
     }
 
-    /// The left button pressed on `from`, dragged to `to` and let go there, as (row, column)
-    /// zero-based (SGR mouse encoding, one-based).
+    /// What the mouse reports of `cell` as (row, column), zero-based: SGR mouse encoding, which
+    /// counts from one.
+    fn mouse(&mut self, event: u8, (row, column): (usize, usize), end: char) {
+        self.send(&format!("\x1b[<{event};{};{}{end}", column + 1, row + 1));
+    }
+
+    /// The left button goes down on `from` and is moved to `to`, still down.
+    pub fn hold(&mut self, from: (usize, usize), to: (usize, usize)) {
+        self.mouse(0, from, 'M');
+        self.mouse(32, to, 'M');
+    }
+
+    pub fn let_go(&mut self, at: (usize, usize)) {
+        self.mouse(0, at, 'm');
+    }
+
     pub fn drag(&mut self, from: (usize, usize), to: (usize, usize)) {
-        let at = |(row, column): (usize, usize)| format!("{};{}", column + 1, row + 1);
-        let (from, to) = (at(from), at(to));
-        self.send(&format!("[<0;{from}M[<32;{to}M[<0;{to}m"));
+        self.hold(from, to);
+        self.let_go(to);
+    }
+
+    /// The text last put on the clipboard, once the copied note shows.
+    #[track_caller]
+    pub fn copied(&mut self) -> String {
+        use base64::Engine;
+        self.poll(WAIT, "no copied note", |s| {
+            s.row(0).contains("✓ Copied").then_some(())
+        });
+        let written = String::from_utf8_lossy(&self.written).into_owned();
+        let (_, osc) = written.rsplit_once("\x1b]52;c;").expect("an OSC 52");
+        let carried = osc.split('\x07').next().unwrap();
+        let text = base64::engine::general_purpose::STANDARD.decode(carried);
+        String::from_utf8(text.unwrap()).unwrap()
     }
 
     /// The zero-based column where `text` starts on screen row `row`.
@@ -133,6 +160,67 @@ async fn a_right_click_away_from_any_message_and_ctrl_v_paste_the_clipboard() {
         s.poll(WAIT, "no note for Ctrl+V", |s| {
             s.row(0).contains("Nothing to paste").then_some(())
         });
+    })
+    .await;
+}
+
+/// The lines `line 1` to `line 60`, as markdown that keeps each on its own row.
+fn sixty_lines() -> String {
+    (1..=60).map(|i| format!("line {i}  \n")).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drag_held_past_either_edge_scrolls_and_copies_what_it_went_over() {
+    let fake = Fake::start().await;
+    fake.script([Reply::text(&sixty_lines())]);
+    in_session(&fake, Sandbox::default(), Some(ENV_KEY), |s| {
+        s.submit("count");
+        s.wait_done("line 60");
+        let end = s.row_of("line 60");
+        s.hold((end, 20), (0, 0));
+        // The prompt is above the first line.
+        s.wait_for("▌ count");
+        s.let_go((0, 0));
+        let up = s.copied();
+        assert!(up.ends_with("line 59\nline 60"), "{up}");
+        assert!(up.contains("\nline 1\nline 2\n"), "{up}");
+        s.wait_gone("✓ Copied");
+        // Down again, from the top to past the bar.
+        let start = s.row_of("line 2");
+        let bar = usize::from(ROWS) - 1;
+        s.hold((start, 0), (bar, 10));
+        s.wait_for("line 60");
+        s.let_go((bar, 10));
+        let lines: Vec<String> = (2..=60).map(|i| format!("line {i}")).collect();
+        assert_eq!(s.copied(), lines.join("\n"));
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_text_under_a_held_button_stays_while_a_reply_arrives() {
+    let fake = std::sync::Arc::new(Fake::start().await);
+    fake.script([
+        Reply::text("The answer is 42."),
+        Reply::text(&sixty_lines()),
+    ]);
+    let held = fake.clone();
+    in_session(&fake, Sandbox::default(), Some(ENV_KEY), move |s| {
+        s.submit("ask");
+        s.wait_done("The answer is 42.");
+        held.hold_chats(true);
+        s.submit("count");
+        s.wait_for("esc to interrupt");
+        let row = s.row_of("The answer is 42.");
+        let from = s.column_of(row, "answer");
+        s.hold((row, from), (row, from + 5));
+        held.hold_chats(false);
+        s.wait_gone("esc to interrupt");
+        assert_eq!(s.row_of("The answer is 42."), row, "{}", s.contents());
+        s.let_go((row, from + 5));
+        assert_eq!(s.copied(), "answer");
+        // The view follows the reply again.
+        s.wait_for("line 60");
     })
     .await;
 }

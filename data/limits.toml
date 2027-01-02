@@ -448,6 +448,10 @@ reason = "long enough to read one word, gone before it hides anything for long"
 value = 2
 reason = "blank columns on each side of the session keep text off the window's edge"
 
+[tui.drag_scroll_ms]
+value = 50
+reason = "a row at a time while text is marked past the edge: 20 a second can still be read and stopped"
+
 [tui.scroll_lines]
 value = 3
 reason = "rows one wheel notch scrolls the transcript; terminals scroll their own buffers by three"

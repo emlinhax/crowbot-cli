@@ -66,7 +66,7 @@ impl<'a> Tui<'a> {
             },
             width,
         ));
-        let mut frame = layout::compose(
+        let frame = layout::compose(
             &mut self.feed,
             &mut self.view,
             &live,
@@ -74,19 +74,25 @@ impl<'a> Tui<'a> {
             (width, height),
             now,
         );
-        self.blocks = frame.blocks;
-        self.shown = frame.rows.clone();
+        // A mark whose text has changed or gone goes too.
+        if let Some(selection) = &mut self.selection
+            && !selection.follow(&frame, &self.feed)
+        {
+            self.selection = None;
+        }
+        let mut rows = frame.rows.clone();
         if self.toast.as_ref().is_some_and(|t| !t.shown(now)) {
             self.toast = None;
         }
         if let Some(toast) = &self.toast {
-            toast.overlay(&mut frame.rows, width);
+            toast.overlay(&mut rows, width);
         }
         if let Some(selection) = &self.selection {
-            selection.paint(&mut frame.rows);
+            selection.paint(&frame, &mut rows);
         }
-        layout::inset(&mut frame.rows, pad);
-        let bytes = self.screen.frame(&frame.rows);
+        self.frame = frame;
+        layout::inset(&mut rows, pad);
+        let bytes = self.screen.frame(&rows);
         if !bytes.is_empty() {
             term::out(&bytes);
         }
