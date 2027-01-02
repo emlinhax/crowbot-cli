@@ -1300,7 +1300,7 @@ one that is gone stops the start before the updater runs.
       that order, and one notice. A typed `--model` still fails
 - [x] 30.3 a start that fails can still update
 - [x] 30.4 a model that goes mid-session gives way the same way
-- [ ] 30.5 crowbot waits out the server's own limit on a silent vendor, which costs nothing, and asks
+- [x] 30.5 crowbot waits out the server's own limit on a silent vendor, which costs nothing, and asks
       again after a failure that came before any output
 - [ ] 30.6 addresses, hints, error kinds and the bundled model list as they are now; the key goes with
       `/v1/models`

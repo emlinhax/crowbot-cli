@@ -124,6 +124,7 @@ pub struct ChatLimits {
 #[serde(deny_unknown_fields)]
 pub struct RetryLimits {
     pub max_attempts: Limit<u32>,
+    pub give_up_after_secs: Limit<u64>,
     pub initial_delay_ms: Limit<u64>,
     pub factor: Limit<u32>,
     pub max_delay_ms: Limit<u64>,

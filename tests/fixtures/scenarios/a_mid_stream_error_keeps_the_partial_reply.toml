@@ -7,5 +7,5 @@ sse = "error_midstream.sse"
 [expect]
 exit = 1
 stdout = "Partial answ\n"
-stderr_contains = ["vendor refused"]
+stderr_contains = ["vendor failed"]
 hits = { "/v1/chat/completions" = 1 }

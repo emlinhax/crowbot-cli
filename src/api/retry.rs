@@ -1,13 +1,21 @@
 use std::time::Duration;
 
+use crate::agent::overflow;
 use crate::api::error::Entry;
 use crate::config::limits;
 use crate::conversation::error::ErrorInfo;
 
-/// How long to wait before retrying after `attempt` failed with `error`, or `None` to give up.
-pub fn delay(error: &ErrorInfo, retry_after: Option<Duration>, attempt: u32) -> Option<Duration> {
+/// How long to wait before retrying after `attempt` failed with `error`, `spent` after the first
+/// began, or `None` to give up.
+pub fn delay(
+    error: &ErrorInfo,
+    retry_after: Option<Duration>,
+    attempt: u32,
+    spent: Duration,
+) -> Option<Duration> {
     let policy = &limits::get().retry;
-    if attempt >= policy.max_attempts.value || !retryable(error) {
+    let over = attempt >= policy.max_attempts.value || spent >= policy.give_up_after_secs.secs();
+    if over || !retryable(error) {
         return None;
     }
     if let Some(wait) = retry_after {
@@ -23,17 +31,24 @@ pub fn delay(error: &ErrorInfo, retry_after: Option<Duration>, attempt: u32) -> 
     Some(Duration::from_millis(jittered))
 }
 
-/// The catalog's flag, where it has one; otherwise rate limits and server errors are worth
-/// another try, and client errors would fail the same way again.
+/// crowbot's word, else the catalog's; otherwise rate limits and server errors are worth another
+/// try, and client errors would fail the same way again. So would a conversation that is too long.
 pub fn retryable(error: &ErrorInfo) -> bool {
-    Entry::of(error)
-        .retry
-        .unwrap_or(matches!(error.status, Some(429 | 500..=599)))
+    let entry = Entry::of(error);
+    let by_status = match error.status {
+        Some(status) => matches!(status, 429 | 500..=599),
+        None => entry.retry_inside,
+    };
+    !overflow::refused(error) && error.retry.or(entry.retry).unwrap_or(by_status)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn delay(error: &ErrorInfo, after: Option<Duration>, attempt: u32) -> Option<Duration> {
+        super::delay(error, after, attempt, Duration::ZERO)
+    }
 
     fn error(kind: &str, status: Option<u16>) -> ErrorInfo {
         ErrorInfo {
@@ -62,6 +77,15 @@ mod tests {
     }
 
     #[test]
+    fn gives_up_once_the_tries_together_took_too_long() {
+        let err = error("upstream_unavailable", Some(503));
+        let limit = limits::get().retry.give_up_after_secs.secs();
+        let just_under = limit - Duration::from_secs(1);
+        assert!(super::delay(&err, None, 2, just_under).is_some());
+        assert!(super::delay(&err, None, 2, limit).is_none());
+    }
+
+    #[test]
     fn honours_retry_after_up_to_the_cap() {
         let err = error("rate_limited", Some(429));
         assert_eq!(
@@ -84,11 +108,28 @@ mod tests {
     #[test]
     fn the_catalog_flag_decides_and_the_status_only_fills_in() {
         assert!(!retryable(&error("pow_required", Some(428))));
-        assert!(!retryable(&error("no_provider", Some(503))));
+        assert!(!retryable(&error("price_fault", Some(503))));
         assert!(retryable(&error("upstream_unavailable", Some(503))));
         assert!(retryable(&error("network", None)));
         assert!(retryable(&error("a_kind_from_a_newer_crowbot", Some(503))));
         assert!(!retryable(&error("a_kind_from_a_newer_crowbot", Some(409))));
         assert!(!retryable(&error("bad_stream", None)));
+    }
+
+    #[test]
+    fn crowbots_word_beats_the_catalog() {
+        let told = |kind: &str, retry| ErrorInfo {
+            retry: Some(retry),
+            ..error(kind, Some(503))
+        };
+        assert!(retryable(&told("price_fault", true)));
+        assert!(!retryable(&told("upstream_unavailable", false)));
+    }
+
+    #[test]
+    fn a_vendor_that_fails_inside_a_reply_is_asked_again_unless_it_was_too_much_to_read() {
+        assert!(retryable(&error("upstream_error", None)));
+        let long = ErrorInfo::local("upstream_error", "Prompt is too long: 210000 tokens");
+        assert!(!retryable(&long));
     }
 }

@@ -21,9 +21,13 @@ pub struct Entry {
     /// What to do about it; `{api}` and `{chat}` name crowbot's sites (endpoints.toml).
     #[serde(default)]
     hint: Option<String>,
-    /// Whether it is worth trying again; `None` leaves that to the status.
+    /// Whether it is worth trying again, where crowbot does not say; `None` leaves that to the
+    /// status.
     #[serde(default)]
     pub retry: Option<bool>,
+    /// The same for one with no status: it came inside a reply that had already begun.
+    #[serde(default)]
+    pub retry_inside: bool,
     /// What a session does next.
     #[serde(default)]
     pub session: Option<Follow>,
