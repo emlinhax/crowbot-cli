@@ -133,6 +133,11 @@ scripts or asks for a real browser is drawn by it instead. The permission names 
 for; where the page's own scripts or redirects lead inside obscura is not asked about, though it
 reaches an address on your machine or network only when that is the host you asked for.
 
+With [kuna](https://github.com/Noelo-Lab/kuna) on `PATH` the model has a `decompile` tool: a
+binary's functions, or one of them as C. What kuna said is kept in `~/.crowbot/cache/decompile`, by
+the binary and the kuna that read it. `/doctor` lists the programs crowbot uses where they are
+installed, and where to get those that are not.
+
 With [zword](https://github.com/sai2fast/zword) on `PATH` the model also has a `zword` tool, which
 answers questions about a binary: a function as C, names, strings, references, byte and instruction
 patterns, what a function does when emulated. A call asks what reading the file asks. zword keeps its
@@ -142,7 +147,7 @@ taken in longest ago are dropped from it.
 `github_search` finds repositories, code, issues, commits and users on GitHub. It asks as
 `permission = "github"`, by the kind of thing searched for, and PLAN allows it. With `GITHUB_TOKEN`
 or `GH_TOKEN` set, the search is sent with that token (the prompt says so) and sees what it may see;
-without one GitHub allows few searches, and none of code.
+without one GitHub allows few searches, and none of code, so code is not offered.
 
 A command that has to keep running (a dev server, a watcher) goes in the background with bash's
 `background`: it asks as the same command does, its card says that it runs on, and the model reads
@@ -375,7 +380,7 @@ TLS: rustls for crowbot's API, BoringSSL for the web.
 | `make lint` | `cargo fmt --check`, `clippy -D warnings` (includes the io-wrapper rule) |
 | `make test` | unit, snapshot, renderer and data-integrity tests |
 | `make e2e` | binary vs fake crowbot, including PTY sessions and the battery's runner |
-| `make live` | the tools against the real zword, obscura, `mcp-server-time`, `mcp-server-git` (all on `PATH`) and GitHub (`GITHUB_TOKEN`); the model is scripted, so it costs nothing |
+| `make live` | the tools against the real kuna, zword, obscura, `mcp-server-time`, `mcp-server-git` (all on `PATH`) and GitHub (`GITHUB_TOKEN`); the model is scripted, so it costs nothing |
 | `make golden` | rewrite failing goldens and snapshots |
 | `make smoke` | real API round trip, needs `CROWBOT_SMOKE_KEY` (costs a fraction of a cent) |
 | `make battery-setup` | clone the battery's repos into `bench/cache/`, install their dependencies, check every planted bug fails its check (runs the repos' code; needs Node 18.12 or newer) |

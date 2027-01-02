@@ -1306,7 +1306,7 @@ one that is gone stops the start before the updater runs.
       `/v1/models`
 - [x] 30.7 as many subagents at once as the account allows
 - [x] 30.8 `/account` says when the plan ends, what it covers and what is next; `crowbot account`
-- [ ] 30.9 tools that cannot work here are not offered: `decompile` without kuna, `github_search`'s
+- [x] 30.9 tools that cannot work here are not offered: `decompile` without kuna, `github_search`'s
       code without a token
 
 ## M31 — MCP 2026-07-28 (planned 2027-01-02)

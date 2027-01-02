@@ -27,16 +27,19 @@ updates_off = "off"
 updates_source = "none, since this crowbot was built from source"
 update_failed = "{updates}; the last look failed: {error}"
 found = "  - `{name}`, {use}: `{path}`"
-missing = "  - `{name}`, {use}: not on PATH"
+missing = "  - `{name}`, {use}: not on PATH ({from})"
 
 [[program]]
 name = "kuna"
+from = "https://github.com/Noelo-Lab/kuna/releases/latest"
 use = "for the `decompile` tool"
 
 [[program]]
 name = "zword"
+from = "https://github.com/sai2fast/zword"
 use = "for the `zword` tool"
 
 [[program]]
 name = "obscura"
+from = "https://github.com/h4ckf0r0day/obscura"
 use = "for `webfetch` to draw pages that scripts make"

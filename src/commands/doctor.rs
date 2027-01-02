@@ -44,6 +44,8 @@ struct Text {
 #[serde(deny_unknown_fields)]
 struct Program {
     name: String,
+    /// Where to get it.
+    from: String,
     #[serde(rename = "use")]
     used: String,
 }
@@ -134,14 +136,19 @@ fn updates(app: &App) -> String {
 }
 
 fn program(program: &Program) -> String {
-    let vars = [("name", program.name.as_str()), ("use", &program.used)];
-    match io::proc::which(&program.name) {
-        Some(path) => {
-            let path = path.display().to_string();
-            fill(&TEXT.found, &[vars[0], vars[1], ("path", &path)])
-        }
-        None => fill(&TEXT.missing, &vars),
-    }
+    let path = io::proc::which(&program.name).map(|path| path.display().to_string());
+    let text = if path.is_some() {
+        &TEXT.found
+    } else {
+        &TEXT.missing
+    };
+    let vars = [
+        ("name", program.name.as_str()),
+        ("use", &program.used),
+        ("from", &program.from),
+        ("path", path.as_deref().unwrap_or_default()),
+    ];
+    fill(text, &vars)
 }
 
 #[cfg(test)]
@@ -173,7 +180,7 @@ mod tests {
             "without mode = \"auto\"",
             "Shell: none, so commands cannot run",
             "takes back a prompt, not its files",
-            "`kuna`, for the `decompile` tool",
+            "`kuna`, for the `decompile` tool: ",
         ] {
             assert!(said.contains(want), "{want} missing from:\n{said}");
         }

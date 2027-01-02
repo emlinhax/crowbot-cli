@@ -1,1 +1,1 @@
-Search GitHub: {kinds}. `query` takes GitHub's own qualifiers, such as `repo:owner/name`, `org:name`, `language:rust`, `path:src/`, `is:open` or `author:name`. Each hit is one line that ends with its URL, which `webfetch` can read. Code is searched by exact words, only on default branches.
+Search GitHub: {kinds}. `query` takes GitHub's own qualifiers, such as `repo:owner/name`, `org:name`, `language:rust`, `path:src/`, `is:open` or `author:name`. Each hit is one line that ends with its URL, which `webfetch` can read.

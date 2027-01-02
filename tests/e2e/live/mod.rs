@@ -2,6 +2,7 @@
 //! `make live` runs them; CI does not, as what they reach is not ours.
 
 mod github;
+mod kuna;
 #[cfg(target_os = "linux")]
 mod mcp;
 mod obscura;

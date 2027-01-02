@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn kinds_have_unique_ids_and_name_real_tools() {
-        let registry = Registry::builtin(None);
+        let registry = Registry::every();
         let mut ids: Vec<&str> = all().iter().map(|k| k.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn general_gets_every_tool_but_handing_over_the_plan_and_starting_another() {
-        let registry = Registry::builtin(None);
+        let registry = Registry::every();
         let general = tools(get("general").unwrap(), &registry, 1);
         let want: Vec<&str> = registry
             .each_name()
@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn explore_changes_nothing_and_never_gets_task() {
         let explore = get("explore").unwrap();
-        let tools = tools(explore, &Registry::builtin(None), 1);
+        let tools = tools(explore, &Registry::every(), 1);
         assert!(tools.get(crate::tools::TASK).is_none());
         let project = Project::new();
         for name in &explore.tools {

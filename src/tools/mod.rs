@@ -275,6 +275,10 @@ pub trait Tool: Send + Sync {
     fn stops_on_cancel(&self) -> bool {
         false
     }
+    /// The program it runs, without which it is not offered.
+    fn needs(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// A `Tool` that takes the model's JSON, so tools with different arguments share one registry.
@@ -283,6 +287,7 @@ pub trait AnyTool: Send + Sync {
     fn check(&self, args: &Value, cx: &ToolCx<'_>) -> Result<Check, Refusal>;
     fn run<'a>(&'a self, args: Value, cx: &'a ToolCx<'a>) -> BoxFuture<'a, Output>;
     fn stops_on_cancel(&self) -> bool;
+    fn needs(&self) -> Option<&'static str>;
 }
 
 impl<T: Tool> AnyTool for T {
@@ -309,6 +314,10 @@ impl<T: Tool> AnyTool for T {
     fn stops_on_cancel(&self) -> bool {
         Tool::stops_on_cancel(self)
     }
+
+    fn needs(&self) -> Option<&'static str> {
+        Tool::needs(self)
+    }
 }
 
 /// The tools a run offers, in the order the model is shown them.
@@ -333,21 +342,21 @@ impl Registry {
     /// Every tool there is a use for here, with bash running `shell` (the `shell` setting; `None`
     /// picks one).
     pub fn builtin(shell: Option<&str>) -> Self {
-        Self::with(shell, proc::which(zword::PROGRAM).is_some())
+        Self::with(shell, |program| proc::which(program).is_some())
     }
 
     /// Every tool, whatever is installed here.
     #[cfg(test)]
     pub fn every() -> Self {
-        Self::with(None, true)
+        Self::with(None, |_| true)
     }
 
-    fn with(shell: Option<&str>, zword: bool) -> Self {
+    fn with(shell: Option<&str>, installed: impl Fn(&str) -> bool) -> Self {
         let shell = bash::shell::resolve(shell);
         let mut vars = limits::vars("tools");
         vars.push(("shell_note".to_owned(), shell.note.clone()));
         let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        let mut tools: Vec<Arc<dyn AnyTool>> = vec![
+        let tools: Vec<Arc<dyn AnyTool>> = vec![
             Arc::new(read::Read),
             Arc::new(write::Write),
             Arc::new(edit::Edit),
@@ -369,14 +378,15 @@ impl Registry {
             Arc::new(plan_exit::PlanExit),
             Arc::new(task::Task),
             Arc::new(finish::Finish),
+            Arc::new(zword::Zword),
         ];
-        if zword {
-            tools.push(Arc::new(zword::Zword));
-        }
         let mut registry = Self {
             entries: Vec::new(),
         };
-        for tool in tools {
+        for tool in tools
+            .into_iter()
+            .filter(|t| t.needs().is_none_or(&installed))
+        {
             registry
                 .add(tool, &vars)
                 .expect("built-in tools have names of their own");
@@ -450,6 +460,17 @@ mod tests {
             if let Err(Refusal::InvalidArgs(e)) = project.check(tool.as_ref(), &args) {
                 panic!("{}: schema sample rejected: {e}", tool.spec().name);
             }
+        }
+    }
+
+    #[test]
+    fn a_tool_whose_program_is_missing_is_not_offered() {
+        let bare = Registry::with(None, |_| false);
+        for (name, program) in [("decompile", "kuna"), ("zword", "zword")] {
+            assert!(bare.get(name).is_none(), "{name}");
+            let with = Registry::with(None, |p| p == program);
+            assert_eq!(with.entries.len(), bare.entries.len() + 1);
+            assert!(with.get(name).is_some(), "{name}");
         }
     }
 
