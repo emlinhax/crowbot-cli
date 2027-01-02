@@ -1,0 +1,6 @@
+description = "crowbot account prints where the account stands and what it spent"
+args = ["account"]
+
+[expect]
+exit = 0
+stdout_contains = ["Balance $", "Last 30 days: "]

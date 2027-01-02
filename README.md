@@ -186,7 +186,7 @@ Inside the session, `/help` lists the commands:
 | `/jobs [stop <number>]` | what works beside the conversation, or stop one of them; the rest goes on |
 | `/status` | account and balance, model, mode, context use, what `/undo` restores, MCP servers, cost so far, session file |
 | `/stats` | what the conversation used, by model and by tool: requests, tokens, cost, calls and time, with what was taken back, summaries and subagents |
-| `/account` | balance and plan, the last `account.usage_days` of spend by model, balance fallback on or off, the account's keys (revoke any but this session's own). A machine's own key sees all of it but changes none: only the account number may, in the chat |
+| `/account` | balance and plan (when it ends, the models it covers, the plan that follows), the last `account.usage_days` of spend by model, balance fallback on or off, the account's keys (revoke any but this session's own). A machine's own key sees all of it but changes none: only the account number may, in the chat |
 | `/copy` | the last reply to the clipboard, as markdown |
 | `/init` | crowbot studies the project and writes its `AGENTS.md` |
 | `/login`, `/logout` | pair this device or take a key (shown masked), or forget the key |

@@ -1,13 +1,22 @@
 name = "account"
-summary = "See where the account stands and what it spent, set balance fallback, revoke keys"
+summary = "See where the account stands and what it spent; in a session also set balance fallback and revoke keys"
 usage = "account"
-scope = ["session"]
+scope = ["cli", "session"]
 
 # How the account stands, here and wherever login and /status report it; {placeholders} are
 # filled in.
 [text]
 balance = "Balance {balance}."
-plan = " Plan {plan}: {pct}% of its allowance left{refill}."
+plan = " Plan {plan}{until}: {pct}% of its allowance left{refill}."
+until = " until {date}"
 refill = ", full in {refills}"
 fallback_off = " Balance fallback is off, so the balance does not pay once the allowance is spent."
 cannot_spend = "The account cannot spend yet; top it up at {topup}."
+# What the plan pays for, and the one already paid for that follows it.
+covers = "It covers {models}."
+next = "Plan {plan} follows on {date}."
+date = "%Y-%m-%d"
+# The last account.usage_days of spend, then the models that spent most.
+usage = "Last {days} days: {spent} over {requests}"
+usage_model = "  {label}: {spent} over {requests}"
+requests = { one = "{n} request", many = "{n} requests" }
