@@ -12,12 +12,17 @@ pub fn now() -> Timestamp {
 
 /// The user's local date, e.g. `2026-09-28`.
 pub fn today() -> String {
-    now().to_zoned(TimeZone::system()).date().to_string()
+    now()
+        .to_zoned_datetime(TimeZone::system())
+        .date()
+        .to_string()
 }
 
 /// `at` on the user's clock, in strftime `format`.
 pub fn local(at: Timestamp, format: &str) -> String {
-    at.to_zoned(TimeZone::system()).strftime(format).to_string()
+    at.to_zoned_datetime(TimeZone::system())
+        .strftime(format)
+        .to_string()
 }
 
 /// Whether something stored `at` is younger than `ttl`. A time ahead of `now` (written while the

@@ -36,7 +36,7 @@ grep-regex = "0.1.15"
 grep-searcher = "0.1.18"
 htmd = "0.5.6"
 ignore = "0.4.35"
-jiff = { version = "0.2.46", features = ["serde"] }
+jiff = { version = "1.2.0", features = ["serde"] }
 # Checks a release's signature before the updater trusts it.
 minisign-verify = "0.3.2"
 pulldown-cmark = { version = "0.13.6", default-features = false }
