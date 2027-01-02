@@ -37,6 +37,8 @@ pub enum Follow {
     Login,
     /// Ask where the account stands and say it.
     Account,
+    /// Fetch the model list: the session's model gives way if it is gone.
+    Models,
 }
 
 /// How an error reads on one line: its kind's title, then what crowbot said.

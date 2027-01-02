@@ -1293,13 +1293,13 @@ marked. PR #3 (keke2di) brings that back; what it left open is done on top of it
 ## M30 — The CLI matches crowbot again (planned 2027-01-02)
 crowbot's server moved on for two months. Six of the nine models bundled here are gone, and a saved
 one that is gone stops the start before the updater runs.
-- [ ] 30.0 the fake server does what the real one does now: 404 for a model it does not list, `retry`
+- [x] 30.0 the fake server does what the real one does now: 404 for a model it does not list, `retry`
       in an error, keepalives that end in an empty `upstream_error`
-- [ ] 30.1 v0.2.0-13 as published: signature, version, and v0.2.0-12 updating itself to it
-- [ ] 30.2 a model that is gone never stops a start: session, remembered, configured, default, in
+- [x] 30.1 v0.2.0-13 as published: signature, version, and v0.2.0-12 updating itself to it
+- [x] 30.2 a model that is gone never stops a start: session, remembered, configured, default, in
       that order, and one notice. A typed `--model` still fails
-- [ ] 30.3 a start that fails can still update
-- [ ] 30.4 a model that goes mid-session gives way the same way
+- [x] 30.3 a start that fails can still update
+- [x] 30.4 a model that goes mid-session gives way the same way
 - [ ] 30.5 crowbot waits out the server's own limit on a silent vendor, which costs nothing, and asks
       again after a failure that came before any output
 - [ ] 30.6 addresses, hints, error kinds and the bundled model list as they are now; the key goes with

@@ -8,6 +8,7 @@ use crate::agent::overflow;
 use crate::conversation::message::Assistant;
 use crate::data;
 use crate::live::event::AgentEvent;
+use crate::models::choice::Gone;
 use crate::text::{template, units};
 
 static WORDS: LazyLock<Words> = data::load!("frontend.toml");
@@ -20,9 +21,16 @@ pub struct Words {
     pub window_full: String,
     pub unsaved: String,
     pub retrying: String,
-    pub model_gone: String,
+    pub gone: GoneWords,
     pub compact: CompactWords,
     pub print: PrintWords,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoneWords {
+    pub said: String,
+    pub missing: String,
 }
 
 #[derive(Deserialize)]
@@ -96,9 +104,19 @@ pub fn compaction(end: &AgentEvent, why: (bool, bool)) -> Option<(String, &'stat
     })
 }
 
-/// That a resumed session's model is no longer served, and what it goes on with instead.
-pub fn model_gone(model: &str, instead: &str) -> String {
-    template::fill(&WORDS.model_gone, &[("model", model), ("instead", instead)])
+/// That a session goes on with `instead`, as what was chosen before it is `gone`; `None` when
+/// nothing is.
+pub fn gave_way(gone: &[Gone], instead: &str) -> Option<String> {
+    let words = &WORDS.gone;
+    let why: Vec<String> = gone
+        .iter()
+        .map(|g| match &g.problem {
+            Some(problem) => problem.clone(),
+            None => template::fill(&words.missing, &[("model", &g.id)]),
+        })
+        .collect();
+    let vars = [("instead", instead), ("why", &why.join("; "))];
+    (!why.is_empty()).then(|| template::fill(&words.said, &vars))
 }
 
 #[cfg(test)]

@@ -129,8 +129,9 @@ pub async fn run(
         session_file,
     );
     if let Some(resumed) = &resumed {
-        tui.resumed(&transcript.messages, resumed, gone.as_deref());
+        tui.resumed(&transcript.messages, resumed);
     }
+    tui.gave_way(&gone);
     if let Some(change) = update::on_start(&app.http, &app.paths, app.settings.auto_update) {
         tui.feed.notice(&change.say(), "done");
     }
@@ -168,6 +169,8 @@ pub async fn run(
 }
 
 struct Tui<'a> {
+    /// The model list is to be fetched anew: it is old, or crowbot refused a model on it.
+    list_due: bool,
     app: &'a App,
     catalog: Catalog,
     next: NextTurn,
@@ -230,6 +233,7 @@ impl<'a> Tui<'a> {
         }
         let mut tui = Self {
             app,
+            list_due: catalog.outdated(),
             catalog,
             next: NextTurn::new(choice, effort),
             shared,
@@ -343,15 +347,15 @@ impl<'a> Tui<'a> {
         let mut job: Option<BoxFuture<'a, card::Done>> = None;
         let mut work: FuturesUnordered<BoxFuture<'a, Work>> = FuturesUnordered::new();
         work.push(command::start_servers(self.mcp));
-        if self.catalog.outdated() {
-            work.push(command::refresh_catalog(self.app, false));
-        }
         let mut inputs = Box::pin(term::inputs());
         let mut tick = clock::ticks(limits::get().tui.frame_ms.ms());
         let _shared = self.shared;
         loop {
             if let Some(run) = self.account_work() {
                 work.push(run);
+            }
+            if std::mem::take(&mut self.list_due) {
+                work.push(command::refresh_catalog(self.app, false));
             }
             self.draw(turn.is_some());
             let step = tokio::select! {

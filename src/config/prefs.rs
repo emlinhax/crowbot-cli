@@ -39,6 +39,14 @@ pub fn remember_model(paths: &Paths, model: &str) {
     save(paths, &prefs);
 }
 
+/// Forgets `model`, if it is the one remembered: crowbot no longer has it.
+pub fn forget_model(paths: &Paths, model: &str) {
+    let mut prefs = load(paths);
+    if prefs.model.take_if(|m| m == model).is_some() {
+        save(paths, &prefs);
+    }
+}
+
 /// Remembers `effort`, keeping the model already remembered.
 pub fn remember_effort(paths: &Paths, effort: &str) {
     let mut prefs = load(paths);
@@ -66,12 +74,27 @@ mod tests {
     fn a_remembered_model_and_effort_come_back_and_each_keeps_the_other() {
         let (_dir, paths) = paths();
         assert!(load(&paths).model.is_none() && load(&paths).effort.is_none());
-        remember_model(&paths, "glm-5.3-flash-crow");
+        remember_model(&paths, "fake-coder");
         remember_effort(&paths, effort::ids()[0]);
         remember_model(&paths, "crow-2");
         let prefs = load(&paths);
         assert_eq!(prefs.model.as_deref(), Some("crow-2"));
         assert_eq!(prefs.effort.as_deref(), Some(effort::ids()[0]));
+    }
+
+    #[test]
+    fn only_the_model_remembered_is_forgotten_and_its_effort_stays() {
+        let (_dir, paths) = paths();
+        remember_model(&paths, "crow-2");
+        remember_effort(&paths, effort::ids()[0]);
+        forget_model(&paths, "fake-coder");
+        assert_eq!(load(&paths).model.as_deref(), Some("crow-2"));
+        forget_model(&paths, "crow-2");
+        let prefs = load(&paths);
+        assert_eq!(
+            (prefs.model, prefs.effort.as_deref()),
+            (None, Some(effort::ids()[0]))
+        );
     }
 
     #[test]

@@ -1,0 +1,12 @@
+description = "A model the config names that crowbot no longer has gives way to the next one named, said once"
+args = ["-p", "hi"]
+reply = [{ text = "Hello." }]
+
+[home_files]
+"config.toml" = 'model = "retired-model"'
+
+[expect]
+exit = 0
+stdout = "Hello.\n"
+stderr_contains = ["Going on with deepseek-v4.1-flash: crowbot no longer has retired-model."]
+models = ["deepseek-v4.1-flash"]

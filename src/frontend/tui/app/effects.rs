@@ -118,11 +118,17 @@ impl<'a> Tui<'a> {
     }
 
     /// The session's model as the new list has it: its prices and limits may have changed, or it is
-    /// gone, which only its next request would tell.
+    /// gone and gives way to what the settings name.
     fn read_choice_again(&mut self) {
-        let presets = preset::load(&self.app.paths);
-        match choice::find(&self.catalog, &presets, self.next.choice.id()) {
-            Ok(choice) => self.next.choice = choice,
+        let current = self.next.choice.id().to_owned();
+        let wanted = std::iter::once(current.as_str()).chain(self.app.settings.models());
+        match choice::first(&self.catalog, &self.app.paths, wanted) {
+            Ok((choice, gone)) if gone.is_empty() => self.next.choice = choice,
+            Ok((choice, gone)) => {
+                self.next.switch(choice);
+                self.served = None;
+                self.gave_way(&gone);
+            }
             Err(e) => self.feed.notice(&format!("{e:#}"), "warn"),
         }
     }

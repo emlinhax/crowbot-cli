@@ -40,6 +40,11 @@ impl Catalog {
         self.models.iter().find(|m| m.id == id)
     }
 
+    /// Whether what it lacks is gone, and not only missing from an old list.
+    pub fn current(&self) -> bool {
+        self.note.is_none() && !self.outdated()
+    }
+
     /// A cached list past its time that nobody has tried to fetch anew.
     pub fn outdated(&self) -> bool {
         let ttl = limits::get().models.cache_ttl_secs.signed_secs();

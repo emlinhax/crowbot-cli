@@ -1,7 +1,8 @@
 # How the client treats each error. Keys are crowbot's `error.type`, plus our own kinds for failures
 # that never reached crowbot. A hint's {api} and {chat} are the configured sites. `retry`: whether
 # to retry automatically; without it, 429 and 5xx retry and other statuses do not. `session`: what
-# a session does next: `login` opens the login card, `account` shows where the account stands.
+# a session does next: `login` opens the login card, `account` shows where the account stands,
+# `models` fetches the model list, where a model that is gone gives way to the next.
 
 [unknown]
 title = "Request failed"
@@ -88,7 +89,8 @@ title = "crowbot has no such thing"
 
 [model_not_found]
 title = "That model is not being served"
-hint = "Pick a live one from `crowbot models`."
+hint = "/models in a session, or `crowbot models`, lists what is."
+session = "models"
 
 [body_too_large]
 title = "The request is over crowbot's 16 MiB limit"

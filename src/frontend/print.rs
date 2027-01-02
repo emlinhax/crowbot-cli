@@ -66,8 +66,8 @@ pub async fn run(
         mcp,
         ..
     } = Setup::load(app, from, Want::Current).await?;
-    if let Some(gone) = gone {
-        term::warn(&words::model_gone(&gone, choice.id()));
+    if let Some(text) = words::gave_way(&gone, choice.id()) {
+        term::warn(&text);
     }
     // Nothing else asks for the account here; only a preset that reads it waits on the request.
     if choice.preset().is_some_and(Routes::reads_account)

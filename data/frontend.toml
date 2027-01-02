@@ -5,7 +5,12 @@ cut_off = "The reply hit its output limit (a low balance lowers it)."
 window_full = "The reply filled the model's context window; earlier turns are summarised before the next request."
 unsaved = "No longer saving this session to {path}: {error}. The conversation goes on unsaved."
 retrying = "retrying in"
-model_gone = "This session used {model}, which crowbot no longer serves; going on with {instead}."
+
+# A model or preset chosen earlier that can no longer be had; {why} is `missing` for each that is
+# gone, and what is wrong with a preset that is still there.
+[gone]
+said = "Going on with {instead}: {why}."
+missing = "crowbot no longer has {model}"
 
 # A summary of earlier turns, made by /compact or on its own; {why} is `auto` or `overflow` below
 # when it was not asked for.

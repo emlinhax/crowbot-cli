@@ -120,6 +120,7 @@ impl<'a> Tui<'a> {
                 self.account.due = true;
                 self.account.say = true;
             }
+            Some(Follow::Models) => self.list_due = true,
             None => {}
         }
     }
