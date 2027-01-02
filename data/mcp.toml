@@ -3,6 +3,8 @@
 # itself, and what it says of a server.
 protocol = "2025-06-18"
 accepted = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]
+# The versions without `initialize`, newest first: tried once a server refuses that.
+stateless = ["2026-07-28"]
 client = "crowbot"
 
 [text]
@@ -28,6 +30,12 @@ closed = "it exited"
 http_status = "it answered HTTP {status}"
 forgotten = "it no longer knows this session"
 too_long = "an answer ran past {bytes} bytes"
+# An answer that is none yet: the server wants something from the user first.
+wants_input = "it asked for something before it goes on, which crowbot cannot pass on, so the call did not finish: {asks}"
+wants_unsaid = "it did not say what"
+unknown_result = "its answer is of a kind crowbot does not know ({type})"
+# A tool that cannot be called over HTTP.
+bad_header = "its schema marks arguments to be sent as headers (x-mcp-header) in a way that cannot be done: {header}"
 # With the one line that matters of what it printed (`[gist]`).
 said = '{why}; it printed "{line}"'
 

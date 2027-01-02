@@ -13,6 +13,9 @@ mod corpus;
 #[allow(dead_code)]
 #[path = "../e2e/fake_crowbot.rs"]
 mod fake_crowbot;
+#[allow(dead_code)]
+#[path = "../e2e/fake_mcp_url.rs"]
+mod fake_mcp_url;
 mod project;
 mod record;
 mod run;

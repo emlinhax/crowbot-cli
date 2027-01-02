@@ -5,6 +5,7 @@
 
 pub mod config;
 pub mod discover;
+mod headers;
 mod http;
 pub mod protocol;
 mod rpc;

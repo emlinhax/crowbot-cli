@@ -1,7 +1,7 @@
 //! MCP servers in a session: what an interrupt tells them, and the question about servers
 //! other apps list.
 
-use super::harness::{CTRL_D, END_INPUT, ESC, Session, in_session, in_session_with};
+use super::harness::{CTRL_D, END_INPUT, ESC, FAKE_TOOLS, Session, in_session, in_session_with};
 use crate::Sandbox;
 use crate::fake_crowbot::{ENV_KEY, Fake, Reply};
 
@@ -74,7 +74,7 @@ async fn a_server_another_app_lists_is_asked_about_once_and_then_used() {
     let (later, sandbox) = tokio::task::spawn_blocking(move || {
         let status = |s: &mut Session| {
             s.submit("/status");
-            s.wait_for("MCP: fake (Cursor), 8 tools");
+            s.wait_for(&format!("MCP: fake (Cursor), {FAKE_TOOLS}"));
         };
         start(&sandbox, &url, Some("y\r"), status);
         let later = start(&sandbox, &url, None, status);
@@ -129,7 +129,7 @@ async fn found_servers_are_answered_one_by_one_and_one_left_open_is_asked_about_
         s.send(END_INPUT);
         s.wait_bar(" · ");
         s.submit("/status");
-        s.wait_for("MCP: other (Cursor), 8 tools");
+        s.wait_for(&format!("MCP: other (Cursor), {FAKE_TOOLS}"));
         s.send(CTRL_D);
         assert!(s.wait_exit(), "{}", s.contents());
 
@@ -167,7 +167,7 @@ async fn a_slow_server_starts_behind_the_session_and_the_first_prompt_waits_for_
         s.submit("two");
         s.wait_for("The second.");
         s.submit("/status");
-        s.wait_for("MCP: fake, 8 tools");
+        s.wait_for(&format!("MCP: fake, {FAKE_TOOLS}"));
     })
     .await;
     let first = &fake.chat_bodies()[0];

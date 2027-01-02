@@ -4,12 +4,14 @@
 //! and every call there. `--exit` fails at once, saying so on stderr; `--crash <file>` fails with
 //! that file's text there, as a traceback does; `--log <file>` writes down
 //! each message it hears, a line each; `--instructions <text>` tells the client how to use its
-//! tools; `--slow <ms>` has it answer nothing for that long.
+//! tools; `--slow <ms>` has it answer nothing for that long; `--stateless` has it speak MCP
+//! 2026-07-28 and nothing older (stateless.rs).
 // A test program talking on stdin and stdout; the io-wrapper rule is for crowbot itself.
 #![allow(clippy::disallowed_methods, clippy::disallowed_macros)]
 
 mod builtin;
 mod sim;
+mod stateless;
 
 use std::fs::File;
 use std::io::{BufRead, Write};
@@ -76,6 +78,7 @@ fn main() {
         Server::Sim(sim) => sim.instructions(),
         Server::Builtin(_) => None,
     });
+    let stateless = args.iter().any(|a| a == "--stateless");
     if let Some(ms) = flag("--slow").and_then(|ms| ms.parse().ok()) {
         std::thread::sleep(std::time::Duration::from_millis(ms));
     }
@@ -93,6 +96,8 @@ fn main() {
             continue;
         };
         let answer = match message["method"].as_str() {
+            _ if stateless && let Some(error) = stateless::refusal(&message) => Err(error),
+            Some("server/discover") if stateless => Ok(stateless::discovered(&instructions)),
             Some("initialize") => Ok(json!({
                 "protocolVersion": "2025-06-18",
                 "capabilities": {"tools": {}},
@@ -115,7 +120,12 @@ fn main() {
             _ => Err(json!({"code": -32601, "message": "no such method"})),
         };
         let message = match answer {
-            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            Ok(mut result) => {
+                if stateless && result.get("resultType").is_none() {
+                    result["resultType"] = "complete".into();
+                }
+                json!({"jsonrpc": "2.0", "id": id, "result": result})
+            }
             Err(error) => json!({"jsonrpc": "2.0", "id": id, "error": error}),
         };
         let _ = writeln!(out, "{message}");

@@ -6,6 +6,7 @@ mod chat;
 #[path = "../common/mod.rs"]
 mod common;
 mod fake_crowbot;
+mod fake_mcp_url;
 mod install;
 mod live;
 mod login;

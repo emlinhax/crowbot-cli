@@ -76,6 +76,9 @@ pub fn join(servers: &Servers, registry: &mut Registry) -> Vec<Note> {
 impl McpTool {
     /// `Err` says why the model cannot be offered it.
     fn new(server: &Arc<Server>, info: &ToolInfo) -> Result<Self, String> {
+        if let Some(why) = &info.unusable {
+            return Err(why.clone());
+        }
         Ok(Self {
             spec: Spec {
                 name: name(&server.name, &info.name),

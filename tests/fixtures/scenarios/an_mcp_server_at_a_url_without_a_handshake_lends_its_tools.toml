@@ -1,0 +1,25 @@
+description = "A server at a URL that speaks MCP 2026-07-28 and nothing older gets each request with its headers, the arguments its tool wants there among them, and no session"
+args = ["--mode", "auto", "-p", "look over http"]
+home_files = { "config.toml" = "[mcp.web]\nurl = '{fake_mcp_url}/stateless'\n" }
+
+[[reply]]
+calls = [{ name = "web__where", arguments = '{"region": "us-west1"}' }]
+
+[[reply]]
+text = "It looked."
+
+[expect]
+exit = 0
+stdout = "It looked.\n"
+
+[[expect.requests]]
+index = 0
+message = 0
+role = "system"
+contains = "Regions are written in small letters."
+
+[[expect.requests]]
+index = 1
+message = -1
+role = "tool"
+contains = 'looked in "us-west1"'

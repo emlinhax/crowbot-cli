@@ -37,6 +37,9 @@ pub const END_INPUT: &str = if cfg!(windows) { "\x1a" } else { CTRL_D };
 pub const CTRL_T: &str = "\x14";
 pub const BACKSPACE: &str = "\x7f";
 
+/// What /status says the fake MCP server offers (tests/fake_mcp/builtin.rs).
+pub const FAKE_TOOLS: &str = "10 tools";
+
 pub struct Session {
     pub screen: vt100::Parser,
     /// Every byte crowbot wrote, for what the emulator does not show (OSC 52).
