@@ -42,7 +42,9 @@ crowbot models [--refresh]       # live models, prices and limits
 crowbot presets [new <name>]     # presets and what each picks; `new` writes one to edit
 crowbot forums                   # forums the agent can browse (add, log in, list)
 crowbot update [--check]         # the newest release, now (or only say whether there is one)
+crowbot account                  # balance, plan and what was spent
 crowbot doctor                   # what crowbot needs on this machine, and what is missing
+crowbot permissions bash "ls"    # whether a call would be allowed, asked about or refused, and why
 crowbot trust [allow|revoke]     # whether this folder's own config may loosen settings
 crowbot install / uninstall      # put crowbot on your PATH, or take it off
 crowbot help                     # every command
@@ -365,6 +367,7 @@ and the legacy SSE transport are not supported yet (`grep -rn CEILING: src/mcp s
 | `tests/golden/` | Edit-matcher cases (`edit/`) and the `--json` stream (`json/`). |
 | `tests/smoke.rs` | The only tests that touch the real API (`make smoke`). |
 | `tests/battery/` | The tool-use battery's runner: each task headless in a fresh copy of its repo, then checked and recorded; its own tests drive it against the fake. |
+| `docs/tools.md` | The longer list behind the system prompt's few lines on which outside programs to reach for. |
 | `bench/` | The battery's corpus: pinned repos, tasks, planted bugs, hidden checks, and the baseline run to compare a re-run with. `cache/` and `runs/` are gitignored. |
 | `reference/` | Clones of opencode and pi plus crowbot's docs; local only, see AGENTS.md. |
 
